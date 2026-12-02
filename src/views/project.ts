@@ -1,0 +1,2382 @@
+/**
+ * 项目管理（F-71–F-108）。
+ *
+ * 布局对照 orig-B-topnav.html：内容区里再分左右两栏——212px 项目列表 + 主区；
+ * 主区三个 Tab（任务视图 / 目标拆解 / 基本信息），选中项青色下划线。
+ *
+ * 数据边界：
+ * - 项目、任务、目标全部走 `TendRepository`，订阅 onChange 刷新；
+ * - 状态、颜色、排期、目标、完成勾选都是真实写回 frontmatter / 任务行；
+ * - 删除先 `ctx.confirm` 二次确认，再走 Repository 的回收站，绝不直接抹掉；
+ * - 天数、进度、时长、时间跨度全部由真实字段计算，缺数据时给空态而不是编造。
+ *
+ * 目标拆解（F-81–F-97）：
+ * - 「任务视图」里是五层甘特泳道（周轴 + 小时轴 + 目标条 + 任务条 + 当前时间指针）；
+ * - 「目标拆解」里是五层折叠卡与同层父子树；
+ * - 两处共用排序 / 缩放 / 查看日状态，数据只有一份（本项目 Goals）。
+ * - 目标只有 targetDate 是用户事实；跨日条的起点按层级窗口推断，条用半透明区分。
+ */
+import type { Goal, GoalLevel, Project, ProjectStatus, Task } from '../model/types';
+import {
+  GOAL_LEVEL_META,
+  averageProgress,
+  buildLevelTree,
+  childLevelOf,
+  clampProgress,
+  dayIndexInWeek,
+  goalLevelLabel,
+  goalSpanInWeek,
+  goalsOfProject,
+  GANTT_AXIS_HEIGHT,
+  GANTT_HOUR_HEIGHT,
+  ganttColumnWidth,
+  groupGoalsByLevel,
+  mondayOf,
+  nextGoalOrder,
+  sortGoals,
+  spanGeometry,
+  stepZoom,
+  taskSpanInWeek,
+  weekDays,
+  WEEKDAY_LABELS,
+  type GoalNode,
+  type GoalSortMode,
+  type GoalSpan,
+} from '../model/goals';
+import {
+  PROJECT_FILTERS,
+  PROJECT_SWATCHES,
+  countProjectsByStatus,
+  createdDate,
+  elapsedDays,
+  filterProjects,
+  formatCreatedAt,
+  formatDueDate,
+  formatHours,
+  formatProjectDate,
+  nextProjectStatus,
+  plannedHours,
+  projectAnchorDate,
+  projectColor,
+  projectIdentifier,
+  projectStatusLabel,
+  projectTaskStats,
+  remainingDays,
+  sortProjectTasks,
+  spanProgress,
+  tasksOfProject,
+  projectSpanDays,
+  type ProjectFilter,
+} from '../model/project';
+import { formatEstimateLabel } from '../model/todo';
+import type { TendRepository } from '../model/repository';
+import { isDateString, todayLocal } from '../storage/date';
+import { createDatePicker, type DatePickerHandle } from '../ui/datePicker';
+import type { ViewContext, ViewRenderer } from './types';
+
+/** 三个 Tab（F-79）。 */
+type ProjectTab = 'tasks' | 'goals' | 'info';
+
+const TAB_LABELS: ReadonlyArray<{ id: ProjectTab; label: string }> = [
+  { id: 'tasks', label: '任务视图' },
+  { id: 'goals', label: '目标拆解' },
+  { id: 'info', label: '基本信息' },
+];
+
+/** 与原型一致的项目图标。 */
+const PROJECT_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<rect x="2.8" y="7.2" width="18.4" height="12.6" rx="2.6"/>' +
+  '<path d="M8.6 7.2V5.6a2 2 0 0 1 2-2h2.8a2 2 0 0 1 2 2v1.6"/>' +
+  '<path d="M2.8 12.6h18.4"/></svg>';
+
+const PLUS_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>';
+
+const ARCHIVE_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<rect x="3.5" y="4" width="17" height="5" rx="1.6"/>' +
+  '<path d="M5.4 9v9.4a1.6 1.6 0 0 0 1.6 1.6h10a1.6 1.6 0 0 0 1.6-1.6V9"/>' +
+  '<path d="M10 13h4"/></svg>';
+
+const TRASH_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M4 6.6h16"/><path d="M9.4 6.6V4.8a1.4 1.4 0 0 1 1.4-1.4h2.4a1.4 1.4 0 0 1 1.4 1.4v1.8"/>' +
+  '<path d="M6.4 6.6l.9 12.2a1.6 1.6 0 0 0 1.6 1.5h6.2a1.6 1.6 0 0 0 1.6-1.5l.9-12.2"/></svg>';
+
+const CHECK_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>';
+
+const SORT_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M8 4.5v15M8 4.5L5 8M8 4.5l3 3.5"/><path d="M16 19.5v-15M16 19.5l3-3.5M16 19.5l-3-3.5"/></svg>';
+
+/** 缩放组的两枚放大镜：原型 − / + 都在镜片里，不用纯文字减号加号。 */
+const ZOOM_OUT_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<circle cx="10.6" cy="10.6" r="6.1"/><path d="M15.2 15.2L20.4 20.4"/><path d="M7.8 10.6h5.6"/></svg>';
+
+const ZOOM_IN_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<circle cx="10.6" cy="10.6" r="6.1"/><path d="M15.2 15.2L20.4 20.4"/>' +
+  '<path d="M7.8 10.6h5.6M10.6 7.8v5.6"/></svg>';
+
+const CALENDAR_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M8 3v3M16 3v3M3.5 9.5h17"/></svg>';
+
+const CHEVRON_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>';
+
+const CHEV_DOWN_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>';
+
+const CHEV_RIGHT_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg>';
+
+const INFO_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<circle cx="12" cy="12" r="8.4"/><path d="M12 10.6v6"/><circle cx="12" cy="7.8" r=".9" fill="currentColor"/></svg>';
+
+const TASKS_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M3.5 9h17M9.5 9v11.5"/></svg>';
+
+const GOALS_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<rect x="3.2" y="3.2" width="6.4" height="6.4" rx="1.6"/>' +
+  '<rect x="14.4" y="14.4" width="6.4" height="6.4" rx="1.6"/>' +
+  '<path d="M6.4 9.6v5.6a2 2 0 0 0 2 2h6"/></svg>';
+
+const TAB_ICONS: Readonly<Record<ProjectTab, string>> = {
+  tasks: TASKS_ICON,
+  goals: GOALS_ICON,
+  info: INFO_ICON,
+};
+
+const FILTER_ICONS: Readonly<Record<ProjectFilter, string>> = {
+  all:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M12 3.2l8.4 4.4-8.4 4.4L3.6 7.6z"/><path d="M3.6 12.4l8.4 4.4 8.4-4.4"/>' +
+    '<path d="M3.6 16.8l8.4 4.4 8.4-4.4"/></svg>',
+  active: CHECK_ICON,
+  archived: ARCHIVE_ICON,
+  closed:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+    'stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
+};
+
+/** 渲染项目管理。 */
+export const render: ViewRenderer = (container, ctx) => {
+  const doc = container.ownerDocument;
+  const now = (): Date => ctx.clock.now();
+  const state = {
+    projects: [] as Project[],
+    tasks: [] as Task[],
+    goals: [] as Goal[],
+    selectedId: null as string | null,
+    filter: 'all' as ProjectFilter,
+    tab: 'tasks' as ProjectTab,
+    sidebar: true,
+    disposed: false,
+    loading: false,
+    pendingReload: false,
+    /** F-81：manual 保留录入顺序，level 按「层级 → order/日期」重排。 */
+    goalSort: 'manual' as GoalSortMode,
+    /** F-82：0.6–2.0，真实作用于甘特列宽。 */
+    goalZoom: 1,
+    /** F-83 / F-86：当前查看日；null 表示跟随真实今天。 */
+    viewDate: null as string | null,
+    /** F-93：默认展开年目标、周目标；仅内存状态，不落盘。 */
+    goalOpen: new Set<GoalLevel>(['year', 'week']),
+    /** F-90：甘特展开 / 收起。 */
+    ganttCollapsed: false,
+    /**
+     * F-98：底部任务表默认收起。
+     * 表仍是完整能力（5 列 / 勾选写回 / 二次确认都在），只是让画布先占满，
+     * 由底部把手展开；表能力不能弱化，所以 DOM 始终在，仅切换 hidden。
+     */
+    taskTableOpen: false,
+  };
+
+  const root = doc.createElement('div');
+  root.className = 'tend-project';
+  container.appendChild(root);
+
+  // 任务表抽屉的 aria-controls 需要一个文档内唯一 id（项目 id 带斜杠，不能直接用）。
+  let taskTableSeq = 0;
+
+  // F-89：当前甘特指针的时钟退订器；重绘 / 切 Tab / 卸载时统一释放，避免监听器泄漏。
+  let ganttPointerCleanup: (() => void) | null = null;
+  const stopGanttPointerClock = (): void => {
+    ganttPointerCleanup?.();
+    ganttPointerCleanup = null;
+  };
+
+  // ---- 骨架：左栏 + 主区 ----
+  const wrap = doc.createElement('div');
+  wrap.className = 'tend-pjwrap';
+
+  const side = doc.createElement('aside');
+  side.className = 'tend-pjside';
+  side.setAttribute('aria-label', '项目列表');
+
+  const sideHead = doc.createElement('div');
+  sideHead.className = 'tend-pjside-head';
+  const sideIcon = doc.createElement('span');
+  sideIcon.className = 'tend-pjside-ico';
+  sideIcon.innerHTML = PROJECT_ICON;
+  const sideTitle = doc.createElement('span');
+  sideTitle.className = 'tend-pjside-title';
+  sideTitle.textContent = '项目管理';
+  const sideActions = doc.createElement('span');
+  sideActions.className = 'tend-pjside-acts';
+
+  const addButton = iconButton(doc, 'tend-pjside-btn', '新建项目', PLUS_ICON);
+  addButton.setAttribute('data-tend-project-add', '');
+  const archiveButton = iconButton(doc, 'tend-pjside-btn', '查看已归档项目', ARCHIVE_ICON);
+  const collapseButton = iconButton(doc, 'tend-pjside-btn', '隐藏项目列表', '−');
+  sideActions.append(addButton, archiveButton, collapseButton);
+  sideHead.append(sideIcon, sideTitle, sideActions);
+
+  const filters = doc.createElement('div');
+  filters.className = 'tend-pjfilters';
+  filters.setAttribute('role', 'group');
+  filters.setAttribute('aria-label', '项目筛选');
+  const filterButtons = new Map<ProjectFilter, HTMLButtonElement>();
+  const filterCounts = new Map<ProjectFilter, HTMLElement>();
+  for (const definition of PROJECT_FILTERS) {
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.className = 'tend-pjfilter';
+    button.setAttribute('data-tend-filter', definition.id);
+    const icon = doc.createElement('span');
+    icon.className = 'tend-pjfilter-ico';
+    icon.innerHTML = FILTER_ICONS[definition.id];
+    const label = doc.createElement('span');
+    label.className = 'tend-pjfilter-label';
+    label.textContent = definition.label;
+    const count = doc.createElement('b');
+    count.className = 'tend-pjfilter-count';
+    count.textContent = '0';
+    button.append(icon, label, count);
+    button.addEventListener('click', () => {
+      state.filter = definition.id;
+      paint();
+    });
+    filters.appendChild(button);
+    filterButtons.set(definition.id, button);
+    filterCounts.set(definition.id, count);
+  }
+
+  const list = doc.createElement('div');
+  list.className = 'tend-pjlist';
+  list.setAttribute('data-tend-project-list', '');
+  list.setAttribute('role', 'list');
+
+  const listEmpty = doc.createElement('div');
+  listEmpty.className = 'tend-pjlist-empty';
+  listEmpty.hidden = true;
+
+  side.append(sideHead, filters, list, listEmpty);
+
+  const main = doc.createElement('main');
+  main.className = 'tend-pjmain';
+
+  const tabsBar = doc.createElement('div');
+  tabsBar.className = 'tend-ptabs';
+  tabsBar.setAttribute('role', 'tablist');
+  tabsBar.setAttribute('aria-label', '项目视图');
+
+  const expandButton = iconButton(doc, 'tend-ptab-toggle', '展开项目列表', '☰');
+  expandButton.setAttribute('data-tend-project-expand', '');
+
+  const tabButtons = new Map<ProjectTab, HTMLButtonElement>();
+  for (const tab of TAB_LABELS) {
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.className = 'tend-ptab';
+    button.setAttribute('role', 'tab');
+    button.setAttribute('data-tend-tab', tab.id);
+    button.innerHTML = `<span class="tend-ptab-ico">${TAB_ICONS[tab.id]}</span><span>${tab.label}</span>`;
+    button.addEventListener('click', () => {
+      state.tab = tab.id;
+      paint();
+    });
+    tabsBar.appendChild(button);
+    tabButtons.set(tab.id, button);
+  }
+  tabsBar.prepend(expandButton);
+
+  const body = doc.createElement('div');
+  body.className = 'tend-pjbody';
+
+  main.append(tabsBar, body);
+  wrap.append(side, main);
+  root.appendChild(wrap);
+
+  // ---- 折叠 / 展开左栏（F-72） ----
+  const setSidebar = (visible: boolean): void => {
+    state.sidebar = visible;
+    wrap.classList.toggle('tend-pjwrap-collapsed', !visible);
+    side.hidden = !visible;
+    expandButton.hidden = visible;
+    collapseButton.setAttribute('aria-expanded', visible ? 'true' : 'false');
+  };
+  collapseButton.addEventListener('click', () => setSidebar(false));
+  expandButton.addEventListener('click', () => setSidebar(true));
+  archiveButton.addEventListener('click', () => {
+    state.filter = 'archived';
+    paint();
+  });
+  addButton.addEventListener('click', () => openCreateModal());
+
+  // ---- Toast ----
+  const toast = (message: string): void => ctx.toast.show(message);
+
+  // ---- 数据加载 ----
+  const repository = (): TendRepository | null => getRepository(ctx);
+
+  const refresh = async (): Promise<void> => {
+    const repo = repository();
+    if (!repo) return;
+    if (state.loading) {
+      state.pendingReload = true;
+      return;
+    }
+    state.loading = true;
+    try {
+      const [projects, tasks, goals] = await Promise.all([
+        repo.listProjects(),
+        repo.listTasks(),
+        repo.listGoals(),
+      ]);
+      if (state.disposed) return;
+      state.projects = projects;
+      state.tasks = tasks;
+      state.goals = goals;
+      paint();
+    } catch (error) {
+      if (!state.disposed) toast(`项目加载失败：${(error as Error).message}`);
+    } finally {
+      state.loading = false;
+      if (state.pendingReload && !state.disposed) {
+        state.pendingReload = false;
+        void refresh();
+      }
+    }
+  };
+
+  // ---- 选中项目 ----
+  function ensureSelection(): Project | null {
+    const visible = filterProjects(state.projects, state.filter);
+    const selectedStillVisible =
+      state.selectedId !== null && visible.some((project) => project.id === state.selectedId);
+    if (!selectedStillVisible) {
+      // 默认选中第一个进行中的项目；没有进行中的再退回列表第一个
+      const firstActive = visible.find((project) => project.status === 'active');
+      state.selectedId = (firstActive ?? visible[0])?.id ?? null;
+    }
+    return state.selectedId
+      ? visible.find((project) => project.id === state.selectedId) ?? null
+      : null;
+  }
+
+  function projectTasks(project: Project): Task[] {
+    return sortProjectTasks(tasksOfProject(state.tasks, project));
+  }
+
+  // ---- 整体重绘 ----
+  function paint(): void {
+    if (state.disposed) return;
+    const project = ensureSelection();
+    paintFilters();
+    paintList();
+    paintTabs();
+    paintBody(project);
+  }
+
+  function paintFilters(): void {
+    const counts = countProjectsByStatus(state.projects);
+    for (const definition of PROJECT_FILTERS) {
+      const button = filterButtons.get(definition.id);
+      const count = filterCounts.get(definition.id);
+      if (count) count.textContent = String(counts[definition.id]);
+      if (button) {
+        const active = state.filter === definition.id;
+        button.classList.toggle('tend-on', active);
+        button.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+    }
+  }
+
+  function paintList(): void {
+    const visible = filterProjects(state.projects, state.filter);
+    list.textContent = '';
+    for (const project of visible) {
+      list.appendChild(buildCard(project));
+    }
+    const empty = visible.length === 0;
+    listEmpty.hidden = !empty;
+    list.hidden = empty;
+    listEmpty.textContent = state.projects.length === 0
+      ? '还没有项目，点左上 ＋ 新建'
+      : '该分类下暂无项目';
+  }
+
+  function buildCard(project: Project): HTMLElement {
+    const today = todayLocal(now());
+    const color = projectColor(project);
+    const card = doc.createElement('article');
+    card.className = 'tend-pjcard';
+    card.setAttribute('role', 'listitem');
+    card.setAttribute('data-tend-project', project.id);
+    card.setAttribute('data-status', project.status);
+    card.style.setProperty('--tend-pj-color', color);
+    if (project.id === state.selectedId) card.classList.add('tend-on');
+
+    const top = doc.createElement('div');
+    top.className = 'tend-pjcard-top';
+    const icon = doc.createElement('span');
+    icon.className = 'tend-pjcard-icon';
+    icon.innerHTML = PROJECT_ICON;
+    const name = doc.createElement('span');
+    name.className = 'tend-pjcard-name';
+    name.textContent = project.name;
+    name.setAttribute('title', project.name);
+
+    const del = doc.createElement('button');
+    del.type = 'button';
+    del.className = 'tend-pjcard-del';
+    del.setAttribute('data-tend-project-delete', project.id);
+    del.setAttribute('title', '删除项目');
+    del.setAttribute('aria-label', `删除项目：${project.name}`);
+    del.innerHTML = TRASH_ICON;
+    del.addEventListener('click', (event) => {
+      event.stopPropagation();
+      void confirmDelete(project);
+    });
+
+    top.append(icon, name, del);
+
+    const meta = doc.createElement('div');
+    meta.className = 'tend-pjcard-meta';
+    const badge = doc.createElement('span');
+    badge.className = 'tend-pjbadge';
+    badge.setAttribute('data-status', project.status);
+    badge.textContent = projectStatusLabel(project.status);
+    const days = doc.createElement('span');
+    days.className = 'tend-pjcard-days';
+    const elapsed = elapsedDays(project, today);
+    days.textContent = elapsed === undefined ? '未设置开始日期' : `已进行 ${elapsed} 天`;
+    meta.append(badge, days);
+
+    const left = doc.createElement('div');
+    left.className = 'tend-pjcard-left';
+    // F-74：只要有 end 就显示「剩 M 天」，天数来自真实 end
+    const remaining = remainingDays(project, today);
+    if (remaining !== undefined) left.textContent = `· 剩 ${remaining} 天`;
+
+    const stats = projectTaskStats(projectTasks(project));
+    const progress = doc.createElement('div');
+    progress.className = 'tend-pjcard-progress';
+    const bar = doc.createElement('div');
+    bar.className = 'tend-pjcard-bar';
+    const fill = doc.createElement('i');
+    fill.style.width = `${stats.percent}%`;
+    bar.appendChild(fill);
+    const count = doc.createElement('span');
+    count.className = 'tend-pjcard-count';
+    count.textContent = `${stats.done}/${stats.total}`;
+    progress.append(bar, count);
+
+    card.append(top, meta);
+    if (left.textContent) card.appendChild(left);
+    card.appendChild(progress);
+
+    card.addEventListener('click', () => {
+      if (state.selectedId === project.id) return;
+      state.selectedId = project.id;
+      paint();
+    });
+    return card;
+  }
+
+  function paintTabs(): void {
+    for (const tab of TAB_LABELS) {
+      const button = tabButtons.get(tab.id);
+      if (!button) continue;
+      const active = state.tab === tab.id;
+      button.classList.toggle('tend-on', active);
+      button.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+  }
+
+  function paintBody(project: Project | null): void {
+    // 切换 Tab / 重绘主体前先退订上一份甘特指针监听，避免旧节点泄漏订阅。
+    stopGanttPointerClock();
+    body.textContent = '';
+    if (!project) {
+      body.appendChild(
+        buildGlobalEmpty(
+          doc,
+          state.projects.length === 0
+            ? '还没有项目，点左上 ＋ 新建'
+            : '该分类下暂无项目',
+          state.projects.length === 0 ? openCreateModal : undefined,
+        ),
+      );
+      return;
+    }
+    if (state.tab === 'tasks') body.appendChild(buildTasksPane(project));
+    else if (state.tab === 'goals') body.appendChild(buildGoalsPane(project));
+    else body.appendChild(buildInfoPane(project));
+  }
+
+  // ---- Tab：任务视图（F-80 / F-98） ----
+  function buildTasksPane(project: Project): HTMLElement {
+    const pane = doc.createElement('div');
+    pane.className = 'tend-ptasks';
+
+    const head = doc.createElement('div');
+    head.className = 'tend-pjhead';
+    const icon = doc.createElement('span');
+    icon.className = 'tend-pjhead-icon';
+    icon.style.setProperty('--tend-pj-color', projectColor(project));
+    icon.innerHTML = PROJECT_ICON;
+    const info = doc.createElement('div');
+    info.className = 'tend-pjhead-info';
+    const heading = doc.createElement('h3');
+    heading.className = 'tend-pjhead-name';
+    heading.textContent = project.name;
+    const date = doc.createElement('div');
+    date.className = 'tend-pjhead-date';
+    const anchor = projectAnchorDate(project);
+    date.textContent = formatProjectDate(anchor);
+    date.setAttribute('title', project.startDate ? '项目开始日期' : '项目创建日期');
+    info.append(heading, date);
+
+    // 画布头收回单行：左图标 + 项目名 / 开始日，右工具条（排序 + 缩放 + 今天）。
+    // 状态与「已进行 N 天」已在左栏项目卡，不再占画布头。
+    const tools = doc.createElement('div');
+    tools.className = 'tend-pjhead-tools';
+    tools.appendChild(buildGoalToolbar());
+    head.append(icon, info, tools);
+
+    const tableWrap = doc.createElement('div');
+    tableWrap.className = 'tend-ptable-wrap';
+    const table = doc.createElement('table');
+    table.className = 'tend-ptask';
+    const thead = doc.createElement('thead');
+    const headRow = doc.createElement('tr');
+    for (const [label, className] of [
+      ['任务', 'tend-ptask-name'],
+      ['象限', 'tend-ptask-q'],
+      ['估时', 'tend-ptask-est'],
+      ['截止', 'tend-ptask-due'],
+      ['状态', 'tend-ptask-status'],
+    ] as const) {
+      const th = doc.createElement('th');
+      th.scope = 'col';
+      th.className = className;
+      th.textContent = label;
+      headRow.appendChild(th);
+    }
+    thead.appendChild(headRow);
+
+    const tbody = doc.createElement('tbody');
+    const tasks = projectTasks(project);
+    for (const task of tasks) tbody.appendChild(buildTaskRow(task));
+
+    table.append(thead, tbody);
+    tableWrap.appendChild(table);
+
+    if (tasks.length === 0) {
+      const empty = doc.createElement('div');
+      empty.className = 'tend-pjempty';
+      empty.textContent = '该项目下暂无任务';
+      tableWrap.appendChild(empty);
+    }
+
+    const foot = doc.createElement('div');
+    foot.className = 'tend-pjtask-foot';
+    const stats = projectTaskStats(tasks);
+    foot.textContent = tasks.length
+      ? `共 ${stats.total} 条任务 · 已完成 ${stats.done} 条`
+      : '在四象限或首页添加带项目标签的任务后，会出现在这里';
+
+    // 底部任务表收到「抽屉」里：默认收起，只留一条安静把手。
+    // 表本身仍是完整的 5 列 / 勾选写回 / 二次确认，不删不弱化，只切 hidden。
+    const drawer = doc.createElement('div');
+    drawer.className = 'tend-ptable-drawer';
+    drawer.setAttribute('data-tend-tasktable-drawer', '');
+    drawer.id = `tend-tasktable-${++taskTableSeq}`;
+    drawer.hidden = !state.taskTableOpen;
+    drawer.append(tableWrap, foot);
+
+    const toggle = doc.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'tend-ptable-toggle';
+    toggle.setAttribute('data-tend-tasktable-toggle', '');
+    toggle.setAttribute('aria-controls', drawer.id);
+    toggle.setAttribute('aria-expanded', state.taskTableOpen ? 'true' : 'false');
+    toggle.setAttribute('title', state.taskTableOpen ? '收起任务表' : '展开任务表');
+    toggle.setAttribute('aria-label', state.taskTableOpen ? '收起任务表' : '展开任务表');
+    if (state.taskTableOpen) toggle.classList.add('tend-open');
+    const toggleChevron = doc.createElement('span');
+    toggleChevron.className = 'tend-ptable-toggle-chev';
+    toggleChevron.innerHTML = CHEVRON_ICON;
+    const toggleLabel = doc.createElement('span');
+    toggleLabel.className = 'tend-ptable-toggle-label';
+    toggleLabel.textContent = '任务表';
+    const toggleMeta = doc.createElement('span');
+    toggleMeta.className = 'tend-ptable-toggle-meta';
+    toggleMeta.textContent = tasks.length
+      ? `${stats.total} 条 · 已完成 ${stats.done} 条`
+      : '暂无任务';
+    toggle.append(toggleChevron, toggleLabel, toggleMeta);
+    toggle.addEventListener('click', () => setTaskTableOpen(!state.taskTableOpen));
+
+    // 画布独占剩余高度；把手贴在画布下沿，画布就能一直落到底部。
+    const canvas = doc.createElement('div');
+    canvas.className = 'tend-pjcanvas';
+    canvas.append(buildGantt(project), buildGanttFab());
+
+    pane.append(head, canvas, drawer, toggle);
+    return pane;
+  }
+
+  /** 展开 / 收起底部任务表：只切 hidden 与 aria，不重建表，不丢勾选后的状态。 */
+  function setTaskTableOpen(open: boolean): void {
+    state.taskTableOpen = open;
+    const host = body.querySelector<HTMLElement>('.tend-ptasks');
+    if (!host) return;
+    const drawer = host.querySelector<HTMLElement>('[data-tend-tasktable-drawer]');
+    const toggle = host.querySelector<HTMLButtonElement>('[data-tend-tasktable-toggle]');
+    if (drawer) drawer.hidden = !open;
+    if (toggle) {
+      toggle.classList.toggle('tend-open', open);
+      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      toggle.setAttribute('title', open ? '收起任务表' : '展开任务表');
+      toggle.setAttribute('aria-label', open ? '收起任务表' : '展开任务表');
+    }
+  }
+
+  function buildTaskRow(task: Task): HTMLElement {
+    const row = doc.createElement('tr');
+    row.className = 'tend-ptask-row';
+    row.setAttribute('data-tend-task', task.id);
+    if (task.status === 'done') row.classList.add('tend-ptask-row-done');
+
+    const nameCell = doc.createElement('td');
+    const label = doc.createElement('button');
+    label.type = 'button';
+    label.className = 'tend-pjcheck';
+    label.setAttribute('role', 'checkbox');
+    label.setAttribute('aria-checked', task.status === 'done' ? 'true' : 'false');
+    label.setAttribute(
+      'aria-label',
+      task.status === 'done' ? `取消完成：${task.title}` : `完成：${task.title}`,
+    );
+    label.innerHTML = CHECK_ICON;
+    label.addEventListener('click', () => void toggleTask(task));
+    const title = doc.createElement('span');
+    title.className = 'tend-ptask-title';
+    title.textContent = task.title || '（无标题任务）';
+    nameCell.append(label, title);
+
+    const quadrant = doc.createElement('td');
+    const qPill = doc.createElement('span');
+    qPill.className = 'tend-pjq';
+    qPill.textContent = task.quadrant ?? '—';
+    if (!task.quadrant) qPill.classList.add('tend-pjq-none');
+    quadrant.appendChild(qPill);
+
+    const estimate = doc.createElement('td');
+    estimate.className = 'tend-ptask-muted';
+    estimate.textContent = formatEstimateLabel(task.estimatedMinutes) || '—';
+
+    const due = doc.createElement('td');
+    due.className = 'tend-ptask-muted';
+    due.textContent = formatDueDate(task.dueDate);
+
+    const status = doc.createElement('td');
+    const statusText = doc.createElement('span');
+    statusText.className = 'tend-ptask-state';
+    statusText.setAttribute('data-status', task.status);
+    statusText.textContent = task.status === 'done' ? '已完成' : '进行中';
+    status.appendChild(statusText);
+
+    row.append(nameCell, quadrant, estimate, due, status);
+    return row;
+  }
+
+  async function toggleTask(task: Task): Promise<void> {
+    const repo = repository();
+    if (!repo) return;
+    const next = task.status === 'done' ? 'open' : 'done';
+    try {
+      await repo.updateTask(task.id, { status: next }, task.raw);
+      toast(next === 'done' ? '已完成' : '已恢复');
+      await refresh();
+    } catch (error) {
+      toast(`写回冲突：${(error as Error).message}`);
+      await refresh();
+    }
+  }
+
+  // ---- 目标：当前项目的目标集合 ----
+  /** 当前项目目标；排序模式只影响渲染顺序，不改存储。 */
+  function projectGoals(project: Project): Goal[] {
+    return sortGoals(goalsOfProject(state.goals, project), state.goalSort);
+  }
+
+  /** 当前查看日：null 跟随真实今天。 */
+  function viewDate(): string {
+    return state.viewDate ?? todayLocal(now());
+  }
+
+  // ---- Tab：目标拆解（F-81–F-97） ----
+  function buildGoalsPane(project: Project): HTMLElement {
+    const pane = doc.createElement('div');
+    pane.className = 'tend-pjgoals';
+    pane.setAttribute('data-tend-goals', project.id);
+
+    const goals = projectGoals(project);
+    const scroll = doc.createElement('div');
+    scroll.className = 'tend-pjgoals-scroll';
+
+    if (goals.length === 0) {
+      scroll.appendChild(
+        buildGlobalEmpty(
+          doc,
+          '这个项目还没有目标',
+          () => openGoalModal(project, 'milestone'),
+          '从里程碑或年目标开始，再往下拆成季 / 月 / 周目标。',
+        ),
+      );
+    } else {
+      for (const group of groupGoalsByLevel(goals)) {
+        scroll.appendChild(buildGoalCard(project, goals, group.level, group.goals));
+      }
+    }
+
+    const foot = doc.createElement('div');
+    foot.className = 'tend-pjgoals-foot';
+    foot.setAttribute('data-tend-goals-foot', '');
+    foot.textContent = `共 ${goals.length} 个目标节点 · 拆解自「${project.name}」`;
+
+    // 目标拆解 Tab 专注树；甘特在「任务视图」里（F-84–F-91）。
+    // 排序按钮同时作用于树与甘特条，因此两处都保留入口。
+    const head = doc.createElement('div');
+    head.className = 'tend-pjgoals-head';
+    const sort = buildSortButton();
+    const jump = doc.createElement('button');
+    jump.type = 'button';
+    jump.className = 'tend-pjgtool';
+    jump.setAttribute('data-tend-goal-jump-gantt', '');
+    jump.setAttribute('title', '到任务视图查看甘特');
+    jump.innerHTML = `<span class="tend-pjgtool-ico">${CALENDAR_ICON}</span><span>甘特</span>`;
+    jump.addEventListener('click', () => {
+      state.tab = 'tasks';
+      paint();
+    });
+    head.append(sort, jump);
+    pane.append(head, scroll, foot);
+    return pane;
+  }
+
+  /** 排序按钮（F-81）：层级 ↔ 录入顺序，真实重排树与甘特条。 */
+  function buildSortButton(): HTMLButtonElement {
+    const sort = doc.createElement('button');
+    sort.type = 'button';
+    sort.className = 'tend-pjgtool';
+    sort.setAttribute('data-tend-goal-sort', '');
+    sort.setAttribute('title', '按目标层级排序：里程碑 → 年 → 季 → 月 → 周');
+    sort.setAttribute('aria-pressed', state.goalSort === 'level' ? 'true' : 'false');
+    sort.innerHTML = `<span class="tend-pjgtool-ico">${SORT_ICON}</span><span>${state.goalSort === 'level' ? '已按层级' : '排序'}</span>`;
+    if (state.goalSort === 'level') sort.classList.add('tend-on');
+    sort.addEventListener('click', () => {
+      state.goalSort = state.goalSort === 'level' ? 'manual' : 'level';
+      toast(state.goalSort === 'level' ? '已按目标层级排序' : '已恢复录入顺序');
+      paint();
+    });
+    return sort;
+  }
+
+  // ---- 工具条（F-81–F-83） ----
+  function buildGoalToolbar(): HTMLElement {
+    const bar = doc.createElement('div');
+    bar.className = 'tend-pjgtools';
+    bar.setAttribute('data-tend-goal-tools', '');
+
+    const sort = buildSortButton();
+
+    const group = doc.createElement('span');
+    group.className = 'tend-pjgtool-group';
+    const zoomOut = zoomButton('−', '缩小甘特', () => changeZoom(-0.1));
+    const zoomValue = doc.createElement('button');
+    zoomValue.type = 'button';
+    zoomValue.className = 'tend-pjgtool tend-pjgtool-zoomval';
+    zoomValue.setAttribute('data-tend-goal-zoom', '');
+    zoomValue.setAttribute('title', '重置缩放');
+    zoomValue.textContent = `${Math.round(state.goalZoom * 100)}%`;
+    zoomValue.addEventListener('click', () => {
+      state.goalZoom = 1;
+      toast('缩放已重置');
+      paint();
+    });
+    const zoomIn = zoomButton('+', '放大甘特', () => changeZoom(0.1));
+    group.append(zoomOut, zoomValue, zoomIn);
+
+    const today = doc.createElement('button');
+    today.type = 'button';
+    today.className = 'tend-pjgtool tend-pjgtool-today';
+    today.setAttribute('data-tend-goal-today', '');
+    today.setAttribute('title', '回到今天');
+    today.innerHTML = `<span class="tend-pjgtool-ico">${CALENDAR_ICON}</span><span>今天</span>`;
+    today.addEventListener('click', () => {
+      state.viewDate = null;
+      toast(`已回到今天 ${formatGoalDate(todayLocal(now()))}`);
+      paint();
+    });
+
+    bar.append(sort, group, today);
+    return bar;
+  }
+
+  function zoomButton(label: string, title: string, onClick: () => void): HTMLButtonElement {
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.className = 'tend-pjgtool tend-pjgtool-zoom';
+    // 原型是放大镜图标（镜片里 − / +），不是文字减号/加号。
+    button.innerHTML = `<span class="tend-pjgtool-ico">${
+      label === '+' ? ZOOM_IN_ICON : ZOOM_OUT_ICON
+    }</span>`;
+    button.setAttribute('title', title);
+    button.setAttribute('aria-label', title);
+    button.setAttribute('data-tend-goal-zoom-step', label === '+' ? 'in' : 'out');
+    button.addEventListener('click', onClick);
+    return button;
+  }
+
+  function changeZoom(delta: number): void {
+    const next = stepZoom(state.goalZoom, delta);
+    if (next === state.goalZoom) {
+      toast(delta > 0 ? '已到最大缩放' : '已到最小缩放');
+      return;
+    }
+    state.goalZoom = next;
+    // 只重绘甘特与工具条：树的滚动位置与展开状态保持不变
+    repaintGantt();
+  }
+
+  // ---- 甘特五层泳道（F-84–F-91） ----
+  function buildGantt(project: Project): HTMLElement {
+    const wrap = doc.createElement('section');
+    wrap.className = 'tend-pjgantt';
+    wrap.setAttribute('data-tend-gantt', project.id);
+    if (state.ganttCollapsed) wrap.hidden = true;
+    // 列宽真正由缩放决定：每列基础 84px，轨道整体宽度 = 容器宽 × zoom
+    wrap.style.setProperty('--tend-gantt-col', `${ganttColumnWidth(state.goalZoom)}px`);
+    wrap.style.setProperty('--tend-gantt-zoom', String(state.goalZoom));
+
+    const days = weekDays(mondayOf(viewDate()));
+    const today = todayLocal(now());
+    const goals = projectGoals(project);
+    const tasks = projectTasks(project);
+    const currentDay = viewDate();
+    const todayIndex = dayIndexInWeek(today, days);
+
+    // 1. 五层泳道：左侧标签 + 右侧轨道
+    const laneHeights: number[] = [];
+    GOAL_LEVEL_META.forEach((meta, rowIndex) => {
+      const barCount = goals.filter(
+        (goal) => goal.level === meta.id && goalSpanInWeek(goal, project, days) !== null,
+      ).length;
+      // 层高随条数增长，避免多条目标互相盖住；
+      // 底下再留一条 16px 的「＋」带，让常显加号不压在目标条上。
+      laneHeights[rowIndex] = Math.max(36, 6 + barCount * 15 + 17);
+      const label = doc.createElement('div');
+      label.className = 'tend-pjglab';
+      if (meta.id === 'week') label.classList.add('tend-pjglab-band');
+      label.setAttribute('data-tend-layer-label', meta.id);
+      label.style.gridColumn = '1';
+      label.style.gridRow = String(rowIndex + 1);
+      label.style.height = `${laneHeights[rowIndex]}px`;
+      // 原型五层标签是纯文字、无圆点；对齐方式官方 OBT 图无法判定，保持现状不改。
+      // 层级色只留给目标条本身，标签走 .tend-pjglab 默认正文色。
+      const text = doc.createElement('span');
+      text.textContent = meta.label;
+      label.append(text);
+
+      const lane = doc.createElement('div');
+      lane.className = 'tend-pjgrow';
+      if (meta.id === 'week') lane.classList.add('tend-pjgrow-band');
+      lane.setAttribute('data-tend-layer', meta.id);
+      lane.style.setProperty('--tend-layer-color', meta.color);
+      lane.style.gridColumn = '2';
+      lane.style.gridRow = String(rowIndex + 1);
+      lane.style.height = `${laneHeights[rowIndex]}px`;
+
+      // 日期列背景 + 今天列浅青底（F-86）
+      days.forEach((day, index) => {
+        const column = doc.createElement('div');
+        column.className = 'tend-pjglane-col';
+        if (index >= 5) column.classList.add('tend-pjweekend');
+        if (day === currentDay) column.classList.add('tend-pjviewday');
+        if (day === today) column.classList.add('tend-pjtoday');
+        lane.appendChild(column);
+      });
+
+      // 目标条（F-91）
+      const layerGoals = goals.filter((goal) => goal.level === meta.id);
+      let stack = 0;
+      for (const goal of layerGoals) {
+        const span = goalSpanInWeek(goal, project, days);
+        if (!span) continue;
+        lane.appendChild(buildGoalBar(project, goal, span, days, meta.color, stack++));
+      }
+
+      // 层内添加入口（F-85）：每个日期列一个 ＋，点哪天就以哪天为目标日期
+      days.forEach((day, index) => {
+        const plus = doc.createElement('button');
+        plus.type = 'button';
+        plus.className = 'tend-pjplus';
+        plus.setAttribute('data-tend-add-goal', meta.id);
+        plus.setAttribute('data-tend-add-date', day);
+        plus.setAttribute('title', `在${meta.label}层添加目标（${day}）`);
+        plus.setAttribute('aria-label', `在${meta.label}层添加目标`);
+        plus.style.left = `${((index + 0.5) / days.length) * 100}%`;
+        // 空泳道没有目标条要避让，跟原型一样在行内垂直居中；
+        // 有目标条时落到下沿留白带，避免常显的 ＋ 压在条上。
+        if (barCount === 0) plus.classList.add('tend-pjplus-center');
+        plus.textContent = '＋';
+        plus.addEventListener('click', () => openGoalModal(project, meta.id, undefined, day));
+        lane.appendChild(plus);
+      });
+
+      wrap.append(label, lane);
+    });
+
+    // 2. 小时轴左侧占位
+    const hoursPad = doc.createElement('div');
+    hoursPad.className = 'tend-pjghours-label';
+    hoursPad.setAttribute('aria-hidden', 'true');
+    hoursPad.style.gridColumn = '1';
+    hoursPad.style.gridRow = '6';
+
+    // 3. 周轴（F-86）
+    const daybar = doc.createElement('div');
+    daybar.className = 'tend-pjdaybar';
+    daybar.style.gridColumn = '2';
+    daybar.style.gridRow = '6';
+    days.forEach((day, index) => {
+      const cell = doc.createElement('button');
+      cell.type = 'button';
+      cell.className = 'tend-pjdcell';
+      cell.setAttribute('data-tend-day', day);
+      cell.setAttribute('data-tend-day-index', String(index));
+      if (index >= 5) cell.classList.add('tend-pjweekend');
+      if (day === currentDay) cell.classList.add('tend-on');
+      if (day === today) cell.classList.add('tend-pjtdcell');
+      const date = doc.createElement('span');
+      date.className = 'tend-pjdcell-date';
+      date.textContent = formatGoalDay(day);
+      const weekday = doc.createElement('span');
+      weekday.className = 'tend-pjdcell-dow';
+      weekday.textContent = WEEKDAY_LABELS[index];
+      // 原型周轴以「周一…周日」为主，日期作次级小字。
+      cell.append(weekday, date);
+      cell.setAttribute('title', `查看 ${day}`);
+      cell.addEventListener('click', () => {
+        state.viewDate = day;
+        paint();
+      });
+      daybar.appendChild(cell);
+    });
+
+    // 4. 任务条（F-91）：有日期的任务落在对应日期列，单独一行避免压住小时线
+    const taskLabel = doc.createElement('div');
+    taskLabel.className = 'tend-pjghours-label tend-pjgtask-label';
+    taskLabel.textContent = '任务';
+    taskLabel.style.gridColumn = '1';
+    taskLabel.style.gridRow = '7';
+
+    const taskRow = doc.createElement('div');
+    taskRow.className = 'tend-pjtaskrow';
+    taskRow.setAttribute('data-tend-taskrow', '');
+    taskRow.style.gridColumn = '2';
+    taskRow.style.gridRow = '7';
+    days.forEach((day, index) => {
+      const cell = doc.createElement('div');
+      cell.className = 'tend-pjtaskcell';
+      cell.setAttribute('data-tend-taskcell', day);
+      if (index >= 5) cell.classList.add('tend-pjweekend');
+      if (day === currentDay) cell.classList.add('tend-on');
+      // 任务标记只作画布上的次级提示：每列一行，1 条短标签 +「+N」，
+      // 不让任务名铺满、也不伪造钟点时段；完整任务仍在底部任务表。
+      const marked = tasks.filter((task) => taskSpanInWeek(task, [day]) !== null);
+      for (const task of marked.slice(0, 1)) {
+        const chip = doc.createElement('button');
+        chip.type = 'button';
+        chip.className = 'tend-pjtaskmark';
+        if (task.status === 'done') chip.classList.add('tend-done');
+        chip.setAttribute('data-tend-task-mark', task.id);
+        chip.setAttribute(
+          'title',
+          `${task.title || '（无标题任务）'}${task.dueDate ? ` · ${task.dueDate}` : ''}`,
+        );
+        const title = doc.createElement('span');
+        title.className = 'tend-pjtaskmark-title';
+        title.textContent = task.title || '（无标题任务）';
+        chip.appendChild(title);
+        chip.addEventListener('click', () => openTaskMarkModal(task));
+        cell.appendChild(chip);
+      }
+      if (marked.length > 1) {
+        const more = doc.createElement('span');
+        more.className = 'tend-pjtaskmore';
+        more.textContent = `+${marked.length - 1}`;
+        more.setAttribute('title', `该日另有 ${marked.length - 1} 条任务，见底部任务表`);
+        cell.appendChild(more);
+      }
+      taskRow.appendChild(cell);
+    });
+
+    // 5. 小时网格（F-87 / F-88）：00:00–24:00 按原型 26px/小时完整展开，
+    // 每 4 小时一个刻度（含末端 24:00），每小时细线、每 4 小时加粗。
+    const gridHeight = GANTT_AXIS_HEIGHT;
+    const hours = doc.createElement('div');
+    hours.className = 'tend-pjghours';
+    hours.setAttribute('data-tend-hour-axis', '');
+    hours.setAttribute('data-tend-hour-height', String(GANTT_HOUR_HEIGHT));
+    hours.setAttribute('data-tend-hour-count', '24');
+    hours.style.gridColumn = '1';
+    hours.style.gridRow = '8';
+    hours.style.height = `${gridHeight}px`;
+    hours.style.setProperty('--tend-gantt-hours', `${gridHeight}px`);
+    // 0..24 共 7 个刻度（0/4/8/12/16/20/24），24:00 明确落在轴末端。
+    for (let hour = 0; hour <= 24; hour += 4) {
+      const tick = doc.createElement('span');
+      tick.className = 'tend-pjghours-slot';
+      tick.setAttribute('data-tend-hour-label', String(hour));
+      if (hour === 0) tick.classList.add('tend-pjghours-first');
+      if (hour === 24) tick.classList.add('tend-pjghours-last');
+      tick.style.top = `${(hour / 24) * 100}%`;
+      tick.textContent = `${String(hour).padStart(2, '0')}:00`;
+      hours.appendChild(tick);
+    }
+
+    const grid = doc.createElement('div');
+    grid.className = 'tend-pjhourgrid';
+    grid.setAttribute('data-tend-hourgrid', '');
+    grid.setAttribute('data-tend-hour-height', String(GANTT_HOUR_HEIGHT));
+    grid.setAttribute('data-tend-hour-count', '24');
+    grid.style.gridColumn = '2';
+    grid.style.gridRow = '8';
+    grid.style.height = `${gridHeight}px`;
+    grid.style.setProperty('--tend-gantt-hours', `${gridHeight}px`);
+    days.forEach((day, index) => {
+      const col = doc.createElement('div');
+      col.className = 'tend-pjhourcol';
+      col.setAttribute('data-tend-hourcol', day);
+      if (index >= 5) col.classList.add('tend-pjweekend');
+      if (day === currentDay) col.classList.add('tend-on');
+      for (let hour = 1; hour < 24; hour++) {
+        const line = doc.createElement('i');
+        line.className = 'tend-pjhlin';
+        if (hour % 4 === 0) line.classList.add('tend-major');
+        line.style.top = `${(hour / 24) * 100}%`;
+        col.appendChild(line);
+      }
+      grid.appendChild(col);
+    });
+
+    // 6. 当前时间指针（F-89）：只有查看日就是今天时才显示
+    const nowDate = now();
+    if (currentDay === today) {
+      // 原型：竖线贯穿当前列（top:0 / bottom:0），时间胶囊固定贴在网格顶部，
+      // 不跟着分钟数上下跑，也不再盖住列上方的日期头。
+      const pointer = doc.createElement('div');
+      pointer.className = 'tend-pjnow';
+      pointer.setAttribute('data-tend-now', '');
+      pointer.style.left = `${(((todayIndex + 0.5) / 7) * 100).toFixed(3)}%`;
+      pointer.style.top = '0';
+      pointer.style.bottom = '0';
+      const capsule = doc.createElement('span');
+      capsule.className = 'tend-pjnow-capsule';
+      capsule.textContent = `${pad2(nowDate.getHours())}:${pad2(nowDate.getMinutes())}`;
+      pointer.appendChild(capsule);
+      grid.appendChild(pointer);
+      // 指针随全局时钟移动，不自己起定时器。
+      // 每次重绘都会新建指针节点，因此只更新仍挂在文档里的那个。
+      // 注意：clock.subscribe 会同步立刻回调一次，此时 subscribe 还没返回，
+      // 所以回调里不能直接引用 unsubscribe 变量（会踩 TDZ）。
+      // 用「先占位、后赋值」的中转函数：首回调只更新，后续 tick 才可能退订。
+      let releasePointer: (() => void) | null = null;
+      const stopPointer = (): void => {
+        if (!releasePointer) return;
+        releasePointer();
+        releasePointer = null;
+      };
+      const unsubscribePointer = ctx.clock.subscribe((current) => {
+        if (state.disposed || !pointer.isConnected) {
+          stopPointer();
+          return;
+        }
+        capsule.textContent = `${pad2(current.getHours())}:${pad2(current.getMinutes())}`;
+      });
+      releasePointer = unsubscribePointer;
+      // 视图卸载或甘特重建时由外层统一取消，指针节点自己也能兜底退订。
+      ganttPointerCleanup = stopPointer;
+    } else {
+      ganttPointerCleanup = null;
+    }
+
+    const hourRow = doc.createElement('div');
+    hourRow.className = 'tend-pjghourrow';
+    hourRow.append(hours, grid);
+
+    wrap.append(hoursPad, daybar, taskLabel, taskRow, hourRow);
+    bindGanttDrops(wrap);
+
+    if (goals.length === 0) {
+      const hint = doc.createElement('div');
+      hint.className = 'tend-pjgantt-empty';
+      hint.textContent = '本周还没有目标条，点泳道里的 ＋ 添加';
+      wrap.appendChild(hint);
+    }
+    return wrap;
+  }
+
+  /** 目标条：跨日条 + 悬停标题；点击打开编辑（F-91）。 */
+  function buildGoalBar(
+    project: Project,
+    goal: Goal,
+    span: GoalSpan,
+    days: readonly string[],
+    color: string,
+    stack: number,
+  ): HTMLElement {
+    const geometry = spanGeometry(span, days);
+    const bar = doc.createElement('button');
+    bar.type = 'button';
+    bar.className = 'tend-pjbar';
+    if (span.inferred) bar.classList.add('tend-inferred');
+    if (goal.status === 'done') bar.classList.add('tend-done');
+    bar.setAttribute('data-tend-goal-bar', goal.id);
+    bar.setAttribute('data-tend-level', goal.level);
+    bar.setAttribute('draggable', 'true');
+    bar.style.left = `calc(${geometry.left}% + 2px)`;
+    bar.style.width = `calc(${geometry.width}% - 4px)`;
+    bar.style.top = `${4 + stack * 15}px`;
+    bar.style.setProperty('--tend-bar-color', color);
+    bar.setAttribute('title', `${goal.title} · ${goal.targetDate ?? '未设日期'} · ${clampProgress(goal.progress)}%`);
+    const label = doc.createElement('span');
+    label.className = 'tend-pjbar-label';
+    label.textContent = goal.title;
+    const pct = doc.createElement('span');
+    pct.className = 'tend-pjbar-pct';
+    pct.textContent = `${clampProgress(goal.progress)}%`;
+    bar.append(label, pct);
+    bar.addEventListener('click', () => openGoalModal(project, goal.level, goal));
+    bar.addEventListener('dragstart', (event) => {
+      event.dataTransfer?.setData('text/tend-goal', goal.id);
+      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+      bar.classList.add('tend-dragging');
+    });
+    bar.addEventListener('dragend', () => bar.classList.remove('tend-dragging'));
+    return bar;
+  }
+
+  /** 拖到别的层 / 日期时写回 level / targetDate。 */
+  function bindGanttDrops(wrap: HTMLElement): void {
+    for (const lane of wrap.querySelectorAll<HTMLElement>('.tend-pjgrow')) {
+      lane.addEventListener('dragover', (event) => {
+        event.preventDefault();
+        lane.classList.add('tend-dragover');
+      });
+      lane.addEventListener('dragleave', () => lane.classList.remove('tend-dragover'));
+      lane.addEventListener('drop', (event) => {
+        event.preventDefault();
+        lane.classList.remove('tend-dragover');
+        const goalId = event.dataTransfer?.getData('text/tend-goal');
+        if (!goalId) return;
+        const level = lane.getAttribute('data-tend-layer') as GoalLevel | null;
+        const goal = state.goals.find((item) => item.id === goalId);
+        if (!goal || !level) return;
+        const rect = lane.getBoundingClientRect();
+        const ratio = rect.width > 0 ? (event.clientX - rect.left) / rect.width : 0.5;
+        const index = Math.max(0, Math.min(6, Math.floor(ratio * 7)));
+        const day = weekDays(mondayOf(viewDate()))[index];
+        void moveGoal(goal, level, day);
+      });
+    }
+  }
+
+  async function moveGoal(goal: Goal, level: GoalLevel, day: string): Promise<void> {
+    const repo = repository();
+    if (!repo) return;
+    const nextLevel = level;
+    const nextDate = day;
+    // 只有层级或日期真的变了才写回，避免无意义的 onChange 刷新
+    if (nextLevel === goal.level && nextDate === goal.targetDate) return;
+    try {
+      if (typeof repo.patchGoal === 'function') {
+        await repo.patchGoal(goal.id, {
+          level: nextLevel,
+          targetDate: nextDate,
+          ...(nextLevel !== goal.level && goal.parentId ? { parentId: null } : {}),
+        });
+      } else {
+        await repo.updateGoal(goal.id, { level: nextLevel, targetDate: nextDate });
+      }
+      toast(`已移动到${goalLevelLabel(level)} · ${day}`);
+      await refresh();
+    } catch (error) {
+      toast(`移动失败：${(error as Error).message}`);
+      await refresh();
+    }
+  }
+
+  /** 重绘甘特与工具条（缩放 / 收起时用，不动目标树的滚动位置）。 */
+  function repaintGantt(): void {
+    const project = ensureSelection();
+    if (!project) {
+      paint();
+      return;
+    }
+    const host = body.querySelector<HTMLElement>('.tend-pjgoals, .tend-ptasks');
+    if (!host) {
+      paint();
+      return;
+    }
+    const old = host.querySelector<HTMLElement>('[data-tend-gantt]');
+    if (!old) {
+      paint();
+      return;
+    }
+    // 旧甘特连同它的指针监听一起退订，再建新的，避免每次缩放都多留一个监听器。
+    stopGanttPointerClock();
+    // buildGantt 内部已绑定拖放；替换后再补一次工具条，保证缩放数字同步
+    old.replaceWith(buildGantt(project));
+    const oldToolbar = host.querySelector<HTMLElement>('[data-tend-goal-tools]');
+    if (oldToolbar) oldToolbar.replaceWith(buildGoalToolbar());
+    const fab = host.querySelector<HTMLElement>('[data-tend-gantt-fab]');
+    if (fab) fab.setAttribute('aria-expanded', state.ganttCollapsed ? 'false' : 'true');
+  }
+
+  /** 右下 FAB：展开 / 收起甘特（F-90）。 */
+  function buildGanttFab(): HTMLElement {
+    const fab = doc.createElement('button');
+    fab.type = 'button';
+    fab.className = 'tend-pjfab';
+    fab.setAttribute('data-tend-gantt-fab', '');
+    fab.setAttribute('title', state.ganttCollapsed ? '展开甘特' : '收起甘特');
+    fab.setAttribute('aria-label', state.ganttCollapsed ? '展开甘特' : '收起甘特');
+    fab.setAttribute('aria-expanded', state.ganttCollapsed ? 'false' : 'true');
+    fab.innerHTML = CHEVRON_ICON;
+    fab.classList.toggle('tend-collapsed', state.ganttCollapsed);
+    fab.addEventListener('click', () => {
+      state.ganttCollapsed = !state.ganttCollapsed;
+      toast(state.ganttCollapsed ? '甘特已收起' : '甘特已展开');
+      repaintGantt();
+      const next = body.querySelector<HTMLElement>('[data-tend-gantt]');
+      if (next) next.hidden = state.ganttCollapsed;
+      fab.setAttribute('aria-expanded', state.ganttCollapsed ? 'false' : 'true');
+      fab.classList.toggle('tend-collapsed', state.ganttCollapsed);
+      fab.setAttribute('title', state.ganttCollapsed ? '展开甘特' : '收起甘特');
+    });
+    return fab;
+  }
+
+  // ---- 五层折叠卡（F-92–F-97） ----
+  function buildGoalCard(
+    project: Project,
+    allGoals: readonly Goal[],
+    meta: (typeof GOAL_LEVEL_META)[number],
+    levelGoals: Goal[],
+  ): HTMLElement {
+    const open = state.goalOpen.has(meta.id);
+    const card = doc.createElement('section');
+    card.className = 'tend-pjgcard';
+    card.setAttribute('data-tend-goal-card', meta.id);
+    card.style.setProperty('--tend-layer-color', meta.color);
+    card.classList.toggle('tend-on', open);
+
+    const head = doc.createElement('div');
+    head.className = 'tend-pjghead';
+    head.setAttribute('role', 'button');
+    head.setAttribute('tabindex', '0');
+    head.setAttribute('aria-expanded', open ? 'true' : 'false');
+    head.setAttribute('data-tend-goal-card-head', meta.id);
+    const tag = doc.createElement('span');
+    tag.className = 'tend-pjgtag';
+    tag.textContent = meta.label;
+    const count = doc.createElement('span');
+    count.className = 'tend-pjgcount';
+    count.textContent = `${levelGoals.length} 项`;
+    const sum = doc.createElement('span');
+    sum.className = 'tend-pjgsum';
+    sum.textContent = `${averageProgress(levelGoals)}%`;
+    const chev = doc.createElement('span');
+    chev.className = 'tend-pjgchev';
+    chev.innerHTML = open ? CHEV_DOWN_ICON : CHEV_RIGHT_ICON;
+    const add = doc.createElement('button');
+    add.type = 'button';
+    add.className = 'tend-pjgadd';
+    add.setAttribute('data-tend-add-goal-card', meta.id);
+    add.setAttribute('title', `添加${meta.label}`);
+    add.setAttribute('aria-label', `添加${meta.label}`);
+    add.textContent = '＋';
+    add.addEventListener('click', (event) => {
+      event.stopPropagation();
+      openGoalModal(project, meta.id);
+    });
+    head.append(tag, count, sum, add, chev);
+
+    const toggle = (): void => {
+      if (state.goalOpen.has(meta.id)) state.goalOpen.delete(meta.id);
+      else state.goalOpen.add(meta.id);
+      paint();
+    };
+    head.addEventListener('click', toggle);
+    head.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        toggle();
+      }
+    });
+
+    const bodyEl = doc.createElement('div');
+    bodyEl.className = 'tend-pjgbody';
+    bodyEl.hidden = !open;
+    if (levelGoals.length === 0) {
+      const empty = doc.createElement('div');
+      empty.className = 'tend-pjgempty';
+      empty.textContent = `还没有${meta.label}，点上方 ＋ 添加`;
+      bodyEl.appendChild(empty);
+    } else {
+      const tree = buildLevelTree(levelGoals, allGoals, state.goalSort);
+      for (const node of tree) {
+        bodyEl.appendChild(buildGoalRow(project, node, meta.color, 0));
+      }
+    }
+
+    card.append(head, bodyEl);
+    return card;
+  }
+
+  function buildGoalRow(
+    project: Project,
+    node: GoalNode,
+    color: string,
+    depth: number,
+  ): HTMLElement {
+    const goal = node.goal;
+    const wrap = doc.createElement('div');
+    wrap.className = 'tend-pjgitem';
+    wrap.setAttribute('data-tend-goal', goal.id);
+    wrap.classList.toggle('tend-done', goal.status === 'done');
+    if (depth > 0) {
+      wrap.classList.add('tend-pjgitem-kid');
+      wrap.style.setProperty('--tend-kid-depth', String(depth));
+    }
+
+    const row = doc.createElement('div');
+    row.className = 'tend-pjgrow1';
+    if (depth > 0) {
+      const lead = doc.createElement('span');
+      lead.className = 'tend-pjgkdash';
+      lead.textContent = '└';
+      row.appendChild(lead);
+    }
+    const tick = doc.createElement('button');
+    tick.type = 'button';
+    tick.className = 'tend-pjgtick';
+    tick.setAttribute('role', 'checkbox');
+    tick.setAttribute('aria-checked', goal.status === 'done' ? 'true' : 'false');
+    tick.setAttribute('aria-label', goal.status === 'done' ? `取消完成：${goal.title}` : `完成：${goal.title}`);
+    tick.innerHTML = CHECK_ICON;
+    tick.style.setProperty('--tend-tick-color', color);
+    tick.addEventListener('click', () => void toggleGoal(goal));
+    const name = doc.createElement('button');
+    name.type = 'button';
+    name.className = 'tend-pjgname';
+    name.textContent = goal.title || '（无标题目标）';
+    name.addEventListener('click', () => openGoalModal(project, goal.level, goal));
+    const date = doc.createElement('span');
+    date.className = 'tend-pjgdate';
+    date.textContent = goal.targetDate ? formatGoalDate(goal.targetDate) : '—';
+    const pct = doc.createElement('span');
+    pct.className = 'tend-pjgpct';
+    pct.style.color = color;
+    pct.textContent = `${clampProgress(goal.progress)}%`;
+
+    const addChild = doc.createElement('button');
+    addChild.type = 'button';
+    addChild.className = 'tend-pjgaddchild';
+    addChild.setAttribute('data-tend-goal-add-child', goal.id);
+    addChild.setAttribute('title', `添加子目标（${goalLevelLabel(childLevelOf(goal.level))}）`);
+    addChild.setAttribute('aria-label', `添加子目标：${goal.title}`);
+    addChild.textContent = '＋';
+    addChild.addEventListener('click', () => {
+      openGoalModal(project, childLevelOf(goal.level), undefined, undefined, goal.id);
+    });
+
+    const del = doc.createElement('button');
+    del.type = 'button';
+    del.className = 'tend-pjgdel';
+    del.setAttribute('data-tend-goal-delete', goal.id);
+    del.setAttribute('title', '删除目标');
+    del.setAttribute('aria-label', `删除目标：${goal.title}`);
+    del.innerHTML = TRASH_ICON;
+    del.addEventListener('click', () => void confirmDeleteGoal(goal));
+
+    const progress = doc.createElement('div');
+    progress.className = 'tend-pjgbar';
+    const fill = doc.createElement('i');
+    fill.style.width = `${clampProgress(goal.progress)}%`;
+    fill.style.background = color;
+    progress.appendChild(fill);
+
+    row.append(tick, name, date, pct, addChild, del);
+    wrap.append(row, progress);
+
+    if (node.externalParentTitle) {
+      const parent = doc.createElement('div');
+      parent.className = 'tend-pjguext';
+      parent.textContent = `上级：${node.externalParentTitle}`;
+      wrap.appendChild(parent);
+    }
+
+    if (node.children.length > 0) {
+      const kids = doc.createElement('div');
+      kids.className = 'tend-pjgkids';
+      for (const child of node.children) {
+        kids.appendChild(buildGoalRow(project, child, color, depth + 1));
+      }
+      wrap.appendChild(kids);
+    }
+    return wrap;
+  }
+
+  async function toggleGoal(goal: Goal): Promise<void> {
+    const repo = repository();
+    if (!repo) return;
+    const next = goal.status === 'done' ? 'open' : 'done';
+    try {
+      if (typeof repo.patchGoal === 'function') {
+        await repo.patchGoal(goal.id, {
+          status: next,
+          // 勾选完成时进度拉满，取消完成时保留原进度
+          ...(next === 'done' ? { progress: 100 } : {}),
+        });
+      } else {
+        await repo.updateGoal(goal.id, {
+          status: next,
+          ...(next === 'done' ? { progress: 100 } : {}),
+        });
+      }
+      toast(next === 'done' ? '目标已完成' : '目标已恢复');
+      await refresh();
+    } catch (error) {
+      toast(`写回冲突：${(error as Error).message}`);
+      await refresh();
+    }
+  }
+
+  async function confirmDeleteGoal(goal: Goal): Promise<void> {
+    const childCount = state.goals.filter((item) => item.parentId === goal.id).length;
+    const message = childCount > 0
+      ? `确定删除「${goal.title}」？它的 ${childCount} 个子目标会提升为同层目标（不丢数据），目标文件会移入回收站。`
+      : `确定删除「${goal.title}」？目标文件会移入回收站。`;
+    const confirmed = await ctx.confirm({
+      title: '删除目标',
+      message,
+      confirmLabel: '删除',
+      danger: true,
+    });
+    if (!confirmed) return;
+    const repo = repository();
+    if (!repo) return;
+    try {
+      // 先提升子目标为同层顶层，再删父文件：删除失败也不会产生悬空 parentId
+      for (const child of state.goals.filter((item) => item.parentId === goal.id)) {
+        if (typeof repo.patchGoal === 'function') {
+          await repo.patchGoal(child.id, { parentId: null });
+        } else {
+          await repo.updateGoal(child.id, { parentId: '' });
+        }
+      }
+      await repo.deleteGoal(goal.id);
+      toast(childCount > 0 ? `目标已移入回收站，${childCount} 个子目标已提升` : '目标已移入回收站');
+      await refresh();
+    } catch (error) {
+      toast(`删除失败：${(error as Error).message}`);
+      await refresh();
+    }
+  }
+
+  /** 新建 / 编辑目标模态（F-85 / F-94）。 */
+  function openGoalModal(
+    project: Project,
+    level: GoalLevel,
+    goal?: Goal,
+    presetDate?: string,
+    presetParentId?: string,
+  ): void {
+    const form = doc.createElement('div');
+    form.className = 'tend-pjform';
+
+    const titleInput = textInput(doc, '目标标题', '例如：完成第一轮试跑');
+    titleInput.setAttribute('data-tend-goal-title', '');
+    titleInput.value = goal?.title ?? '';
+
+    const levelSelect = doc.createElement('select');
+    levelSelect.className = 'tend-pjselect';
+    levelSelect.setAttribute('data-tend-goal-level', '');
+    levelSelect.setAttribute('aria-label', '目标层级');
+    for (const meta of GOAL_LEVEL_META) {
+      const option = doc.createElement('option');
+      option.value = meta.id;
+      option.textContent = meta.label;
+      levelSelect.appendChild(option);
+    }
+    levelSelect.value = goal?.level ?? level;
+
+    const datePicker = createDatePicker({
+      doc,
+      label: '目标日期',
+      value: goal?.targetDate ?? presetDate ?? '',
+      today: todayLocal(now()),
+      clearable: true,
+      inputAttributes: { 'data-tend-goal-date': '' },
+    });
+    const dateInput = datePicker.input;
+
+    const progressInput = doc.createElement('input');
+    progressInput.type = 'number';
+    progressInput.min = '0';
+    progressInput.max = '100';
+    progressInput.step = '1';
+    progressInput.className = 'tend-pjtext';
+    progressInput.setAttribute('data-tend-goal-progress', '');
+    progressInput.setAttribute('aria-label', '完成度');
+    progressInput.value = String(clampProgress(goal?.progress ?? 0));
+
+    const parentSelect = doc.createElement('select');
+    parentSelect.className = 'tend-pjselect';
+    parentSelect.setAttribute('data-tend-goal-parent', '');
+    parentSelect.setAttribute('aria-label', '父目标');
+    const none = doc.createElement('option');
+    none.value = '';
+    none.textContent = '无（顶层）';
+    parentSelect.appendChild(none);
+    for (const candidate of projectGoals(project)) {
+      if (candidate.id === goal?.id) continue;
+      const option = doc.createElement('option');
+      option.value = candidate.id;
+      option.textContent = `${goalLevelLabel(candidate.level)} · ${candidate.title}`;
+      parentSelect.appendChild(option);
+    }
+    parentSelect.value = goal?.parentId ?? presetParentId ?? '';
+
+    const row = doc.createElement('div');
+    row.className = 'tend-pjform-row';
+    row.append(field(doc, '层级', levelSelect), dateField(doc, '目标日期', datePicker));
+    const row2 = doc.createElement('div');
+    row2.className = 'tend-pjform-row';
+    row2.append(field(doc, '完成度 %', progressInput), field(doc, '父目标', parentSelect));
+
+    form.append(field(doc, '目标标题', titleInput), row, row2);
+
+    const isEdit = Boolean(goal);
+    ctx.openModal({
+      title: isEdit ? '编辑目标' : `添加${goalLevelLabel(level)}`,
+      subtitle: '保存到 Tend/目标',
+      width: 520,
+      body: form,
+      buttons: [
+        { label: '取消' },
+        {
+          label: isEdit ? '保存' : '创建',
+          primary: true,
+          onClick: async () => {
+            const title = titleInput.value.trim();
+            if (!title) {
+              toast('请填写目标标题');
+              titleInput.focus();
+              return false;
+            }
+            const date = dateInput.value.trim();
+            if (date && !isDateString(date)) {
+              toast('日期格式应为 YYYY-MM-DD');
+              return false;
+            }
+            const repo = repository();
+            if (!repo) return false;
+            const nextLevel = levelSelect.value as GoalLevel;
+            const progress = clampProgress(Number(progressInput.value));
+            const parentId = parentSelect.value || undefined;
+            try {
+              if (goal) {
+                if (typeof repo.patchGoal === 'function') {
+                  await repo.patchGoal(goal.id, {
+                    title,
+                    level: nextLevel,
+                    targetDate: date || null,
+                    parentId: parentId ?? null,
+                    progress,
+                  });
+                } else {
+                  await repo.updateGoal(goal.id, {
+                    title,
+                    level: nextLevel,
+                    targetDate: date || '',
+                    parentId: parentId ?? '',
+                    progress,
+                  });
+                }
+                toast('目标已更新');
+              } else {
+                await repo.createGoal({
+                  title,
+                  projectId: project.id,
+                  level: nextLevel,
+                  targetDate: date || undefined,
+                  parentId,
+                  progress,
+                  order: nextGoalOrder(projectGoals(project), nextLevel),
+                });
+                toast(`已添加${goalLevelLabel(nextLevel)}「${title}」`);
+                // 新目标所在层自动展开，用户能立刻看到
+                state.goalOpen.add(nextLevel);
+              }
+              await refresh();
+              return true;
+            } catch (error) {
+              toast(`保存失败：${(error as Error).message}`);
+              return false;
+            }
+          },
+        },
+      ],
+    });
+  }
+
+  function openTaskMarkModal(task: Task): void {
+    const info = doc.createElement('div');
+    info.className = 'tend-pjmore-box';
+    const line = doc.createElement('p');
+    line.className = 'tend-pjmore-hint';
+    line.textContent = `${task.title || '（无标题任务）'} · ${task.dueDate ?? '无截止日'}`;
+    info.appendChild(line);
+    ctx.openModal({
+      title: '任务日期',
+      width: 420,
+      body: info,
+      buttons: [
+        {
+          label: '在任务表查看',
+          onClick: () => {
+            queueMicrotask(() => {
+              // 表默认收起：先展开抽屉再定位，否则行在 hidden 里滚不到。
+              setTaskTableOpen(true);
+              const row = body.querySelector<HTMLElement>(`[data-tend-task="${task.id}"]`);
+              row?.scrollIntoView?.({ block: 'center' });
+              row?.classList.add('tend-flash');
+              setTimeout(() => row?.classList.remove('tend-flash'), 1200);
+            });
+            return true;
+          },
+        },
+        { label: '关闭' },
+      ],
+    });
+  }
+
+  // ---- Tab：基本信息（F-99–F-107） ----
+  function buildInfoPane(project: Project): HTMLElement {
+    const today = todayLocal(now());
+    const tasks = projectTasks(project);
+    const stats = projectTaskStats(tasks);
+    const color = projectColor(project);
+    const elapsed = elapsedDays(project, today);
+    const created = createdDate(project.createdAt);
+
+    const pane = doc.createElement('div');
+    pane.className = 'tend-pjinfo';
+    pane.setAttribute('data-tend-info', project.id);
+
+    // 头卡
+    const head = doc.createElement('div');
+    head.className = 'tend-pjpanel tend-pjinfo-head';
+    head.style.setProperty('--tend-pj-color', color);
+    const headTop = doc.createElement('div');
+    headTop.className = 'tend-pjinfo-top';
+
+    const icon = doc.createElement('span');
+    icon.className = 'tend-pjinfo-icon';
+    icon.innerHTML = PROJECT_ICON;
+
+    const titleBox = doc.createElement('div');
+    titleBox.className = 'tend-pjinfo-titlebox';
+    const heading = doc.createElement('h2');
+    heading.className = 'tend-pjinfo-name';
+    heading.textContent = project.name;
+    const metas = doc.createElement('div');
+    metas.className = 'tend-pjinfo-metas';
+
+    const statusButton = doc.createElement('button');
+    statusButton.type = 'button';
+    statusButton.className = 'tend-pjstatus';
+    statusButton.setAttribute('data-tend-status', project.status);
+    statusButton.setAttribute('title', '点击切换状态：进行中 → 已归档 → 已关闭');
+    statusButton.setAttribute('aria-label', `项目状态：${projectStatusLabel(project.status)}（点击切换）`);
+    statusButton.innerHTML =
+      `<span class="tend-pjstatus-dot"></span><span class="tend-pjstatus-label">${projectStatusLabel(project.status)}</span>` +
+      '<span class="tend-pjstatus-car">▾</span>';
+    statusButton.addEventListener('click', () => void cycleStatus(project));
+
+    const elapsedText = doc.createElement('span');
+    elapsedText.className = 'tend-pjinfo-meta';
+    elapsedText.textContent = elapsed === undefined ? '尚无开始日期' : `已进行 ${elapsed} 天`;
+    const createdText = doc.createElement('span');
+    createdText.className = 'tend-pjinfo-meta';
+    createdText.textContent = `创建于 ${formatCreatedAt(project.createdAt)}`;
+    metas.append(statusButton, elapsedText, createdText);
+    titleBox.append(heading, metas);
+
+    const moreButton = doc.createElement('button');
+    moreButton.type = 'button';
+    moreButton.className = 'tend-pjmore';
+    moreButton.setAttribute('data-tend-more', project.id);
+    moreButton.setAttribute('title', '更多');
+    moreButton.setAttribute('aria-label', '更多项目操作');
+    moreButton.textContent = '⋯';
+    moreButton.addEventListener('click', () => openMoreModal(project));
+
+    const ring = doc.createElement('div');
+    ring.className = 'tend-pjring';
+    ring.setAttribute('data-tend-ring', '');
+    ring.style.background =
+      `conic-gradient(${color} ${stats.percent * 3.6}deg, var(--tend-line-soft) 0)`;
+    const ringValue = doc.createElement('div');
+    ringValue.className = 'tend-pjring-value';
+    const ringPercent = doc.createElement('b');
+    ringPercent.textContent = `${stats.percent}%`;
+    const ringLabel = doc.createElement('span');
+    ringLabel.textContent = '完成率';
+    ringValue.append(ringPercent, ringLabel);
+    ring.appendChild(ringValue);
+
+    headTop.append(icon, titleBox, moreButton, ring);
+
+    // 颜色行（F-103）
+    const colorRow = doc.createElement('div');
+    colorRow.className = 'tend-pjcrow';
+    const colorLabel = doc.createElement('span');
+    colorLabel.className = 'tend-pjcrow-label';
+    colorLabel.textContent = '项目颜色';
+    const hex = doc.createElement('span');
+    hex.className = 'tend-pjhex';
+    hex.setAttribute('data-tend-hex', '');
+    hex.textContent = color;
+    const swatches = doc.createElement('div');
+    swatches.className = 'tend-pjswatches';
+    for (const swatch of PROJECT_SWATCHES) {
+      const dot = doc.createElement('button');
+      dot.type = 'button';
+      dot.className = 'tend-pjsw';
+      dot.style.background = swatch;
+      dot.style.color = swatch;
+      dot.setAttribute('data-color', swatch);
+      dot.setAttribute('title', swatch);
+      dot.setAttribute('aria-label', `项目颜色 ${swatch}`);
+      if (swatch.toUpperCase() === color.toUpperCase()) dot.classList.add('tend-on');
+      dot.addEventListener('click', () => void setColor(project, swatch));
+      swatches.appendChild(dot);
+    }
+    colorRow.append(colorLabel, hex, swatches);
+    head.append(headTop, colorRow);
+
+    // 三栏统计（F-104）
+    const statsGrid = doc.createElement('div');
+    statsGrid.className = 'tend-pjstats';
+    statsGrid.append(
+      buildProgressStat(stats),
+      buildHoursStat(tasks),
+      buildSpanStat(project, today),
+    );
+
+    // 排期（F-105）
+    const schedule = doc.createElement('div');
+    schedule.className = 'tend-pjpanel tend-pjschedule';
+    const scheduleHead = doc.createElement('div');
+    scheduleHead.className = 'tend-pjsech';
+    scheduleHead.innerHTML = `${INFO_ICON}<span>排期</span><span class="tend-pjopt">可选</span>`;
+    const fields = doc.createElement('div');
+    fields.className = 'tend-pjfrow';
+    fields.append(
+      buildDateField(project, 'startDate', '开始日期'),
+      buildDateField(project, 'endDate', '计划完成日期'),
+    );
+    schedule.append(scheduleHead, fields);
+
+    // 项目目标（F-106）
+    const goalCard = doc.createElement('div');
+    goalCard.className = 'tend-pjpanel tend-pjgoalcard';
+    const goalHead = doc.createElement('div');
+    goalHead.className = 'tend-pjsech';
+    goalHead.innerHTML = `${INFO_ICON}<span>项目目标</span><span class="tend-pjopt" data-tend-goal-count>${(project.goal ?? '').length} 字</span>`;
+    const goalInput = doc.createElement('textarea');
+    goalInput.className = 'tend-pjgoal';
+    goalInput.setAttribute('data-tend-goal', '');
+    goalInput.placeholder = '描述项目目标…';
+    goalInput.value = project.goal ?? '';
+    goalInput.rows = 3;
+    const goalCount = goalHead.querySelector<HTMLElement>('[data-tend-goal-count]');
+    goalInput.addEventListener('input', () => {
+      if (goalCount) goalCount.textContent = `${goalInput.value.length} 字`;
+    });
+    goalInput.addEventListener('change', () => void saveGoal(project, goalInput.value));
+    goalCard.append(goalHead, goalInput);
+
+    // 页脚（F-107）
+    const footer = doc.createElement('div');
+    footer.className = 'tend-pjfoot';
+    const createdItem = doc.createElement('div');
+    createdItem.className = 'tend-pjfoot-item';
+    createdItem.innerHTML =
+      `<b>创建时间</b><span>${created ? formatCreatedAt(project.createdAt) : '未知'}</span>`;
+    const idItem = doc.createElement('div');
+    idItem.className = 'tend-pjfoot-item';
+    const idLabel = doc.createElement('b');
+    idLabel.textContent = '项目标识';
+    const idValue = doc.createElement('span');
+    idValue.className = 'tend-pjmono';
+    idValue.textContent = projectIdentifier(project);
+    idItem.append(idLabel, idValue);
+    footer.append(createdItem, idItem);
+
+    pane.append(head, statsGrid, schedule, goalCard, footer);
+    return pane;
+  }
+
+  function buildProgressStat(stats: ReturnType<typeof projectTaskStats>): HTMLElement {
+    const box = doc.createElement('div');
+    box.className = 'tend-pjstat';
+    box.innerHTML =
+      '<div class="tend-pjstat-head">任务进度</div>' +
+      `<div class="tend-pjstat-big">${stats.done}<i>/ ${stats.total}</i></div>` +
+      '<div class="tend-pjstat-bar"><i></i></div>' +
+      `<div class="tend-pjstat-foot">完成 ${stats.done} · 未完成 ${stats.open}</div>`;
+    const fill = box.querySelector<HTMLElement>('.tend-pjstat-bar i');
+    if (fill) fill.style.width = `${stats.percent}%`;
+    return box;
+  }
+
+  function buildHoursStat(tasks: readonly Task[]): HTMLElement {
+    const hours = plannedHours(tasks);
+    const box = doc.createElement('div');
+    box.className = 'tend-pjstat';
+    box.innerHTML =
+      '<div class="tend-pjstat-head">时长（小时）</div>' +
+      '<div class="tend-pjhours">' +
+      `<div class="tend-pjhrow"><span class="nm">规划</span><span class="tb"><i style="width:${hours > 0 ? 100 : 0}%"></i></span><span class="vl">${formatHours(hours)}h</span></div>` +
+      '<div class="tend-pjhrow"><span class="nm">实际</span><span class="tb real"><i style="width:0%"></i></span><span class="vl">0h</span></div>' +
+      '</div>' +
+      '<div class="tend-pjstat-foot">规划来自任务估时；仓库暂无实际工时记录</div>';
+    return box;
+  }
+
+  function buildSpanStat(project: Project, today: string): HTMLElement {
+    const box = doc.createElement('div');
+    box.className = 'tend-pjstat';
+    const total = projectSpanDays(project);
+    const remaining = remainingDays(project, today);
+    const percent = spanProgress(project, today);
+    const head = doc.createElement('div');
+    head.className = 'tend-pjstat-head';
+    head.textContent = '时间跨度';
+    box.appendChild(head);
+    if (!total || !project.startDate || !project.endDate) {
+      const empty = doc.createElement('div');
+      empty.className = 'tend-pjstat-empty';
+      empty.textContent = '设置开始与计划完成日期后显示时间跨度';
+      box.appendChild(empty);
+      return box;
+    }
+    const bar = doc.createElement('div');
+    bar.className = 'tend-pjspanbar';
+    const fill = doc.createElement('i');
+    fill.style.width = `${percent}%`;
+    const knob = doc.createElement('span');
+    knob.className = 'tend-pjspanbar-knob';
+    bar.append(fill, knob);
+    const ends = doc.createElement('div');
+    ends.className = 'tend-pjspanends';
+    const left = doc.createElement('span');
+    left.textContent = project.startDate.slice(5);
+    const right = doc.createElement('span');
+    right.textContent = project.endDate.slice(5);
+    ends.append(left, right);
+    const foot = doc.createElement('div');
+    foot.className = 'tend-pjstat-foot';
+    foot.textContent =
+      remaining === undefined ? `共 ${total} 天` : `剩 ${remaining} 天 · 共 ${total} 天`;
+    box.append(bar, ends, foot);
+    return box;
+  }
+
+  function buildDateField(
+    project: Project,
+    field: 'startDate' | 'endDate',
+    label: string,
+  ): HTMLElement {
+    const wrapField = doc.createElement('div');
+    wrapField.className = 'tend-pjfield';
+    const fieldLabel = doc.createElement('label');
+    fieldLabel.className = 'tend-pjfield-label';
+    fieldLabel.textContent = label;
+    // 共享日期选择器：文本保持固定 YYYY-MM-DD，旁边是可见月历面板，
+    // 不受浏览器 locale 影响（原生控件在 en-US 下会显示 MM/DD/YYYY）。
+    const picker = createDatePicker({
+      doc,
+      label,
+      value: project[field] ?? '',
+      today: todayLocal(now()),
+      clearable: true,
+      inputClass: 'tend-pjdate',
+      inputAttributes: { 'data-tend-date': field },
+      clearAttributes: { 'data-tend-clear': field },
+    });
+    const input = picker.input;
+    input.addEventListener('change', () => {
+      const raw = input.value.trim();
+      if (!raw) {
+        void saveSchedule(project, field, null);
+        return;
+      }
+      if (!isDateString(raw)) {
+        toast('日期格式应为 YYYY-MM-DD');
+        input.value = project[field] ?? '';
+        picker.setValue(project[field] ?? '');
+        return;
+      }
+      void saveSchedule(project, field, raw);
+    });
+    const id = `tend-pj-date-${Math.random().toString(36).slice(2, 8)}`;
+    input.id = id;
+    fieldLabel.htmlFor = id;
+    wrapField.append(fieldLabel, picker.element);
+    return wrapField;
+  }
+
+  // ---- 写回 ----
+  async function cycleStatus(project: Project): Promise<void> {
+    const repo = repository();
+    if (!repo) return;
+    const next = nextProjectStatus(project.status);
+    try {
+      await repo.updateProject(project.id, { status: next });
+      toast(`项目状态：${projectStatusLabel(next)}`);
+      // 筛选条件保持用户当前选择；项目可能因此离开当前列表，属预期行为
+      await refresh();
+    } catch (error) {
+      toast(`状态更新失败：${(error as Error).message}`);
+      await refresh();
+    }
+  }
+
+  async function setColor(project: Project, color: string): Promise<void> {
+    const repo = repository();
+    if (!repo) return;
+    try {
+      await repo.updateProject(project.id, { color });
+      toast(`项目颜色已改为 ${color}`);
+      await refresh();
+    } catch (error) {
+      toast(`颜色更新失败：${(error as Error).message}`);
+      await refresh();
+    }
+  }
+
+  async function saveSchedule(
+    project: Project,
+    field: 'startDate' | 'endDate',
+    value: string | null,
+  ): Promise<void> {
+    const repo = repository();
+    if (!repo) return;
+    try {
+      if (typeof repo.patchProject === 'function') {
+        await repo.patchProject(project.id, { [field]: value });
+      } else if (value !== null) {
+        await repo.updateProject(project.id, { [field]: value });
+      } else {
+        await repo.updateProject(project.id, { [field]: '' });
+      }
+      toast(value === null ? '已清除该日期' : '日期已更新');
+      await refresh();
+    } catch (error) {
+      toast(`日期更新失败：${(error as Error).message}`);
+      await refresh();
+    }
+  }
+
+  async function saveGoal(project: Project, value: string): Promise<void> {
+    const repo = repository();
+    if (!repo) return;
+    const goal = value.trim();
+    if ((project.goal ?? '') === goal) return;
+    try {
+      if (typeof repo.patchProject === 'function') {
+        await repo.patchProject(project.id, { goal: goal || null });
+      } else {
+        await repo.updateProject(project.id, { goal });
+      }
+      toast('项目目标已保存');
+      await refresh();
+    } catch (error) {
+      toast(`目标保存失败：${(error as Error).message}`);
+      await refresh();
+    }
+  }
+
+  // ---- 新建（F-72 / F-78） ----
+  function openCreateModal(): void {
+    const form = doc.createElement('div');
+    form.className = 'tend-pjform';
+
+    const nameInput = textInput(doc, '项目名称', '例如：示例项目');
+    const nameField = field(doc, '项目名称', nameInput);
+
+    const statusSelect = doc.createElement('select');
+    statusSelect.className = 'tend-pjselect';
+    statusSelect.setAttribute('aria-label', '项目状态');
+    for (const status of ['active', 'archived', 'closed'] as const) {
+      const option = doc.createElement('option');
+      option.value = status;
+      option.textContent = projectStatusLabel(status);
+      statusSelect.appendChild(option);
+    }
+
+    const colorInput = doc.createElement('input');
+    colorInput.type = 'color';
+    colorInput.className = 'tend-pjcolorinput';
+    colorInput.value = '#c2410c';
+    colorInput.setAttribute('aria-label', '项目颜色');
+
+    const row = doc.createElement('div');
+    row.className = 'tend-pjform-row';
+    row.append(
+      field(doc, '状态', statusSelect),
+      field(doc, '颜色', colorInput),
+    );
+
+    const startPicker = createDatePicker({
+      doc,
+      label: '开始日期',
+      today: todayLocal(now()),
+      clearable: true,
+      inputClass: 'tend-pjdate',
+      inputAttributes: { 'data-tend-date': 'startDate' },
+    });
+    const endPicker = createDatePicker({
+      doc,
+      label: '计划完成日期',
+      today: todayLocal(now()),
+      clearable: true,
+      inputClass: 'tend-pjdate',
+      inputAttributes: { 'data-tend-date': 'endDate' },
+    });
+    const startInput = startPicker.input;
+    const endInput = endPicker.input;
+    const dateRow = doc.createElement('div');
+    dateRow.className = 'tend-pjform-row';
+    dateRow.append(
+      dateField(doc, '开始日期', startPicker),
+      dateField(doc, '计划完成日期', endPicker),
+    );
+
+    const goalInput = doc.createElement('textarea');
+    goalInput.className = 'tend-pjgoal';
+    goalInput.rows = 3;
+    goalInput.placeholder = '这个项目想达成什么？（可选）';
+    goalInput.setAttribute('aria-label', '项目目标');
+    const goalField = field(doc, '项目目标', goalInput);
+
+    form.append(nameField, row, dateRow, goalField);
+
+    ctx.openModal({
+      title: '新建项目',
+      subtitle: '保存到 Tend/项目',
+      width: 520,
+      body: form,
+      buttons: [
+        { label: '取消' },
+        {
+          label: '创建',
+          primary: true,
+          onClick: async () => {
+            const name = nameInput.value.trim();
+            if (!name) {
+              toast('请填写项目名称');
+              nameInput.focus();
+              return false;
+            }
+            const startValue = startInput.value.trim();
+            const endValue = endInput.value.trim();
+            for (const value of [startValue, endValue]) {
+              if (value && !isDateString(value)) {
+                toast('日期格式应为 YYYY-MM-DD');
+                return false;
+              }
+            }
+            const repo = repository();
+            if (!repo) return false;
+            try {
+              const project = await repo.createProject({
+                name,
+                status: statusSelect.value as ProjectStatus,
+                color: colorInput.value.toUpperCase(),
+                startDate: startValue || undefined,
+                endDate: endValue || undefined,
+                goal: goalInput.value.trim() || undefined,
+              });
+              state.selectedId = project.id;
+              // 新建后若当前筛选会隐藏它，回到「总数」，否则用户看不到刚建的项目
+              if (state.filter !== 'all' && project.status !== state.filter) state.filter = 'all';
+              state.tab = 'info';
+              toast(`已创建项目「${project.name}」`);
+              await refresh();
+              return true;
+            } catch (error) {
+              toast(`创建失败：${(error as Error).message}`);
+              return false;
+            }
+          },
+        },
+      ],
+    });
+  }
+
+  // ---- 更多（F-101） ----
+  function openMoreModal(project: Project): void {
+    const info = doc.createElement('div');
+    info.className = 'tend-pjmore-box';
+    const pathLabel = doc.createElement('div');
+    pathLabel.className = 'tend-pjmore-label';
+    pathLabel.textContent = '项目文件路径';
+    const pathRow = doc.createElement('div');
+    pathRow.className = 'tend-pjfin';
+    const pathInput = doc.createElement('input');
+    pathInput.type = 'text';
+    pathInput.className = 'tend-pjdate';
+    pathInput.readOnly = true;
+    pathInput.value = projectIdentifier(project);
+    pathInput.setAttribute('aria-label', '项目文件路径');
+    pathInput.addEventListener('focus', () => pathInput.select());
+    pathRow.appendChild(pathInput);
+    const hint = doc.createElement('p');
+    hint.className = 'tend-pjmore-hint';
+    hint.textContent = '删除会把项目文件移入回收站；任务行里的项目标签保持不变。';
+    info.append(pathLabel, pathRow, hint);
+
+    const handle = ctx.openModal({
+      title: '更多',
+      width: 480,
+      body: info,
+      buttons: [
+        {
+          label: '复制路径',
+          onClick: () => {
+            void copyPath(project);
+            return false;
+          },
+        },
+        {
+          label: '删除项目',
+          danger: true,
+          onClick: () => {
+            handle.close();
+            queueMicrotask(() => void confirmDelete(project));
+            return false;
+          },
+        },
+        { label: '关闭' },
+      ],
+    });
+  }
+
+  async function copyPath(project: Project): Promise<void> {
+    const path = projectIdentifier(project);
+    try {
+      const clipboard = (globalThis as { navigator?: Navigator }).navigator?.clipboard;
+      if (!clipboard?.writeText) throw new Error('当前环境不支持剪贴板');
+      await clipboard.writeText(path);
+      toast('项目路径已复制');
+    } catch {
+      toast(`复制失败，请手动复制：${path}`);
+    }
+  }
+
+  // ---- 删除（F-76 / F-101）：二次确认 + 回收站 ----
+  async function confirmDelete(project: Project): Promise<void> {
+    const confirmed = await ctx.confirm({
+      title: '删除项目',
+      message: `确定删除「${project.name}」？项目文件会移入回收站，任务行里的项目标签保持不变。`,
+      confirmLabel: '删除',
+      danger: true,
+    });
+    if (!confirmed) return;
+    const repo = repository();
+    if (!repo) return;
+    try {
+      await repo.deleteProject(project.id);
+      if (state.selectedId === project.id) state.selectedId = null;
+      toast('项目已移入回收站');
+      await refresh();
+    } catch (error) {
+      toast(`删除失败：${(error as Error).message}`);
+      await refresh();
+    }
+  }
+
+  // ---- 订阅与清理 ----
+  const unsubscribe =
+    typeof ctx.plugin.repository?.onChange === 'function'
+      ? ctx.plugin.repository.onChange(() => {
+          void refresh();
+        })
+      : () => {};
+
+  ctx.onDispose(() => {
+    state.disposed = true;
+    stopGanttPointerClock();
+    unsubscribe();
+    root.remove();
+  });
+
+  setSidebar(true);
+  void refresh();
+};
+
+// ---- 小型 DOM 工具 ----
+
+/** 取仓库；测试或预览里没接数据源时返回 null，视图保持空态而不崩。 */
+function getRepository(ctx: ViewContext): TendRepository | null {
+  const repository = ctx.plugin.repository;
+  if (!repository || typeof repository.listProjects !== 'function') return null;
+  return repository;
+}
+
+function iconButton(doc: Document, className: string, label: string, inner: string): HTMLButtonElement {
+  const button = doc.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  button.setAttribute('title', label);
+  button.setAttribute('aria-label', label);
+  button.innerHTML = inner;
+  return button;
+}
+
+function buildGlobalEmpty(
+  doc: Document,
+  text: string,
+  onCreate?: () => void,
+  hint?: string,
+): HTMLElement {
+  const box = doc.createElement('div');
+  box.className = 'tend-pjempty-state';
+  const title = doc.createElement('div');
+  title.className = 'tend-pjempty-title';
+  title.textContent = text;
+  box.appendChild(title);
+  if (hint) {
+    const detail = doc.createElement('p');
+    detail.className = 'tend-pjempty-hint';
+    detail.textContent = hint;
+    box.appendChild(detail);
+  }
+  if (onCreate) {
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.className = 'tend-pjempty-btn';
+    button.textContent = '新建项目';
+    button.addEventListener('click', onCreate);
+    box.appendChild(button);
+  }
+  return box;
+}
+
+/** 日期字段：label 指向真正承载值的输入框，而不是选择器外壳。 */
+function dateField(doc: Document, label: string, picker: DatePickerHandle): HTMLElement {
+  const wrap = doc.createElement('div');
+  wrap.className = 'tend-pjfield';
+  const text = doc.createElement('label');
+  text.className = 'tend-pjfield-label';
+  text.textContent = label;
+  const id = `tend-pj-date-${Math.random().toString(36).slice(2, 8)}`;
+  picker.input.id = id;
+  text.htmlFor = id;
+  wrap.append(text, picker.element);
+  return wrap;
+}
+
+function field(doc: Document, label: string, control: HTMLElement): HTMLElement {
+  const wrap = doc.createElement('div');
+  wrap.className = 'tend-pjfield';
+  const text = doc.createElement('label');
+  text.className = 'tend-pjfield-label';
+  text.textContent = label;
+  const id = `tend-pj-field-${Math.random().toString(36).slice(2, 8)}`;
+  control.id = id;
+  text.htmlFor = id;
+  wrap.append(text, control);
+  return wrap;
+}
+
+function textInput(doc: Document, label: string, placeholder: string): HTMLInputElement {
+  const input = doc.createElement('input');
+  input.type = 'text';
+  input.className = 'tend-pjtext';
+  input.placeholder = placeholder;
+  input.setAttribute('aria-label', label);
+  return input;
+}
+
+/** `YYYY-MM-DD` → `MM-DD`（甘特周轴 / 目标行）。 */
+function formatGoalDay(value: string): string {
+  return value.length >= 10 ? value.slice(5) : value;
+}
+
+/** 目标日期展示：本年只显示月日，跨年带上年份。 */
+function formatGoalDate(value: string, today = todayLocal(new Date())): string {
+  if (!isDateString(value)) return value;
+  return value.slice(0, 4) === today.slice(0, 4) ? value.slice(5) : value;
+}
+
+/** 两位补零（甘特时间胶囊）。 */
+function pad2(value: number): string {
+  return value < 10 ? `0${value}` : String(value);
+}

@@ -1,0 +1,1260 @@
+/**
+ * 任务索引 + 安全写回。
+ *
+ * 索引来源：metadataCache 的 `listItems`（`task !== undefined` 即任务行）+ `vault.cachedRead`。
+ * metadataCache 只给行号，行内容必须回读文件；两者一起构成「文件路径 + 行号 + 行原文」。
+ *
+ * 写回匹配（PRD §5.5）：
+ *   1) 唯一块引用 `^id` 精确锚定 —— 行号漂移后的可靠路径；
+ *   2) 否则按用户操作时的原文做全文唯一匹配 —— 命中 >1 处视为歧义，拒绝写入；
+ *      即使行号与原文仍对得上，只要文件里还有另一条一模一样的任务行，也必须拒绝。
+ *   3) 原文已不在文件里 —— 行号处的内容变了判 `content-changed`，否则 `line-moved`。
+ * 任何一步对不上就抛 `TaskConflictError`，调用方展示冲突提示，绝不「猜一行写下去」。
+ *
+ * 撤销栈：每次写回前把「路径 + 原行 + 新行 + 行号」压栈，最多 20 条，供命令回滚。
+ */
+import type { CachedMetadata } from 'obsidian';
+import type { Task } from '../model/types';
+import {
+  applyTaskPatch,
+  isTaskLine,
+  parseTaskLine,
+  type ParsedTaskLine,
+  type TaskLinePatch,
+} from './taskLine';
+import { StorageDisposedError } from './lifecycle';
+import { scanTaskLines } from './scan';
+import type { VaultPort, VaultUnsubscribe } from './vaultPort';
+import { isMarkdownPath, normalizePath as normalizeVaultPath } from './vaultPort';
+
+/** 冲突原因。 */
+export type TaskConflictReason =
+  /** 文件没了。 */
+  | 'file-missing'
+  /** 行号与原文都对不上，且全文搜索也找不到原行。 */
+  | 'line-moved'
+  /** 原行在文件里出现多次，无法判断该改哪一条。 */
+  | 'ambiguous'
+  /** 行内容被外部改动，与索引不一致。 */
+  | 'content-changed';
+
+/** 写回冲突。 */
+export class TaskConflictError extends Error {
+  readonly reason: TaskConflictReason;
+  readonly taskId: string;
+  readonly filePath: string;
+
+  constructor(reason: TaskConflictReason, taskId: string, filePath: string, message?: string) {
+    super(message ?? conflictMessage(reason));
+    this.name = 'TaskConflictError';
+    this.reason = reason;
+    this.taskId = taskId;
+    this.filePath = filePath;
+  }
+}
+
+function conflictMessage(reason: TaskConflictReason): string {
+  switch (reason) {
+    case 'file-missing':
+      return '任务所在文件已不存在';
+    case 'line-moved':
+      return '任务行已被移动或删除';
+    case 'ambiguous':
+      return '该任务行不唯一，请手动修改';
+    case 'content-changed':
+      return '任务行已被外部修改';
+  }
+}
+
+/**
+ * 撤销条目里的一步写回。
+ *
+ * 批量结转（M6-4）与移出收件箱（M6-2）都不是「改一行」：前者一次改多条、
+ * 后者跨两个文件。撤销必须把整批一起还原，否则用户点一次撤销只回退最后一条。
+ */
+export interface UndoStep {
+  filePath: string;
+  /** 写回前该行在文件里的 0-based 行号。 */
+  line: number;
+  /** 写回前的整行。 */
+  before: string;
+  /** 写回后的整行。 */
+  after: string;
+}
+
+/** 撤销栈条目。 */
+export interface UndoEntry {
+  taskId: string;
+  filePath: string;
+  line: number;
+  /** 写回前的整行。 */
+  before: string;
+  /** 写回后的整行。 */
+  after: string;
+  at: number;
+  /** 批量写回：非空时按 `steps` 整批撤销，忽略上面的单行字段。 */
+  steps?: UndoStep[];
+  /**
+   * 移出收件箱：目标文件里新增了 `after` 这一行，源文件 `from` 少了 `raw`。
+   * 撤销时删目标行、把 `raw` 放回源文件；只删目标行会让任务凭空消失。
+   *
+   * `fromLine` 是这一行原来在源文件里的 0-based 行号，`nextRaw` 是当时紧跟在它后面
+   * 的那一行（没有则 `null`）。撤销时若这两个线索仍对得上，就把行插回原位，
+   * 而不是一律追加到文件末尾——收件箱是按顺序读的，位置变了用户会以为串行。
+   */
+  move?: { from: string; raw: string; fromLine?: number; nextRaw?: string | null };
+}
+
+/** 索引变更事件。 */
+export interface TaskIndexChange {
+  type: 'create' | 'update' | 'delete';
+  taskId: string;
+}
+
+export interface VaultIndexOptions {
+  port: VaultPort;
+  /** Tend 根目录（相对 vault），用于判断哪些文件是实体笔记。 */
+  rootFolder: string;
+  /** 索引变化回调。 */
+  onChange?: (change: TaskIndexChange) => void;
+  /** 时钟，测试可注入。 */
+  now?: () => Date;
+  /** 撤销栈上限。 */
+  undoLimit?: number;
+  /**
+   * 一轮建索引 / 单个文件重索引结束后回调。
+   *
+   * 调用方据此唤醒 `whenTaskScanSettled()`：只有文件真的变得可读、或宿主补发了
+   * create / metadata 事件时，才重新枚举完整清单，而不是定时轮询。
+   */
+  onScanProgress?: () => void;
+  /**
+   * 兼容保留：索引不再用「是否 resolved」决定是否采信空 `listItems`。
+   *
+   * 空缓存可能只是这个文件还没解析（官方宿主第一次 `resolved` 后也会如此），
+   * 一律回退内容扫描；非空行号表才直接采信。
+   */
+  metadataSettled?: () => boolean;
+}
+
+/** 根据解析结果生成稳定的任务 id。 */
+export function taskIdFor(path: string, line: number, parsed: ParsedTaskLine): string {
+  if (parsed.blockId?.id) return `${path}#^${parsed.blockId.id}`;
+  return `${path}#L${line + 1}`;
+}
+
+/** 把解析结果映射为 Task。 */
+export function toTask(path: string, line: number, parsed: ParsedTaskLine, mtime = 0): Task {
+  const fields = parsed.fields;
+  return {
+    id: taskIdFor(path, line, parsed),
+    filePath: path,
+    raw: parsed.raw,
+    line,
+    title: fields.title,
+    status: fields.status,
+    blockId: fields.blockId,
+    estimatedMinutes: fields.estimatedMinutes,
+    quadrant: fields.quadrant,
+    dueDate: fields.dueDate,
+    scheduledDate: fields.scheduledDate,
+    completedAt: fields.completedAt,
+    projectId: fields.projectId,
+    priority: fields.priority,
+    recurrence: fields.recurrence,
+    result: fields.result,
+    tags: fields.tags,
+    createdAt: fields.createdAt,
+    updatedAt: mtime ? new Date(mtime).toISOString() : undefined,
+  };
+}
+
+/** 行号 → 该行在文件中的字符区间（不含换行符）。 */
+export function lineRangeAt(content: string, line: number): { start: number; end: number } | null {
+  if (line < 0) return null;
+  let start = 0;
+  for (let i = 0; i < line; i++) {
+    const next = content.indexOf('\n', start);
+    if (next < 0) return null;
+    start = next + 1;
+  }
+  let end = content.indexOf('\n', start);
+  if (end < 0) end = content.length;
+  if (end > start && content[end - 1] === '\r') end -= 1;
+  return { start, end };
+}
+
+/** 取某一行（不含换行）。 */
+export function lineAt(content: string, line: number): string | null {
+  const range = lineRangeAt(content, line);
+  if (!range) return null;
+  return content.slice(range.start, range.end);
+}
+
+/**
+ * 一次拆行，供「按行号批量取行」使用（不含行尾 `\r`）。
+ *
+ * `lineAt` 每次都从头找换行，对 N 条任务就是 O(N × 行数)。索引一个文件时
+ * 任务行号本来就是升序的，拆一次数组直接下标取，O(行数 + 任务数)。
+ */
+export function splitContentLines(content: string): string[] {
+  return content.split('\n').map((line) => (line.endsWith('\r') ? line.slice(0, -1) : line));
+}
+
+/** 统计文件行数（最后一行没有换行也算）。 */
+export function countLines(content: string): number {
+  if (!content) return 0;
+  let count = 1;
+  for (let i = 0; i < content.length; i++) if (content[i] === '\n') count++;
+  return count;
+}
+
+/** 用新行替换指定行，保留其余字节与换行风格。 */
+export function replaceLine(content: string, line: number, nextLine: string): string {
+  const range = lineRangeAt(content, line);
+  if (!range) return content;
+  return content.slice(0, range.start) + nextLine + content.slice(range.end);
+}
+
+/** 删除指定行（连同换行符），保留其余字节。 */
+export function removeLine(content: string, line: number): string {
+  const range = lineRangeAt(content, line);
+  if (!range) return content;
+  let end = range.end;
+  if (content[end] === '\r' && content[end + 1] === '\n') end += 2;
+  else if (content[end] === '\n') end += 1;
+  return content.slice(0, range.start) + content.slice(end);
+}
+
+/**
+ * 在第 `line` 行之前插入一行（0-based），保留其余字节与换行风格。
+ *
+ * 越界或空文件时退化为追加：调用方（撤销搬行）已经有「位置对不上就追加」的兜底，
+ * 这里只保证不吞掉任何字节。
+ */
+export function insertLine(content: string, line: number, raw: string): string {
+  if (!content) return `${raw}\n`;
+  if (line <= 0) {
+    const eol = content.includes('\r\n') ? '\r\n' : '\n';
+    return `${raw}${eol}${content}`;
+  }
+  const range = lineRangeAt(content, line);
+  if (!range) return appendLine(content, raw);
+  const eol = content.includes('\r\n') ? '\r\n' : '\n';
+  return content.slice(0, range.start) + raw + eol + content.slice(range.start);
+}
+
+/** 在文件末尾追加一行（保留原有缩进与结尾换行风格）。 */
+export function appendLine(content: string, line: string): string {
+  if (!content) return `${line}\n`;
+  const eol = content.includes('\r\n') ? '\r\n' : '\n';
+  if (content.endsWith('\n')) return `${content}${line}${eol}`;
+  return `${content}${eol}${line}${eol}`;
+}
+
+/** 从 metadataCache 中取任务行号；缓存不可用时返回 null。 */
+function taskLinesFromMetadata(metadata: CachedMetadata | null): number[] | null {
+  if (!metadata || !metadata.listItems) return null;
+  const lines: number[] = [];
+  for (const item of metadata.listItems) {
+    if (item.task === undefined) continue;
+    const line = item.position?.start?.line;
+    if (typeof line === 'number') lines.push(line);
+  }
+  return lines;
+}
+
+/**
+ * 扫描全文找任务行号（metadataCache 不可用时的兜底）。
+ *
+ * 必须跳过 frontmatter 与围栏代码块：示例代码里常写着 `- [ ] ...`，
+ * 把它当真任务会让写回改到代码块里，破坏用户笔记。
+ */
+function taskLinesFromContent(content: string): number[] {
+  return scanTaskLines(content).map((item) => item.line);
+}
+
+export class VaultIndex {
+  private readonly port: VaultPort;
+  private readonly onChange?: (change: TaskIndexChange) => void;
+  private readonly now: () => Date;
+  private readonly undoLimit: number;
+  private readonly onScanProgress?: () => void;
+
+  readonly rootFolder: string;
+
+  private readonly tasks = new Map<string, Task>();
+  private readonly idsByPath = new Map<string, Set<string>>();
+  private readonly undoStack: UndoEntry[] = [];
+  private readonly disposers: VaultUnsubscribe[] = [];
+  /**
+   * 待重索引的文件（同一路径在一次 flush 前只排一次）。
+   *
+   * 一次落盘会同时触发 `modify` 与 metadataCache `changed`，真机上还要再算上
+   * 宿主自己的缓存延迟。每个事件都排一次全文件重索引，等于把单次写回的成本
+   * 乘上事件数；这里按路径合并，flush 时读到的已经是文件最新内容，语义不变。
+   */
+  private readonly pendingIndex = new Set<string>();
+  private flushQueued = false;
+  private queue: Promise<void> = Promise.resolve();
+  /**
+   * 写回串行队列。
+   *
+   * 每次写回都是「读文件 → 定位 → 改一行 → 覆盖写」。若两次写回并发执行，
+   * 后一次会用旧内容覆盖前一次的结果（丢失更新），也会让幂等操作重复计数。
+   * 所有写操作在同一队列里排队，读后写之间不会被另一次写回插队。
+   */
+  private writeQueue: Promise<unknown> = Promise.resolve();
+  private disposed = false;
+  /**
+   * 建索引期间不广播变更。
+   *
+   * `build()` 只是把磁盘现状读进内存，不是用户发起的变更；onload 时若为全库
+   * 任务各发一次 create，订阅者会在首帧收到成百上千次无意义刷新。
+   */
+  private suppressEvents = false;
+  /**
+   * 每个任务「最后一次交给调用方」的整行原文，即用户操作时看到的快照。
+   *
+   * 冲突判定的基准必须是这份快照，而不是写回前索引里的 `task.raw`：
+   * 外部编辑会先触发 modify，索引把 `task.raw` 刷新成新内容；此时若拿新 raw
+   * 当基准，就会认为「用户手里的旧行」变了而误报，或者更糟——把补丁写到
+   * 外部刚改过的那一行上（B4 真机路径）。所以：
+   *   - `list()` / `get()` / `listByPath()` 交付任务时记录 baseline；
+   *   - `indexFile()` 等事件重索引**不覆盖**已知 id 的 baseline；
+   *   - 插件自己写回 / 撤销成功后刷新 baseline；
+   *   - 冲突被拒时不改 baseline，用户重试仍按原快照判定。
+   */
+  private readonly baselines = new Map<string, string>();
+
+  constructor(options: VaultIndexOptions) {
+    this.port = options.port;
+    this.rootFolder = options.rootFolder;
+    this.onChange = options.onChange;
+    this.now = options.now ?? (() => new Date());
+    this.undoLimit = Math.max(1, options.undoLimit ?? 20);
+    this.onScanProgress = options.onScanProgress;
+  }
+
+  /**
+   * 全量建索引。插件 onload 与测试用。
+   *
+   * 返回这一轮是否**完整**：文件清单（快照 + 递归目录直列）里的每个路径都真的
+   * 读到了可信正文。为 false 时调用方不能把当前内存快照当成「整库真相」放行
+   * 首次出示 / 写回，必须等文件事件或直读成功后再建一轮。
+   */
+  async build(): Promise<boolean> {
+    this.tasks.clear();
+    this.idsByPath.clear();
+    this.baselines.clear();
+    this.suppressEvents = true;
+    let complete = true;
+    try {
+      // 打开库时 `vault.getMarkdownFiles()` 可能还没包含磁盘上已有的文件
+      //（正式窗口漏过中文名 `每日站会.md`）。有目录直列能力时取并集，递归
+      // 走完 Tend 根，保证子目录里的任务也进入这一轮建索引。
+      const files = new Map<string, { path: string; mtime: number }>();
+      for (const file of this.port.listMarkdownFiles()) {
+        if (isMarkdownPath(file.path)) files.set(file.path, file);
+      }
+      if (typeof this.port.listMarkdownFilesInFolder === 'function') {
+        try {
+          const listed = await this.port.listMarkdownFilesInFolder(this.rootFolder);
+          for (const file of listed) {
+            if (isMarkdownPath(file.path)) files.set(file.path, file);
+          }
+        } catch {
+          // 目录列举失败时保留快照结果；调用方仍能按已有列表工作。
+        }
+      }
+      for (const file of files.values()) {
+        const indexed = await this.indexFile(file.path);
+        if (!indexed) complete = false;
+      }
+    } finally {
+      this.suppressEvents = false;
+      this.onScanProgress?.();
+    }
+    return complete;
+  }
+
+  /** 注册增量监听：vault modify/create/delete/rename + metadataCache changed。 */
+  watch(): void {
+    // 卸载后绝不再订阅：否则一次迟到的 listTasks 会把监听器重新挂上，
+    // 插件已经禁用却仍在响应全库事件。
+    if (this.disposed || this.disposers.length) return;
+    this.disposers.push(
+      this.port.onFileEvent((event, path, oldPath) => {
+        if (!isMarkdownPath(path) && !(oldPath && isMarkdownPath(oldPath))) return;
+        if (event === 'delete') {
+          this.pendingIndex.delete(path);
+          this.schedule(async () => this.dropFile(path));
+          return;
+        }
+        if (event === 'rename' && oldPath) {
+          this.pendingIndex.delete(oldPath);
+          this.pendingIndex.delete(path);
+          this.schedule(() => this.renameFile(oldPath, path));
+          return;
+        }
+        this.scheduleIndex(path);
+      }),
+    );
+    this.disposers.push(
+      this.port.onMetadataChange((change) => {
+        if (!isMarkdownPath(change.path)) return;
+        this.scheduleIndex(change.path);
+      }),
+    );
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.pendingIndex.clear();
+    for (const off of this.disposers.splice(0)) off();
+  }
+
+  /**
+   * 把写操作排进串行队列。
+   *
+   * `disposed` 在入队时与真正执行时各检查一次：入队后插件被卸载时，
+   * 排队中的写操作也不会再落盘。队列本身不中断，保证前一个失败不会卡住后面的。
+   */
+  private enqueueWrite<T>(work: () => Promise<T>): Promise<T> {
+    if (this.disposed) return Promise.reject(new StorageDisposedError());
+    const run = this.writeQueue.then(() => {
+      if (this.disposed) throw new StorageDisposedError();
+      return work();
+    });
+    this.writeQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  /**
+   * 记录「这条任务现在长这样」为调用方手里的快照。
+   *
+   * 只在把任务交给调用方（list / get / listByPath）或插件自己成功写回后调用；
+   * 文件事件触发的重索引**不调用**，否则外部改动会把用户操作时的原文冲掉。
+   */
+  private rememberBaseline(task: Task): Task {
+    this.baselines.set(task.id, task.raw);
+    return task;
+  }
+
+  /**
+   * 取某条任务的冲突基准原文：优先用交付给调用方时的快照，
+   * 没有快照（例如刚建好索引还没人读过）才退回索引当前 raw。
+   */
+  private baselineFor(task: Task): string {
+    return this.baselines.get(task.id) ?? task.raw;
+  }
+
+  /** 列出当前索引中的任务（按路径、行号排序）。 */
+  list(): Task[] {
+    const tasks = [...this.tasks.values()].sort(
+      (a, b) => a.filePath.localeCompare(b.filePath) || a.line - b.line,
+    );
+    for (const task of tasks) this.rememberBaseline(task);
+    return tasks;
+  }
+
+  get(id: string): Task | null {
+    const task = this.tasks.get(id) ?? null;
+    return task ? this.rememberBaseline(task) : null;
+  }
+
+  /** 内部只读查询：不刷新 baseline，避免仓库自己的前置读把用户快照冲掉。 */
+  peekTask(id: string): Task | null {
+    return this.tasks.get(id) ?? null;
+  }
+
+  /** 取某个文件里的任务。 */
+  listByPath(path: string): Task[] {
+    return this.list().filter((task) => task.filePath === path);
+  }
+
+  // ---- 索引维护 ----
+
+  private schedule(work: () => Promise<void>): void {
+    if (this.disposed) return;
+    this.queue = this.queue.then(work).catch((error) => {
+      console.error('Tend: 任务索引更新失败', error);
+    });
+  }
+
+  /**
+   * 登记一次「这个文件需要重索引」，合并同一路径的多次事件。
+   *
+   * 入队时再真正 flush：一个 tick 里连续到来的 modify + metadata changed
+   * 只会产生一次读盘/重扫，而不是两次；也不会漏掉最后一次事件，
+   * 因为 flush 读的是当时磁盘上的最新内容。
+   */
+  private scheduleIndex(path: string): void {
+    if (this.disposed) return;
+    this.pendingIndex.add(path);
+    if (this.flushQueued) return;
+    this.flushQueued = true;
+    this.schedule(async () => {
+      this.flushQueued = false;
+      if (this.disposed) return;
+      const paths = [...this.pendingIndex];
+      this.pendingIndex.clear();
+      for (const pending of paths) await this.indexFile(pending);
+    });
+  }
+
+  /** 等待当前排队中的索引任务全部跑完（测试与读后写用）。 */
+  async idle(): Promise<void> {
+    await this.queue;
+  }
+
+  private fileMtime(path: string): number {
+    const found = this.port.listMarkdownFiles().find((file) => file.path === path);
+    return found?.mtime ?? 0;
+  }
+
+  /**
+   * 重新索引单个文件。
+   *
+   * 返回是否读到了可信正文。以下情况都返回 false，且**不**把文件当成「确实没有
+   * 任务」：TFile 还没进入 vault、`read()` 抛错、`cachedRead` 对 size > 0 的文件
+   * 返回空串、适配器直读也失败。调用方（`build()` / `whenTaskScanSettled()`）
+   * 必须据此判定这一轮扫描不完整。
+   */
+  private async indexFile(path: string): Promise<boolean> {
+    try {
+      const read = await this.readForIndex(path);
+      if (!read) return false;
+      const { content, mtime } = read;
+      const metadata = this.port.getMetadata(path);
+      const metadataLines = taskLinesFromMetadata(metadata);
+      // 空数组不代表「这个文件没有任务」：未 resolved 时它只是还没解析，而官方宿主
+      // 证明 resolved 之后也可能先给空数组。只有拿到**非空**行号表才采信 metadata，
+      // 否则退回内容扫描（正文已经读了，结果确定且便宜），避免把整库扫成 0。
+      const lines =
+        metadataLines !== null && metadataLines.length > 0
+          ? metadataLines
+          : taskLinesFromContent(content);
+      // 一次拆行按下标取：任务行号是升序的，逐条 `lineAt` 会退化成 O(任务数 × 行数)。
+      const contentLines = splitContentLines(content);
+      const next = new Map<string, Task>();
+
+      for (const line of lines) {
+        const raw = contentLines[line];
+        if (raw === undefined) continue;
+        // 解析一次同时拿到 isTask 与字段：`isTaskLine` 内部也是 parse，先判再解析等于白解析一遍。
+        const parsed = parseTaskLine(raw);
+        if (!parsed.isTask) continue;
+        const task = toTask(path, line, parsed, mtime);
+        // 同一文件内 id 冲突（重复块引用）时退化为行号 id
+        if (next.has(task.id)) task.id = `${path}#L${line + 1}`;
+        next.set(task.id, task);
+      }
+
+      this.replaceFileTasks(path, next);
+      return true;
+    } finally {
+      this.onScanProgress?.();
+    }
+  }
+
+  /**
+   * 读一份可用来建索引的正文。
+   *
+   * `ObsidianVaultPort.read()` 只认 `getAbstractFileByPath` + `cachedRead`；打开库
+   * 时 `adapter.list` 已经能看到磁盘文件，但 TFile 还没进入 vault，旧实现会把
+   * 这些路径直接 `dropFile` 并当成处理完，整库任务数因此冻成 0。现在：
+   * - TFile 不可用 / `read()` 抛错：退回 `adapter.read` 直读；
+   * - `read()` 返回空串但 `adapter.stat.size > 0`：同样不能采信，退回直读；
+   * - 直读也失败或仍为空：返回 null，让这一轮扫描标记为不完整。
+   */
+  private async readForIndex(
+    path: string,
+  ): Promise<{ content: string; mtime: number } | null> {
+    let content: string | null = null;
+    try {
+      // 即使 `exists()` 为 false 也先试一次：部分端口（测试替身 / 第三方实现）
+      // 不区分两者，直接读成功就能省掉一次 adapter 往返。
+      content = await this.port.read(path);
+    } catch {
+      content = null;
+    }
+    // 非空正文已经可信，不必再为每个文件多打一次 adapter.stat。
+    if (content !== null && content.length > 0) {
+      return { content, mtime: this.fileMtime(path) };
+    }
+
+    let diskStat: { size: number; mtime: number } | null = null;
+    const statDisk = this.port.statDisk;
+    if (typeof statDisk === 'function') {
+      try {
+        diskStat = await statDisk.call(this.port, path);
+      } catch {
+        diskStat = null;
+      }
+    }
+
+    // 空内容和读失败一样不可信：只要磁盘上 size > 0 就必须直读确认真身。
+    const suspiciousEmpty = content !== null && content.length === 0 && (diskStat?.size ?? 0) > 0;
+    if (content === null || suspiciousEmpty) {
+      const readDisk = this.port.readDisk;
+      if (typeof readDisk === 'function') {
+        try {
+          content = await readDisk.call(this.port, path);
+        } catch {
+          content = null;
+        }
+      } else {
+        content = null;
+      }
+    }
+
+    if (content === null) return null;
+    // 直读也给出空串、但 stat 明说文件有内容：仍视为读取失败，不能当成 0 任务。
+    if (content.length === 0 && (diskStat?.size ?? 0) > 0) return null;
+    return { content, mtime: diskStat?.mtime ?? this.fileMtime(path) };
+  }
+
+  /**
+   * 用新的任务集合替换某个文件的索引，只对**真正变化**的任务发事件。
+   *
+   * 之前的实现是「dropFile 把该文件所有任务删掉并逐个发 delete，再加回」：
+   * 一次单行写回会广播「文件里 40 条任务全被删除」，每个视图都跟着整页重绘，
+   * 而索引本身也被全量重建。按 id 对账后，一次写回只有一条 update。
+   *
+   * 判定只看 raw / 行号 / 状态，不看 mtime：写回会让整个文件的 mtime 前移，
+   * 若把它算作变化，等于又回到「一次写回广播全文件」，而 `updatedAt` 目前
+   * 没有渲染消费者。真正被改的那一条由 `updateTask` / `removeTask` 自己发事件。
+   */
+  private replaceFileTasks(path: string, next: Map<string, Task>): void {
+    const previousIds = this.idsByPath.get(path) ?? new Set<string>();
+    const emit = !this.suppressEvents;
+    const ids = new Set<string>();
+    for (const [id, task] of next) {
+      const previous = this.tasks.get(id);
+      this.tasks.set(id, task);
+      // 新出现的任务记一次基准；已存在的 id 不覆盖——外部改行不能冲掉
+      // 用户操作时手里的原文（否则 B4 的 content-changed 会被稀释成成功）。
+      if (!previous) this.rememberBaseline(task);
+      ids.add(id);
+      if (!emit) continue;
+      if (!previous) {
+        this.onChange?.({ type: 'create', taskId: id });
+      } else if (
+        previous.raw !== task.raw ||
+        previous.line !== task.line ||
+        previous.status !== task.status
+      ) {
+        this.onChange?.({ type: 'update', taskId: id });
+      }
+    }
+    for (const id of previousIds) {
+      if (ids.has(id)) continue;
+      this.tasks.delete(id);
+      this.baselines.delete(id);
+      if (emit) this.onChange?.({ type: 'delete', taskId: id });
+    }
+    this.idsByPath.set(path, ids);
+  }
+
+  private dropFile(path: string): void {
+    const ids = this.idsByPath.get(path);
+    if (!ids) return;
+    for (const id of ids) {
+      this.tasks.delete(id);
+      this.baselines.delete(id);
+      this.onChange?.({ type: 'delete', taskId: id });
+    }
+    this.idsByPath.delete(path);
+  }
+
+  private async renameFile(oldPath: string, newPath: string): Promise<void> {
+    this.dropFile(oldPath);
+    await this.indexFile(newPath);
+  }
+
+  /** 供 repository 在写入前后调用。 */
+  async reindexFile(path: string): Promise<void> {
+    await this.indexFile(path);
+    this.onChange?.({ type: 'update', taskId: path });
+  }
+
+  // ---- 写回 ----
+
+  /**
+   * 定位任务行：块引用优先；否则按「用户手里的原文」做全文唯一匹配。
+   * 成功时返回当前行号与行内容（保证与文件现状一致）。
+   *
+   * `expected` 是发起写回时用户看到的原文，不一定是索引里刚被文件事件刷新过的
+   * `task.raw`：外部改行后若拿新 raw 当基准，就会把 `[x]` 写到已被改过的行上。
+   *
+   * 唯一性必须每次都扫全文：即使行号与原文仍对得上，只要文件里还有另一条
+   * 一模一样的任务行，就无法判断该改哪一条，必须拒绝（B3 真机路径）。
+   */
+  private locate(
+    content: string,
+    task: Task,
+    expected: string,
+  ): { line: number; raw: string } {
+    // 一次扫描同时服务块引用与全文匹配：写回本就每次都要扫全文（见上），
+    // 再拆成两遍等于把单次写回的成本乘 2。
+    const scanned = scanTaskLines(content);
+
+    // 1) 唯一块引用：行号漂移也可靠。
+    if (task.blockId) {
+      const suffix = `^${task.blockId}`;
+      const matched = scanned.filter((item) => item.raw.trimEnd().endsWith(suffix));
+      if (matched.length === 1) return matched[0]!;
+      if (matched.length > 1) {
+        throw new TaskConflictError('ambiguous', task.id, task.filePath);
+      }
+    }
+
+    // 2) 全文按原文匹配：命中恰好一条才允许写入。
+    const matches = scanned.filter((item) => item.raw === expected);
+    if (matches.length === 1) return matches[0]!;
+    if (matches.length > 1) {
+      throw new TaskConflictError('ambiguous', task.id, task.filePath);
+    }
+
+    // 3) 原文已不在文件里：行号上还是旧行 → 行被挪走/删了；否则被外部改过。
+    const atLine = lineAt(content, task.line);
+    if (atLine !== null && atLine !== expected) {
+      throw new TaskConflictError('content-changed', task.id, task.filePath);
+    }
+    throw new TaskConflictError('line-moved', task.id, task.filePath);
+  }
+
+  /**
+   * 更新任务的若干字段。只替换/插入/删除对应 token，其余字节原样保留。
+   * 写回前重新读文件做三重匹配；不匹配抛 TaskConflictError。
+   *
+   * `expectedRaw` 由调用方（视图 / UI 交互）传入用户手里的原文；缺省时退回
+   * 索引记录的「上一次交给调用方的原文」，仍不是刚被外部事件刷新的 raw。
+   */
+  async updateTask(id: string, patch: TaskLinePatch, expectedRaw?: string): Promise<Task> {
+    return this.enqueueWrite(() => this.applyUpdateTask(id, patch, expectedRaw));
+  }
+
+  /**
+   * 批量更新多条任务（M6-4 批量结转用）。
+   *
+   * 与逐条 `updateTask` 的区别：
+   * 1. **先全部定位、再统一落盘**：任何一条冲突都在写第一个字节之前抛出，
+   *    不会出现「前 3 条结转了、第 4 条冲突」的半批状态；
+   * 2. 同一文件只写一次（批量结转通常集中在少数文件）；
+   * 3. 整批共享**一条**撤销记录，用户点一次「撤销上一次写回」回到批量之前。
+   *
+   * 语义与单条一致：只替换补丁涉及的 token，其余字节原样保留；幂等项不落盘。
+   */
+  async updateTasks(
+    updates: ReadonlyArray<{ id: string; patch: TaskLinePatch; expectedRaw?: string }>,
+  ): Promise<Task[]> {
+    if (!updates.length) return [];
+    return this.enqueueWrite(() => this.applyUpdateTasks(updates));
+  }
+
+  private async applyUpdateTasks(
+    updates: ReadonlyArray<{ id: string; patch: TaskLinePatch; expectedRaw?: string }>,
+  ): Promise<Task[]> {
+    // ---- 1) 先全部定位并算好新行，任何冲突都在写盘前抛出 ----
+    const planned: Array<{
+      task: Task;
+      line: number;
+      before: string;
+      after: string;
+    }> = [];
+    const contents = new Map<string, string>();
+
+    for (const update of updates) {
+      const task = this.tasks.get(update.id);
+      if (!task) throw new TaskConflictError('line-moved', update.id, '');
+      if (!this.port.exists(task.filePath)) {
+        throw new TaskConflictError('file-missing', update.id, task.filePath);
+      }
+      let content = contents.get(task.filePath);
+      if (content === undefined) {
+        content = await this.port.read(task.filePath);
+        contents.set(task.filePath, content);
+      }
+      const expected = update.expectedRaw ?? this.baselineFor(task);
+      const located = this.locate(content, task, expected);
+      if (!fileLineMatches(content, located.line, expected)) {
+        throw new TaskConflictError('content-changed', update.id, task.filePath);
+      }
+      const after = applyTaskPatch(located.raw, update.patch);
+      if (!isTaskLine(after)) {
+        throw new TaskConflictError(
+          'content-changed',
+          update.id,
+          task.filePath,
+          '写回结果不是合法任务行',
+        );
+      }
+      // 同一文件内两批更新落到同一行：说明更新清单自己重复了，拒绝而不是后写覆盖先写。
+      if (planned.some((item) => item.task.filePath === task.filePath && item.line === located.line)) {
+        throw new TaskConflictError('ambiguous', update.id, task.filePath);
+      }
+      planned.push({ task, line: located.line, before: located.raw, after });
+    }
+
+    // ---- 2) 按文件合并写入 ----
+    const byFile = new Map<string, Array<{ line: number; after: string }>>();
+    for (const item of planned) {
+      if (item.after === item.before) continue;
+      if (!byFile.has(item.task.filePath)) byFile.set(item.task.filePath, []);
+      byFile.get(item.task.filePath)!.push({ line: item.line, after: item.after });
+    }
+    const steps: UndoStep[] = [];
+    for (const [filePath, edits] of byFile) {
+      let next = contents.get(filePath) ?? (await this.port.read(filePath));
+      // 倒序替换：即使将来改成会改变行数的编辑，行号也不会互相踩。
+      for (const edit of [...edits].sort((a, b) => b.line - a.line)) {
+        next = replaceLine(next, edit.line, edit.after);
+      }
+      await this.port.write(filePath, next);
+      for (const edit of edits) {
+        const item = planned.find(
+          (candidate) => candidate.task.filePath === filePath && candidate.line === edit.line,
+        );
+        if (!item) continue;
+        steps.push({ filePath, line: edit.line, before: item.before, after: edit.after });
+      }
+    }
+
+    // ---- 3) 刷新索引并整批记一条撤销 ----
+    const refreshed = planned.map((item) =>
+      this.rememberBaseline(this.refreshTaskAfterWrite(item.task, item.line, item.after)),
+    );
+    if (steps.length) {
+      this.pushUndo({
+        taskId: refreshed[0]?.id ?? '',
+        filePath: refreshed[0]?.filePath ?? '',
+        line: steps[0]!.line,
+        before: steps[0]!.before,
+        after: steps[0]!.after,
+        at: this.now().getTime(),
+        steps,
+      });
+      for (const task of refreshed) this.onChange?.({ type: 'update', taskId: task.id });
+    }
+    return refreshed;
+  }
+
+  /**
+   * 把一条任务移到另一个文件（M6-2 移出收件箱用）。
+   *
+   * 一次写操作里完成「目标文件追加 + 源文件删行」，并记**一条**可整批撤销的记录：
+   * 撤销时删掉目标行、把原行还回源文件。不用「先删再建」两笔：那样中途失败会让
+   * 任务凭空消失，也会让撤销只回退一半。
+   *
+   * `patch` 可选，用于「改字段 + 移动」一次完成（当前 UI 不做隐式移动，
+   * 但写回层保留能力，测试与后续显式动作可复用）。
+   */
+  async moveTask(
+    id: string,
+    targetPath: string,
+    patch?: TaskLinePatch,
+    expectedRaw?: string,
+  ): Promise<Task> {
+    return this.enqueueWrite(() => this.applyMoveTask(id, targetPath, patch, expectedRaw));
+  }
+
+  private async applyMoveTask(
+    id: string,
+    targetPath: string,
+    patch?: TaskLinePatch,
+    expectedRaw?: string,
+  ): Promise<Task> {
+    const task = this.tasks.get(id);
+    if (!task) throw new TaskConflictError('line-moved', id, '');
+    const target = normalizeVaultPath(targetPath);
+    if (!target) throw new Error('目标路径不能为空');
+    if (!this.port.exists(task.filePath)) {
+      throw new TaskConflictError('file-missing', id, task.filePath);
+    }
+    if (target === task.filePath) {
+      return this.applyUpdateTask(id, patch ?? {}, expectedRaw);
+    }
+
+    const source = await this.port.read(task.filePath);
+    const expected = expectedRaw ?? this.baselineFor(task);
+    const located = this.locate(source, task, expected);
+    const nextLine = patch ? applyTaskPatch(located.raw, patch) : located.raw;
+    if (!isTaskLine(nextLine)) {
+      throw new TaskConflictError('content-changed', id, task.filePath, '移动结果不是合法任务行');
+    }
+
+    // 目标文件里已经有同文的一行：移动后行号 id 仍不同，但之后的写回会因为
+    // 全文匹配不唯一被拒绝（locate 的既有契约）。这里提前拦住，别制造这种文件。
+    const targetContent = this.port.exists(target) ? await this.port.read(target) : '';
+    const duplicate = scanTaskLines(targetContent).some((item) => item.raw === nextLine);
+    if (duplicate) {
+      throw new TaskConflictError(
+        'ambiguous',
+        id,
+        target,
+        `目标文件中已有一模一样的任务行：${target}`,
+      );
+    }
+
+    const nextTargetContent = appendLine(targetContent, nextLine);
+    await this.port.write(target, nextTargetContent);
+    await this.port.write(task.filePath, removeLine(source, located.line));
+
+    // 目标行号：按真实扫描结果算（文件可能有 frontmatter / 围栏代码块）
+    const scanned = scanTaskLines(nextTargetContent)
+      .filter((item) => item.raw === nextLine)
+      .map((item) => item.line);
+    const targetLine = scanned.length ? scanned[scanned.length - 1]! : countLines(nextTargetContent) - 1;
+
+    // 源文件索引：删掉这条
+    this.tasks.delete(id);
+    this.baselines.delete(id);
+    this.idsByPath.get(task.filePath)?.delete(id);
+
+    const moved = this.rememberBaseline(
+      toTask(target, targetLine, parseTaskLine(nextLine), this.fileMtime(target)),
+    );
+    this.tasks.set(moved.id, moved);
+    if (!this.idsByPath.has(target)) this.idsByPath.set(target, new Set());
+    this.idsByPath.get(target)!.add(moved.id);
+
+    this.pushUndo({
+      taskId: moved.id,
+      filePath: target,
+      line: targetLine,
+      before: '',
+      after: nextLine,
+      at: this.now().getTime(),
+      move: {
+        from: task.filePath,
+        raw: located.raw,
+        fromLine: located.line,
+        nextRaw: lineAt(source, located.line + 1),
+      },
+    });
+
+    this.onChange?.({ type: 'delete', taskId: id });
+    this.onChange?.({ type: 'create', taskId: moved.id });
+    return moved;
+  }
+
+  private async applyUpdateTask(
+    id: string,
+    patch: TaskLinePatch,
+    expectedRaw?: string,
+  ): Promise<Task> {
+    const task = this.tasks.get(id);
+    if (!task) throw new TaskConflictError('line-moved', id, '');
+    if (!this.port.exists(task.filePath)) {
+      throw new TaskConflictError('file-missing', id, task.filePath);
+    }
+    const expected = expectedRaw ?? this.baselineFor(task);
+    const content = await this.port.read(task.filePath);
+    const located = this.locate(content, task, expected);
+    if (!fileLineMatches(content, located.line, expected)) {
+      // 双重保险：locate 之后文件又被改（同步读，一般不会发生）
+      throw new TaskConflictError('content-changed', id, task.filePath);
+    }
+
+    let nextLine = applyTaskPatch(located.raw, patch);
+    if (!isTaskLine(nextLine)) {
+      throw new TaskConflictError('content-changed', id, task.filePath, '写回结果不是合法任务行');
+    }
+    if (nextLine === located.raw) {
+      return this.rememberBaseline(this.refreshTaskAfterWrite(task, located.line, nextLine));
+    }
+
+    this.pushUndo({
+      taskId: id,
+      filePath: task.filePath,
+      line: located.line,
+      before: located.raw,
+      after: nextLine,
+      at: this.now().getTime(),
+    });
+
+    const nextContent = replaceLine(content, located.line, nextLine);
+    await this.port.write(task.filePath, nextContent);
+
+    const refreshed = this.refreshTaskAfterWrite(task, located.line, nextLine);
+    this.rememberBaseline(refreshed);
+    this.onChange?.({ type: 'update', taskId: refreshed.id });
+    return refreshed;
+  }
+
+  /** 删除任务行（只删这一行，不碰文件其它内容）。 */
+  async removeTask(id: string, expectedRaw?: string): Promise<void> {
+    return this.enqueueWrite(() => this.applyRemoveTask(id, expectedRaw));
+  }
+
+  private async applyRemoveTask(id: string, expectedRaw?: string): Promise<void> {
+    const task = this.tasks.get(id);
+    if (!task) throw new TaskConflictError('line-moved', id, '');
+    if (!this.port.exists(task.filePath)) {
+      throw new TaskConflictError('file-missing', id, task.filePath);
+    }
+    const expected = expectedRaw ?? this.baselineFor(task);
+    const content = await this.port.read(task.filePath);
+    const located = this.locate(content, task, expected);
+    this.pushUndo({
+      taskId: id,
+      filePath: task.filePath,
+      line: located.line,
+      before: located.raw,
+      after: '',
+      at: this.now().getTime(),
+    });
+    await this.port.write(task.filePath, removeLine(content, located.line));
+    this.tasks.delete(id);
+    this.baselines.delete(id);
+    this.idsByPath.get(task.filePath)?.delete(id);
+    this.onChange?.({ type: 'delete', taskId: id });
+  }
+
+  /** 追加一行任务到指定文件（文件不存在时创建）。 */
+  async appendTask(filePath: string, line: string): Promise<Task> {
+    if (!isTaskLine(line)) throw new Error('不是合法的任务行');
+    return this.enqueueWrite(async () => {
+      let content = '';
+      if (this.port.exists(filePath)) content = await this.port.read(filePath);
+      const nextContent = appendLine(content, line);
+      await this.port.write(filePath, nextContent);
+      // 用真实扫描结果算行号：内容里可能有 frontmatter / 围栏代码块，
+      // 直接按换行数推算会偏移，导致新任务 id 指向错误的行。
+      // 追加行在文件末尾，若有同文重复行取最后一个。
+      const scanned = scanTaskLines(nextContent)
+        .filter((item) => item.raw === line)
+        .map((item) => item.line);
+      const resolved = scanned.length
+        ? scanned[scanned.length - 1]
+        : countLines(nextContent) - 1;
+      const parsed = parseTaskLine(line);
+      const task = toTask(filePath, resolved, parsed, this.fileMtime(filePath));
+      this.tasks.set(task.id, task);
+      this.rememberBaseline(task);
+      if (!this.idsByPath.has(filePath)) this.idsByPath.set(filePath, new Set());
+      this.idsByPath.get(filePath)?.add(task.id);
+      this.onChange?.({ type: 'create', taskId: task.id });
+      return task;
+    });
+  }
+
+  private refreshTaskAfterWrite(previous: Task, line: number, raw: string): Task {
+    const parsed = parseTaskLine(raw);
+    const next = toTask(previous.filePath, line, parsed, this.fileMtime(previous.filePath));
+    if (parsed.blockId?.id) {
+      this.tasks.delete(previous.id);
+      this.baselines.delete(previous.id);
+      this.idsByPath.get(previous.filePath)?.delete(previous.id);
+      this.tasks.set(next.id, next);
+      if (!this.idsByPath.has(previous.filePath)) {
+        this.idsByPath.set(previous.filePath, new Set());
+      }
+      this.idsByPath.get(previous.filePath)?.add(next.id);
+      if (next.id !== previous.id) {
+        this.onChange?.({ type: 'update', taskId: next.id });
+      }
+      return next;
+    }
+    this.tasks.set(previous.id, { ...next, id: previous.id });
+    return this.tasks.get(previous.id)!;
+  }
+
+  // ---- 撤销 ----
+
+  private pushUndo(entry: UndoEntry): void {
+    this.undoStack.push(entry);
+    while (this.undoStack.length > this.undoLimit) this.undoStack.shift();
+  }
+
+  /** 最近一条可撤销记录。 */
+  peekUndo(): UndoEntry | null {
+    return this.undoStack.length ? this.undoStack[this.undoStack.length - 1] : null;
+  }
+
+  get undoSize(): number {
+    return this.undoStack.length;
+  }
+
+  /**
+   * 撤销最近一次写回。若文件当前行与撤销记录不符（又被改过）则拒绝，保持栈不变。
+   */
+  async undo(): Promise<UndoEntry> {
+    return this.enqueueWrite(() => this.applyUndo());
+  }
+
+  private async applyUndo(): Promise<UndoEntry> {
+    const entry = this.undoStack[this.undoStack.length - 1];
+    if (!entry) throw new Error('没有可撤销的写回');
+    if (entry.steps?.length) return this.applyBatchUndo(entry);
+
+    // 移出收件箱：目标行删除 + 原行还回源文件，两笔必须一起做。
+    if (entry.move) return this.applyMoveUndo(entry);
+
+    if (!this.port.exists(entry.filePath)) {
+      throw new TaskConflictError('file-missing', entry.taskId, entry.filePath);
+    }
+    const content = await this.port.read(entry.filePath);
+    let target: number | null = null;
+    const atLine = lineAt(content, entry.line);
+    if (atLine === entry.after) target = entry.line;
+    else if (!entry.after) target = null;
+    else if (atLine === entry.before) {
+      // 已经是撤销后的状态：直接出栈，避免重复撤销
+      this.undoStack.pop();
+      return entry;
+    }
+    if (target === null && entry.after) {
+      let occurrences = 0;
+      let foundLine = -1;
+      let cursor = 0;
+      let index = 0;
+      while (cursor <= content.length) {
+        const end = content.indexOf('\n', cursor);
+        const lineEnd = end < 0 ? content.length : end;
+        const raw = content.slice(cursor, lineEnd).replace(/\r$/, '');
+        if (raw === entry.after) {
+          occurrences++;
+          foundLine = index;
+        }
+        if (end < 0) break;
+        cursor = end + 1;
+        index++;
+      }
+      if (occurrences !== 1) {
+        throw new TaskConflictError('ambiguous', entry.taskId, entry.filePath);
+      }
+      target = foundLine;
+    }
+
+    let restored: string;
+    if (!entry.after) {
+      restored = appendLine(content, entry.before);
+    } else if (target !== null) {
+      restored = replaceLine(content, target, entry.before);
+    } else {
+      throw new TaskConflictError('line-moved', entry.taskId, entry.filePath);
+    }
+    await this.port.write(entry.filePath, restored);
+    this.undoStack.pop();
+    // 撤销也是插件自己的写回：刷新基准，之后按恢复后的行继续操作。
+    this.baselines.delete(entry.taskId);
+    await this.reindexFile(entry.filePath);
+    return entry;
+  }
+
+  /** 撤销「移出收件箱」：删掉目标行，把原行追加回源文件。 */
+  private async applyMoveUndo(entry: UndoEntry): Promise<UndoEntry> {
+    const move = entry.move!;
+    if (!this.port.exists(entry.filePath)) {
+      throw new TaskConflictError('file-missing', entry.taskId, entry.filePath);
+    }
+    const targetContent = await this.port.read(entry.filePath);
+    const atLine = lineAt(targetContent, entry.line);
+    if (atLine !== entry.after) {
+      const occurrences = scanTaskLines(targetContent).filter((item) => item.raw === entry.after);
+      if (occurrences.length !== 1) {
+        throw new TaskConflictError('ambiguous', entry.taskId, entry.filePath);
+      }
+      entry.line = occurrences[0]!.line;
+    }
+    const sourceContent = this.port.exists(move.from) ? await this.port.read(move.from) : '';
+    // 源文件里已经有这一行（用户手动搬回来过）：不再重复写一行。
+    const alreadyThere = scanTaskLines(sourceContent).some((item) => item.raw === move.raw);
+    await this.port.write(entry.filePath, removeLine(targetContent, entry.line));
+    if (!alreadyThere) {
+      await this.port.write(move.from, this.restoreMovedLine(sourceContent, move));
+    }
+    this.undoStack.pop();
+    this.baselines.delete(entry.taskId);
+    await this.reindexFile(entry.filePath);
+    if (!alreadyThere) await this.reindexFile(move.from);
+    return entry;
+  }
+
+  /**
+   * 整批撤销：一次性把每一行都还原。
+   *
+   * 先把所有文件读完、全部定位成功再写盘——中途发现某一行被外部改过时，
+   * 一个字节都不写，撤销栈也保持原样（与单条撤销的契约一致）。
+   */
+  private async applyBatchUndo(entry: UndoEntry): Promise<UndoEntry> {
+    const steps = entry.steps ?? [];
+    const contents = new Map<string, string>();
+    const plans: Array<{ filePath: string; line: number; restored: string }> = [];
+
+    for (const step of steps) {
+      if (!step.after) continue; // 批量写回不新增行，防御性跳过
+      if (!this.port.exists(step.filePath)) {
+        throw new TaskConflictError('file-missing', entry.taskId, step.filePath);
+      }
+      let content = contents.get(step.filePath);
+      if (content === undefined) {
+        content = await this.port.read(step.filePath);
+        contents.set(step.filePath, content);
+      }
+      const atLine = lineAt(content, step.line);
+      if (atLine === step.before) continue; // 已经是撤销后的状态
+      let target: number | null = atLine === step.after ? step.line : null;
+      if (target === null) {
+        const occurrences = scanTaskLines(content).filter((item) => item.raw === step.after);
+        if (occurrences.length !== 1) {
+          throw new TaskConflictError('ambiguous', entry.taskId, step.filePath);
+        }
+        target = occurrences[0]!.line;
+      }
+      plans.push({ filePath: step.filePath, line: target, restored: step.before });
+    }
+
+    if (!plans.length) {
+      this.undoStack.pop();
+      return entry;
+    }
+
+    for (const [filePath, content] of contents) {
+      let next = content;
+      for (const plan of plans.filter((item) => item.filePath === filePath)) {
+        next = replaceLine(next, plan.line, plan.restored);
+      }
+      if (next !== content) await this.port.write(filePath, next);
+    }
+
+    this.undoStack.pop();
+    // 撤销也是插件自己的写回：清掉这批任务旧的行原文基准，下次 list 会重新记录。
+    for (const task of [...this.tasks.values()]) {
+      if (steps.some((step) => step.filePath === task.filePath && step.after === task.raw)) {
+        this.baselines.delete(task.id);
+      }
+    }
+    for (const filePath of contents.keys()) await this.reindexFile(filePath);
+    return entry;
+  }
+
+  /**
+   * 把移出去的那一行放回源文件。
+   *
+   * 原位置仍对得上（`fromLine` 处还是当时紧随其后的那一行）就插回去，
+   * 否则退化为追加到末尾：文件被外部改过时，猜位置比位置不准更糟。
+   */
+  private restoreMovedLine(sourceContent: string, move: NonNullable<UndoEntry['move']>): string {
+    const fromLine = move.fromLine;
+    if (typeof fromLine === 'number' && fromLine >= 0) {
+      const nextRaw = move.nextRaw ?? null;
+      const at = lineAt(sourceContent, fromLine);
+      const stillSamePlace =
+        nextRaw === null
+          ? at === null || (fromLine <= countLines(sourceContent) && at === '')
+          : at === nextRaw;
+      if (stillSamePlace) return insertLine(sourceContent, fromLine, move.raw);
+    }
+    return appendLine(sourceContent, move.raw);
+  }
+}
+
+/** 双重校验：指定行号处的内容是否仍等于期望原行。 */
+function fileLineMatches(content: string, line: number, expected: string): boolean {
+  const raw = lineAt(content, line);
+  return raw !== null && raw === expected;
+}

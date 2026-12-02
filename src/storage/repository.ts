@@ -1,0 +1,1081 @@
+/**
+ * TendRepository 的 Markdown 实现。
+ *
+ * 组合三块：
+ * - `VaultIndex`：任务行索引 + 三重匹配安全写回 + 撤销栈；
+ * - `FrontmatterStore`：项目 / 目标 / 便签 / 循环规则的 md 读写；
+ * - `recurrence`：规则解析、下一次、实例行生成（幂等）。
+ *
+ * 视图只允许通过 `TendRepository` 访问数据；这里不出现任何 DOM 代码。
+ */
+import type {
+  Goal,
+  NewGoal,
+  NewNote,
+  NewProject,
+  NewRecurrenceRule,
+  NewTask,
+  Note,
+  Project,
+  RecurrenceRule,
+  RepositoryChange,
+  Task,
+} from '../model/types';
+import type {
+  ChangeListener,
+  GoalFieldPatch,
+  ProjectFieldPatch,
+  TendRepository,
+  Unsubscribe,
+} from '../model/repository';
+import { todayLocal } from './date';
+import {
+  EntityKind,
+  FrontmatterStore,
+  isEntityKind,
+  normalizeTags,
+  projectSlug,
+  renderFrontMatter,
+  type StoredEntity,
+} from './frontmatterStore';
+import {
+  clampProgress,
+  goalFromFrontMatter,
+  isoTimestamp,
+  noteFromFrontMatter,
+  projectFromFrontMatter,
+  readDate,
+  readNumber,
+  readString,
+  recurrenceFromFrontMatter,
+  safeFileName,
+} from './frontmatterFormat';
+import {
+  DEFAULT_INSTANCE_FILE,
+  parseRecurrenceExpression,
+  planRecurrenceInstances,
+  type RecurrenceTemplate,
+} from './recurrence';
+import { StorageDisposedError } from './lifecycle';
+import { formatTaskLine, type TaskLinePatch } from './taskLine';
+import type { VaultPort } from './vaultPort';
+import { normalizePath } from './vaultPort';
+import { VaultIndex, type TaskIndexChange } from './vaultIndex';
+
+/** 无活动笔记时的默认落点（相对 Tend 根目录）。 */
+export const DEFAULT_INBOX = '收件箱.md';
+
+/** 生成实例的统计。 */
+export interface RecurrenceGenerationResult {
+  /** 本次写入的实例行数。 */
+  generated: number;
+  /** 参与计算的活跃规则数。 */
+  rules: number;
+  /** 生成后的目标文件。 */
+  files: string[];
+}
+
+export interface TendRepositoryOptions {
+  port: VaultPort;
+  /** Tend 根目录，默认 `Tend`。 */
+  rootFolder?: string;
+  /** 默认任务落点（相对 Tend 根目录）。 */
+  inboxFile?: string;
+  /** 时钟，测试可注入。 */
+  now?: () => Date;
+  /** 撤销栈上限，默认 20。 */
+  undoLimit?: number;
+}
+
+export class MarkdownTendRepository implements TendRepository {
+  private readonly port: VaultPort;
+  private readonly store: FrontmatterStore;
+  private readonly index: VaultIndex;
+  private readonly now: () => Date;
+  private readonly listeners = new Set<ChangeListener>();
+  private readonly inboxFile: string;
+  private rootFolder: string;
+  private ready = false;
+  private disposed = false;
+  private building: Promise<void> | null = null;
+  /** metadata 就绪的等待者（打开库汇总用：未就绪时先不出数，避免闪 0）。 */
+  private readonly metadataWaiters = new Set<() => void>();
+  /** metadata 已就绪时置位，之后 `whenMetadataSettled()` 立即返回。 */
+  private metadataSettledFlag = false;
+  /** 是否从端口收到了真正的 `resolved` 事件（区别于可能偏早的 `metadataSettled()`）。 */
+  private metadataResolvedByEvent = false;
+  /** metadata resolved 后索引需要按完整文件列表重建一次。 */
+  private indexStale = false;
+  /**
+   * 最近一轮索引是否完整读到文件清单里的全部正文。
+   *
+   * `ready` 只表示「内存里有一份索引」，它可能是 TFile 还没进 vault、cachedRead
+   * 返回空串时扫出的偏小快照。首次出示 / 打开库补生成必须等 `scanComplete`，
+   * 不能把 `ready && !indexStale` 直接当成完整扫描。
+   */
+  private scanComplete = false;
+  /** 每轮建索引 / 单个文件重索引结束自增，唤醒等完整扫描的调用方。 */
+  private scanGeneration = 0;
+  private readonly scanWaiters = new Set<() => void>();
+  /** 取消端口 resolved 订阅。 */
+  private unsubscribeMetadata: Unsubscribe = () => {};
+  /**
+   * 循环实例生成的串行队列。
+   *
+   * 生成过程是「读目标文件 → 算计划 → 追加 → 回写规则计数」。
+   * 连点命令或 onload 与命令同时触发时，两次调用会各自读到同一个旧
+   * `generatedCount`，把计数翻倍（文件行本身因计划去重不会重复）。
+   * 串行化后第二次会读到已推进的 `nextDue`，自然零生成。
+   */
+  private generationQueue: Promise<unknown> = Promise.resolve();
+
+  constructor(options: TendRepositoryOptions) {
+    this.port = options.port;
+    this.now = options.now ?? (() => new Date());
+    this.rootFolder = normalizePath(options.rootFolder || 'Tend');
+    this.inboxFile = options.inboxFile ?? DEFAULT_INBOX;
+    this.store = new FrontmatterStore({
+      port: this.port,
+      rootFolder: this.rootFolder,
+      now: this.now,
+    });
+    this.index = new VaultIndex({
+      port: this.port,
+      rootFolder: this.rootFolder,
+      now: this.now,
+      undoLimit: options.undoLimit ?? 20,
+      onChange: (change) => this.handleIndexChange(change),
+      onScanProgress: () => this.notifyScanProgress(),
+    });
+    // 一开始就订阅：`resolved` 可能在横幅/补生成开始等待之前就到达；
+    // 事件本身也要求索引按完整的文件列表再建一次。
+    if (typeof this.port.onMetadataResolved === 'function') {
+      this.unsubscribeMetadata = this.port.onMetadataResolved(() => {
+        // 只把第一次 `resolved` 当成「初始解析完成」。宿主在之后的文件修改上
+        // 也可能再发同名事件；那不该让每次写回都触发整库重建。
+        if (!this.metadataResolvedByEvent) {
+          this.metadataResolvedByEvent = true;
+          this.indexStale = true;
+          if (this.ready && !this.building) this.ready = false;
+        }
+        this.metadataSettledFlag = true;
+        this.releaseMetadataWaiters();
+      });
+    }
+  }
+
+  /**
+   * metadataCache 是否已完成初始解析。
+   *
+   * 端口给了 `onMetadataResolved` 时只认真正收到的事件：`metadataSettled()` 可能是
+   * layoutReady 之类的偏早启发式，不能拿它放行打开库首次出示。
+   * 端口没有事件能力时退回 `metadataSettled()`；再不实现就按已就绪处理
+   * （内存 mock / 第三方端口没有真实宿主的解析延迟）。
+   */
+  metadataSettled(): boolean {
+    if (this.metadataSettledFlag) return true;
+    if (typeof this.port.onMetadataResolved === 'function') return false;
+    const settled = this.port.metadataSettled?.() ?? true;
+    if (settled) this.metadataSettledFlag = true;
+    return settled;
+  }
+
+  /**
+   * 等到 metadataCache 就绪（打开库汇总用）。
+   *
+   * 为什么要等：宿主刚加载时 metadataCache 还没解析完，`listItems` 可能是空数组；
+   * 这时无论索引怎么兜底，都不该拿它当「库里没有任务」对外报数。
+   * 端口没有 `onMetadataResolved` 时不等待（没有可等的信号，索引已走内容兜底）。
+   */
+  whenMetadataSettled(): Promise<void> {
+    if (this.metadataSettled()) return Promise.resolve();
+    if (typeof this.port.onMetadataResolved !== 'function') return Promise.resolve();
+    if (this.disposed) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.metadataWaiters.add(resolve);
+    });
+  }
+
+  /**
+   * 等到第一轮完整任务扫描就绪。
+   *
+   * `resolved` 只说明宿主发过初始解析事件，官方 1.15.1 上它仍可能早于每个
+   * 文件的缓存真值（空 `listItems` 还会被当成没任务）。因此这里在事件之后
+   * 再确保索引按完整文件清单建完一轮：`indexFile()` 对空缓存走内容扫描，
+   * TFile 还没进 vault 时走适配器直读，这一轮拿到的才是写回前的稳定集合。
+   *
+   * 关键：`ready && !indexStale` **不等于**扫描完整。目录直列已经看到路径、
+   * 但 TFile / cachedRead 仍不可用时，`build()` 会返回 false；此时只能等文件
+   * create / metadata 事件（或直读成功）后重新枚举，不得返回、不得放行写回。
+   * 8 秒上限由调用方（横幅 / 打开库补生成）兜底，这里不自己轮询。
+   *
+   * 循环而非单次 await：resolved / 文件事件可能在收尾瞬间到达并让索引再次
+   * 变旧，必须再建一轮才能放行，否则仍可能读到偏小快照。端口没有 resolved
+   * 事件能力时，构建完成且读全就是能拿到的最完整快照。
+   */
+  async whenTaskScanSettled(): Promise<void> {
+    const waitsForEvent = typeof this.port.onMetadataResolved === 'function';
+    while (!this.disposed) {
+      if (waitsForEvent && !this.metadataResolvedByEvent) {
+        await this.whenMetadataSettled();
+        if (this.disposed) return;
+        continue;
+      }
+      // 正在建索引时直接等这一轮结束，避免 initialize() 因 ready 已置位而
+      // 立即返回、把等待循环变成空转。
+      if (this.building) {
+        await this.building;
+        continue;
+      }
+      if (this.ready && !this.indexStale) {
+        if (this.scanComplete) return;
+        // 这一轮空建索引 / 读失败：等一次真实进度事件后再完整重扫。
+        // 不能用定时器轮询，也不能在这里把偏小快照当成「无需出示」。
+        const generation = this.scanGeneration;
+        await this.waitForScanProgress(generation);
+        if (this.disposed) return;
+        this.ready = false;
+        continue;
+      }
+      await this.initialize();
+    }
+  }
+
+  private notifyScanProgress(): void {
+    this.scanGeneration++;
+    for (const resolve of [...this.scanWaiters]) resolve();
+    this.scanWaiters.clear();
+  }
+
+  private waitForScanProgress(generation: number): Promise<void> {
+    if (this.scanGeneration !== generation) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.scanWaiters.add(resolve);
+    });
+  }
+
+  private releaseMetadataWaiters(): void {
+    const waiters = [...this.metadataWaiters];
+    this.metadataWaiters.clear();
+    for (const resolve of waiters) resolve();
+  }
+
+  /** 全量建索引并注册增量监听。插件 onload 调用一次。 */
+  async initialize(): Promise<void> {
+    // 卸载后不再建索引 / 订阅事件：插件禁用后不应再响应全库变化。
+    if (this.disposed) throw new StorageDisposedError();
+    if (this.ready && !this.indexStale && this.scanComplete) return;
+    if (!this.building) {
+      this.ready = false;
+      this.building = (async () => {
+        // metadata resolved 可能在 build 期间到达：那一轮用的是偏小的
+        // getMarkdownFiles() 快照，必须再用完整快照重建一次。
+        while (!this.disposed && (this.indexStale || !this.ready)) {
+          this.indexStale = false;
+          this.scanComplete = await this.index.build();
+          if (this.disposed) return;
+          this.index.watch();
+          this.ready = true;
+          this.notifyScanProgress();
+          // 读不全时不要在这里反复重扫：等真实的文件 / metadata 事件唤醒，
+          // 否则空库或暂时读不到的文件会把初始化变成忙循环。
+          if (!this.scanComplete) break;
+        }
+      })().finally(() => {
+        this.building = null;
+      });
+    }
+    await this.building;
+  }
+
+  /** 只读地确保索引已建好（懒加载兜底）。 */
+  private async ensureReady(): Promise<void> {
+    // 卸载后不再重建索引、不再读盘；读接口用卸载时的快照兜底，
+    // 写接口由 VaultIndex / 下面的 assertActive 拒绝。
+    if (this.disposed || (this.ready && !this.indexStale)) return;
+    await this.initialize();
+  }
+
+  /**
+   * 卸载：取消事件订阅、清空监听器。
+   *
+   * 之后任何写操作都必须失败（否则禁用插件后仍会改用户笔记），
+   * 读操作退回内存快照，不再访问 vault。
+   */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.index.dispose();
+    this.listeners.clear();
+    this.unsubscribeMetadata();
+    this.unsubscribeMetadata = () => {};
+    this.releaseMetadataWaiters();
+    for (const resolve of [...this.scanWaiters]) resolve();
+    this.scanWaiters.clear();
+    this.port.dispose?.();
+  }
+
+  /** 卸载后拒绝写操作。 */
+  private assertActive(): void {
+    if (this.disposed) throw new StorageDisposedError();
+  }
+
+  // ---- 根目录 ----
+
+  getRootFolder(): string {
+    return this.rootFolder;
+  }
+
+  /** 收件箱文件的 vault 相对路径（默认 `Tend/收件箱.md`）。打开库汇总按它筛未处理项。 */
+  getInboxPath(): string {
+    return normalizePath(`${this.rootFolder}/${this.inboxFile}`);
+  }
+
+  /** 改根目录。索引与实体路径都随之切换；不改任何文件内容。 */
+  async setRootFolder(rootFolder: string): Promise<void> {
+    this.assertActive();
+    const next = normalizePath(rootFolder || 'Tend');
+    if (next === this.rootFolder) return;
+    this.rootFolder = next;
+    this.store.setRootFolder(next);
+    await this.rebuild();
+  }
+
+  /** 重建任务索引（设置变更后或用户手动刷新时用）。 */
+  async rebuild(): Promise<void> {
+    this.assertActive();
+    this.ready = false;
+    await this.initialize();
+  }
+
+  // ---- 订阅 ----
+
+  onChange(listener: ChangeListener): Unsubscribe {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emit(change: RepositoryChange): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(change);
+      } catch (error) {
+        console.error('Tend: 仓库监听器出错', error);
+      }
+    }
+  }
+
+  private handleIndexChange(change: TaskIndexChange): void {
+    this.emit({
+      entity: 'task',
+      type: change.type,
+      id: change.taskId,
+    });
+  }
+
+  // ---- Task ----
+
+  async listTasks(): Promise<Task[]> {
+    await this.ensureReady();
+    return this.index.list();
+  }
+
+  async getTask(id: string): Promise<Task | null> {
+    await this.ensureReady();
+    return this.index.get(id);
+  }
+
+  async createTask(input: NewTask): Promise<Task> {
+    this.assertActive();
+    await this.ensureReady();
+    const filePath = normalizePath(
+      input.filePath || `${this.rootFolder}/${this.inboxFile}`,
+    );
+    const title = input.title?.trim();
+    if (!title) throw new Error('任务标题不能为空');
+    const line = formatTaskLine({
+      title,
+      status: input.status ?? 'open',
+      dueDate: input.dueDate,
+      scheduledDate: input.scheduledDate,
+      startDate: input.startDate,
+      completedAt: input.completedAt,
+      createdAt: input.createdAt,
+      estimatedMinutes: input.estimatedMinutes,
+      quadrant: input.quadrant,
+      projectId: input.projectId,
+      priority: input.priority,
+      recurrence: input.recurrence,
+      result: input.result,
+      tags: input.tags,
+      blockId: input.blockId,
+    });
+    return this.index.appendTask(filePath, line);
+  }
+
+  /**
+   * 更新任务字段。
+   *
+   * `expectedRaw` 是视图点击时手里那条任务的整行原文（用户操作时的快照）。
+   * 写回冲突必须以它为准：外部 modify 可能已经把索引刷新成新内容，
+   * 若退回索引当前 raw 就会把补丁写到外部刚改过的行上（B4）。
+   */
+  async updateTask(id: string, patch: Partial<Task>, expectedRaw?: string): Promise<Task> {
+    this.assertActive();
+    await this.ensureReady();
+    // 读当前值只为算 completedAt，不能刷新 baseline：用户手里的原文快照
+    // 是发起写回时的基准，外部 modify 刚刷进索引的新 raw 不能顶替它。
+    const current = this.index.peekTask(id);
+    if (!current) throw new Error('任务不存在或已被外部修改');
+
+    const today = todayLocal(this.now());
+    let status = patch.status;
+    let completedAt: string | null | undefined = patch.completedAt;
+    if (status === 'done' && completedAt === undefined && current.status !== 'done') {
+      completedAt = today;
+    }
+    if (status === 'open' && completedAt === undefined && patch.status !== undefined) {
+      completedAt = null;
+    }
+
+    return this.index.updateTask(id, {
+      status,
+      title: patch.title,
+      dueDate: patch.dueDate,
+      scheduledDate: patch.scheduledDate,
+      startDate: patch.startDate,
+      completedAt,
+      createdAt: patch.createdAt,
+      estimatedMinutes: patch.estimatedMinutes,
+      quadrant: patch.quadrant,
+      projectId: patch.projectId,
+      priority: patch.priority,
+      recurrence: patch.recurrence,
+      result: patch.result,
+      tags: patch.tags && normalizeTags(patch.tags),
+      blockId: patch.blockId,
+    }, expectedRaw);
+  }
+
+  async deleteTask(id: string): Promise<void> {
+    this.assertActive();
+    await this.ensureReady();
+    await this.index.removeTask(id);
+    this.emit({ entity: 'task', type: 'delete', id });
+  }
+
+  /**
+   * 批量更新任务（M6-4 批量结转用）：
+   * 全部定位成功才写盘，整批共享一条撤销记录。
+   */
+  async updateTasks(
+    updates: ReadonlyArray<{ id: string; patch: Partial<Task>; expectedRaw?: string }>,
+  ): Promise<Task[]> {
+    if (!updates.length) return [];
+    this.assertActive();
+    await this.ensureReady();
+    return this.index.updateTasks(updates.map((update) => this.toLinePatch(update)));
+  }
+
+  /**
+   * 把任务移到另一个文件（M6-2 移出收件箱用）。
+   *
+   * 目标文件追加 + 源文件删行，走同一次写回与同一条撤销记录；
+   * 与 `updateTask` 一样带用户手里的原文快照，冲突时拒绝而不是猜一行。
+   */
+  async moveTask(
+    id: string,
+    targetPath: string,
+    options?: { expectedRaw?: string; patch?: Partial<Task> },
+  ): Promise<Task> {
+    this.assertActive();
+    await this.ensureReady();
+    const patch = options?.patch
+      ? this.toLinePatch({
+          id,
+          patch: { scheduledDate: options.patch.scheduledDate, quadrant: options.patch.quadrant,
+            projectId: options.patch.projectId, dueDate: options.patch.dueDate },
+          expectedRaw: options?.expectedRaw,
+        }).patch
+      : undefined;
+    const moved = await this.index.moveTask(id, targetPath, patch, options?.expectedRaw);
+    this.emit({ entity: 'task', type: 'update', id: moved.id });
+    return moved;
+  }
+
+  /** 把 UI 侧的 `Partial<Task>` 收窄成行补丁，字段口径与 `updateTask` 完全一致。 */
+  private toLinePatch(update: { id: string; patch: Partial<Task>; expectedRaw?: string }): {
+    id: string;
+    patch: TaskLinePatch;
+    expectedRaw?: string;
+  } {
+    const patch = update.patch;
+    let status = patch.status;
+    let completedAt: string | null | undefined = patch.completedAt;
+    const current = this.index.peekTask(update.id);
+    if (current) {
+      if (status === 'done' && completedAt === undefined && current.status !== 'done') {
+        completedAt = todayLocal(this.now());
+      }
+      if (status === 'open' && completedAt === undefined && patch.status !== undefined) {
+        completedAt = null;
+      }
+    }
+    return {
+      id: update.id,
+      expectedRaw: update.expectedRaw,
+      patch: {
+        status,
+        title: patch.title,
+        dueDate: patch.dueDate,
+        scheduledDate: patch.scheduledDate,
+        startDate: patch.startDate,
+        completedAt,
+        createdAt: patch.createdAt,
+        estimatedMinutes: patch.estimatedMinutes,
+        quadrant: patch.quadrant,
+        projectId: patch.projectId,
+        priority: patch.priority,
+        recurrence: patch.recurrence,
+        result: patch.result,
+        tags: patch.tags && normalizeTags(patch.tags),
+        blockId: patch.blockId,
+      },
+    };
+  }
+
+  /** 撤销最近一次任务写回。 */
+  async undoLastWrite(): Promise<boolean> {
+    this.assertActive();
+    await this.ensureReady();
+    if (!this.index.peekUndo()) return false;
+    await this.index.undo();
+    return true;
+  }
+
+  /** 最近一条撤销记录（用于状态栏/命令提示）。 */
+  peekUndo(): ReturnType<VaultIndex['peekUndo']> {
+    return this.index.peekUndo();
+  }
+
+  // ---- Note ----
+
+  async listNotes(): Promise<Note[]> {
+    const entities = await this.store.list('note');
+    return Promise.all(entities.map((entity) => this.hydrateNote(entity)));
+  }
+
+  async getNote(id: string): Promise<Note | null> {
+    const entity = await this.store.read('note', id);
+    if (!entity) return null;
+    return this.hydrateNote(entity);
+  }
+
+  async createNote(input: NewNote): Promise<Note> {
+    this.assertActive();
+    const date = readDate(input.date) ?? todayLocal(this.now());
+    const start = input.startTime || '00:00';
+    const path = this.store.notePath(date, start);
+    const content = input.content ?? '';
+    const entity = await this.store.create(
+      'note',
+      path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, ''),
+      {
+        date,
+        start,
+        duration: Math.max(0, input.durationMinutes ?? 0),
+        color: input.color,
+        w: input.width,
+        h: input.height,
+        starred: input.starred,
+        link: input.linkedNote,
+      },
+      content,
+    );
+    this.emit({ entity: 'note', type: 'create', id: entity.filePath });
+    return this.hydrateNote(entity);
+  }
+
+  async updateNote(id: string, patch: Partial<Note>): Promise<Note> {
+    this.assertActive();
+    const existing = await this.store.read('note', id);
+    if (!existing) throw new Error('便签不存在');
+    if (patch.content !== undefined) {
+      await this.writeBody(id, patch.content);
+    }
+    const entity = await this.store.update('note', id, (frontMatter) => {
+      if (patch.date !== undefined) frontMatter.date = patch.date;
+      if (patch.startTime !== undefined) frontMatter.start = patch.startTime;
+      if (patch.durationMinutes !== undefined) frontMatter.duration = patch.durationMinutes;
+      if (patch.color !== undefined) frontMatter.color = patch.color;
+      if (patch.width !== undefined) frontMatter.w = patch.width;
+      if (patch.height !== undefined) frontMatter.h = patch.height;
+      if (patch.starred !== undefined) frontMatter.starred = patch.starred;
+      if (patch.linkedNote !== undefined) frontMatter.link = patch.linkedNote;
+    });
+    this.emit({ entity: 'note', type: 'update', id });
+    return this.hydrateNote(entity);
+  }
+
+  async deleteNote(id: string): Promise<void> {
+    this.assertActive();
+    const removed = await this.store.remove('note', id);
+    if (removed) this.emit({ entity: 'note', type: 'delete', id });
+  }
+
+  private async hydrateNote(entity: StoredEntity): Promise<Note> {
+    const content = await this.port.read(entity.filePath);
+    return {
+      id: entity.filePath,
+      filePath: entity.filePath,
+      ...noteFromFrontMatter(entity.frontMatter),
+      // 落盘时正文末尾会补一个换行（Markdown 文件惯例），读回时去掉，
+      // 保证 createNote/updateNote 的入参与返回值一致。
+      content: extractBody(content).replace(/\r?\n$/, ''),
+    };
+  }
+
+  /** 只替换正文，保留 frontmatter 原样（含用户手动加的其他字段）。 */
+  private async writeBody(path: string, body: string): Promise<void> {
+    const content = await this.port.read(path);
+    const match = /^(---\r?\n[\s\S]*?\r?\n---\r?\n?)/.exec(content);
+    const prefix = match ? match[1] : renderFrontMatter({});
+    const normalizedBody = body.replace(/^\n+/, '');
+    const next = normalizedBody ? `${prefix}\n${normalizedBody}` : prefix;
+    await this.port.write(path, next.endsWith('\n') ? next : `${next}\n`);
+  }
+
+  // ---- Project ----
+
+  async listProjects(): Promise<Project[]> {
+    const entities = await this.store.list('project');
+    return entities.map((entity) => this.hydrateProject(entity));
+  }
+
+  async getProject(id: string): Promise<Project | null> {
+    const entity = await this.store.read('project', id);
+    return entity ? this.hydrateProject(entity) : null;
+  }
+
+  async createProject(input: NewProject): Promise<Project> {
+    this.assertActive();
+    const name = (input.name || '').trim();
+    if (!name) throw new Error('项目名称不能为空');
+    const slug = safeFileName(input.slug || projectSlug(name)).replace(/\s+/g, '-');
+    const entity = await this.store.create('project', input.name, {
+      name,
+      tag: slug,
+      color: input.color,
+      status: input.status ?? 'active',
+      start: input.startDate,
+      end: input.endDate,
+      goal: input.goal,
+      description: input.description,
+      starred: input.starred,
+    });
+    this.emit({ entity: 'project', type: 'create', id: entity.filePath });
+    return this.hydrateProject(entity);
+  }
+
+  async updateProject(id: string, patch: Partial<Project>): Promise<Project> {
+    this.assertActive();
+    const existing = await this.store.read('project', id);
+    if (!existing) throw new Error('项目不存在');
+    const entity = await this.store.update('project', id, (frontMatter) => {
+      // 只改 name；tag（slug）创建后不变，避免任务行里的标签失效
+      if (patch.name !== undefined) frontMatter.name = patch.name;
+      if (patch.color !== undefined) frontMatter.color = patch.color;
+      if (patch.status !== undefined) frontMatter.status = patch.status;
+      if (patch.startDate !== undefined) frontMatter.start = patch.startDate;
+      if (patch.endDate !== undefined) frontMatter.end = patch.endDate;
+      if (patch.goal !== undefined) frontMatter.goal = patch.goal;
+      if (patch.description !== undefined) frontMatter.description = patch.description;
+      if (patch.starred !== undefined) frontMatter.starred = patch.starred;
+    });
+    this.emit({ entity: 'project', type: 'update', id });
+    return this.hydrateProject(entity);
+  }
+
+  /**
+   * 项目字段补丁（加法接口）。
+   *
+   * 与 `updateProject` 的区别只有一点：`null` 表示删除该 frontmatter 字段，
+   * 用于排期 / 目标的「清空」。值为 `undefined` 的键保持不变。
+   * 只动对应 key，其余字段（含用户手动加的）原样保留。
+   */
+  async patchProject(id: string, patch: ProjectFieldPatch): Promise<Project> {
+    this.assertActive();
+    const existing = await this.store.read('project', id);
+    if (!existing) throw new Error('项目不存在');
+    const entity = await this.store.update('project', id, (frontMatter) => {
+      if (patch.name !== undefined) frontMatter.name = patch.name;
+      if (patch.color !== undefined) frontMatter.color = patch.color;
+      if (patch.status !== undefined) frontMatter.status = patch.status;
+      if (patch.startDate !== undefined) {
+        if (patch.startDate === null) delete frontMatter.start;
+        else frontMatter.start = patch.startDate;
+      }
+      if (patch.endDate !== undefined) {
+        if (patch.endDate === null) delete frontMatter.end;
+        else frontMatter.end = patch.endDate;
+      }
+      if (patch.goal !== undefined) {
+        if (patch.goal === null) delete frontMatter.goal;
+        else frontMatter.goal = patch.goal;
+      }
+      if (patch.description !== undefined) {
+        if (patch.description === null) delete frontMatter.description;
+        else frontMatter.description = patch.description;
+      }
+      if (patch.starred !== undefined) frontMatter.starred = patch.starred;
+    });
+    this.emit({ entity: 'project', type: 'update', id });
+    return this.hydrateProject(entity);
+  }
+
+  async deleteProject(id: string): Promise<void> {
+    this.assertActive();
+    // 只把项目笔记移入回收站；任务行里的 #项目/<slug> 保持不动。
+    const removed = await this.store.remove('project', id);
+    if (removed) this.emit({ entity: 'project', type: 'delete', id });
+  }
+
+  private hydrateProject(entity: StoredEntity): Project {
+    return {
+      id: entity.filePath,
+      filePath: entity.filePath,
+      ...projectFromFrontMatter(entity.frontMatter, entity.name),
+    };
+  }
+
+  // ---- RecurrenceRule ----
+
+  async listRecurrenceRules(): Promise<RecurrenceRule[]> {
+    const entities = await this.store.list('recurrence');
+    return Promise.all(
+      entities.map(async (entity) =>
+        this.hydrateRecurrence(entity, await this.readRuleNote(entity)),
+      ),
+    );
+  }
+
+  async getRecurrenceRule(id: string): Promise<RecurrenceRule | null> {
+    const entity = await this.store.read('recurrence', id);
+    if (!entity) return null;
+    return this.hydrateRecurrence(entity, await this.readRuleNote(entity));
+  }
+
+  /**
+   * 规则备注：只读地取规则笔记正文（去掉 frontmatter）。
+   * 正文为空、或与标题重复时视为「没有备注」，不额外造字段。
+   */
+  private async readRuleNote(entity: StoredEntity): Promise<string | undefined> {
+    const title = readString(entity.frontMatter.title) ?? entity.name;
+    try {
+      const content = await this.port.read(entity.filePath);
+      const body = extractBody(content).trim();
+      if (!body || body === title.trim()) return undefined;
+      return body;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async createRecurrenceRule(input: NewRecurrenceRule): Promise<RecurrenceRule> {
+    this.assertActive();
+    const title = (input.title || '').trim();
+    if (!title) throw new Error('循环规则标题不能为空');
+    const expression = (input.expression || '').trim();
+    if (!expression) throw new Error('循环规则表达式不能为空');
+    const anchor = input.startDate ?? input.nextRun ?? todayLocal(this.now());
+    if (!parseRecurrenceExpression(expression, anchor)) {
+      throw new Error(`无法解析循环规则：${expression}`);
+    }
+    const startDate = input.startDate ?? todayLocal(this.now());
+    const nextDue = readDate(input.nextRun) ?? startDate;
+    const entity = await this.store.create('recurrence', title, {
+      title,
+      rule: expression,
+      project: input.projectId,
+      quadrant: input.quadrant,
+      estimate: input.estimatedMinutes,
+      nextDue,
+      lastGenerated: input.lastGenerated,
+      targetFile: input.targetFile,
+      status: input.status ?? 'active',
+      task: input.taskId || undefined,
+      start: startDate,
+    });
+    this.emit({ entity: 'recurrence', type: 'create', id: entity.filePath });
+    return this.hydrateRecurrence(entity, await this.readRuleNote(entity));
+  }
+
+  async updateRecurrenceRule(id: string, patch: Partial<RecurrenceRule>): Promise<RecurrenceRule> {
+    this.assertActive();
+    const existing = await this.store.read('recurrence', id);
+    if (!existing) throw new Error('循环规则不存在');
+    if (patch.expression !== undefined) {
+      const anchor = readDate(patch.startDate) ?? readString(existing.frontMatter.start) ??
+        readDate(existing.frontMatter.nextDue) ?? todayLocal(this.now());
+      if (!parseRecurrenceExpression(patch.expression, anchor)) {
+        throw new Error(`无法解析循环规则：${patch.expression}`);
+      }
+    }
+    const entity = await this.store.update('recurrence', id, (frontMatter) => {
+      if (patch.title !== undefined) frontMatter.title = patch.title;
+      if (patch.expression !== undefined) frontMatter.rule = patch.expression;
+      if (patch.projectId !== undefined) frontMatter.project = patch.projectId;
+      if (patch.quadrant !== undefined) frontMatter.quadrant = patch.quadrant;
+      if (patch.estimatedMinutes !== undefined) frontMatter.estimate = patch.estimatedMinutes;
+      if (patch.targetFile !== undefined) frontMatter.targetFile = patch.targetFile;
+      if (patch.lastGenerated !== undefined) frontMatter.lastGenerated = patch.lastGenerated;
+      if (patch.status !== undefined) frontMatter.status = patch.status;
+      if (patch.nextRun !== undefined) frontMatter.nextDue = patch.nextRun;
+      if (patch.startDate !== undefined) frontMatter.start = patch.startDate;
+      if (patch.taskId !== undefined) frontMatter.task = patch.taskId;
+    });
+    this.emit({ entity: 'recurrence', type: 'update', id });
+    return this.hydrateRecurrence(entity, await this.readRuleNote(entity));
+  }
+
+  async deleteRecurrenceRule(id: string): Promise<void> {
+    this.assertActive();
+    // 只删规则笔记；已经生成的实例任务行保留。
+    const removed = await this.store.remove('recurrence', id);
+    if (removed) this.emit({ entity: 'recurrence', type: 'delete', id });
+  }
+
+  private hydrateRecurrence(entity: StoredEntity, note?: string): RecurrenceRule {
+    const fields = recurrenceFromFrontMatter(entity.frontMatter);
+    const taskId = readString(entity.frontMatter.task) ?? entity.filePath;
+    return {
+      id: entity.filePath,
+      taskId,
+      ...fields,
+      title: readString(entity.frontMatter.title) ?? entity.name,
+      note,
+    } as RecurrenceRule;
+  }
+
+  // ---- Goal ----
+
+  async listGoals(): Promise<Goal[]> {
+    const entities = await this.store.list('goal');
+    return entities.map((entity) => this.hydrateGoal(entity));
+  }
+
+  async getGoal(id: string): Promise<Goal | null> {
+    const entity = await this.store.read('goal', id);
+    return entity ? this.hydrateGoal(entity) : null;
+  }
+
+  async createGoal(input: NewGoal): Promise<Goal> {
+    this.assertActive();
+    const title = (input.title || '').trim();
+    if (!title) throw new Error('目标标题不能为空');
+    const entity = await this.store.create('goal', title, {
+      title,
+      project: input.projectId,
+      parent: input.parentId,
+      level: input.level ?? 'milestone',
+      progress: clampProgress(input.progress ?? 0),
+      status: input.status ?? 'open',
+      due: input.targetDate,
+      order: input.order,
+    });
+    this.emit({ entity: 'goal', type: 'create', id: entity.filePath });
+    return this.hydrateGoal(entity);
+  }
+
+  async updateGoal(id: string, patch: Partial<Goal>): Promise<Goal> {
+    this.assertActive();
+    const existing = await this.store.read('goal', id);
+    if (!existing) throw new Error('目标不存在');
+    const entity = await this.store.update('goal', id, (frontMatter) => {
+      if (patch.title !== undefined) frontMatter.title = patch.title;
+      if (patch.projectId !== undefined) frontMatter.project = patch.projectId;
+      if (patch.parentId !== undefined) frontMatter.parent = patch.parentId;
+      if (patch.level !== undefined) frontMatter.level = patch.level;
+      if (patch.progress !== undefined) frontMatter.progress = clampProgress(patch.progress);
+      if (patch.status !== undefined) frontMatter.status = patch.status;
+      if (patch.targetDate !== undefined) frontMatter.due = patch.targetDate;
+      if (patch.order !== undefined) frontMatter.order = patch.order;
+    });
+    this.emit({ entity: 'goal', type: 'update', id });
+    return this.hydrateGoal(entity);
+  }
+
+  /**
+   * 目标字段补丁：`null` 清空对应 frontmatter 字段（父目标 / 目标日期），
+   * 缺省保持不变。与 `patchProject` 同一套语义。
+   */
+  async patchGoal(id: string, patch: GoalFieldPatch): Promise<Goal> {
+    this.assertActive();
+    const existing = await this.store.read('goal', id);
+    if (!existing) throw new Error('目标不存在');
+    const entity = await this.store.update('goal', id, (frontMatter) => {
+      if (patch.title !== undefined) frontMatter.title = patch.title;
+      if (patch.level !== undefined) frontMatter.level = patch.level;
+      if (patch.progress !== undefined) frontMatter.progress = clampProgress(patch.progress);
+      if (patch.status !== undefined) frontMatter.status = patch.status;
+      if (patch.order !== undefined) frontMatter.order = patch.order;
+      if (patch.projectId !== undefined) {
+        if (patch.projectId === null) delete frontMatter.project;
+        else frontMatter.project = patch.projectId;
+      }
+      if (patch.parentId !== undefined) {
+        if (patch.parentId === null) delete frontMatter.parent;
+        else frontMatter.parent = patch.parentId;
+      }
+      if (patch.targetDate !== undefined) {
+        if (patch.targetDate === null) delete frontMatter.due;
+        else frontMatter.due = patch.targetDate;
+      }
+    });
+    this.emit({ entity: 'goal', type: 'update', id });
+    return this.hydrateGoal(entity);
+  }
+
+  async deleteGoal(id: string): Promise<void> {
+    this.assertActive();
+    const removed = await this.store.remove('goal', id);
+    if (removed) this.emit({ entity: 'goal', type: 'delete', id });
+  }
+
+  private hydrateGoal(entity: StoredEntity): Goal {
+    return {
+      id: entity.filePath,
+      ...goalFromFrontMatter(entity.frontMatter),
+    };
+  }
+
+  // ---- 循环实例生成 ----
+
+  /**
+   * 按规则生成到今天为止的实例任务行（幂等：同规则同日期只生成一次）。
+   *
+   * 规则字段 → 实例行：title / project / quadrant / estimate / rule。
+   * 默认写到 `<Tend>/循环/实例.md` 末尾；规则 frontmatter 的 `targetFile` 可覆盖。
+   * 生成完成后把 `nextDue` / `lastGenerated` 写回规则笔记。
+   */
+  async generateRecurrenceInstances(today = todayLocal(this.now())): Promise<RecurrenceGenerationResult> {
+    this.assertActive();
+    const run = this.generationQueue.then(() => {
+      this.assertActive();
+      return this.runGeneration(today);
+    });
+    this.generationQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async runGeneration(today: string): Promise<RecurrenceGenerationResult> {
+    const rules = await this.store.list('recurrence');
+    const result: RecurrenceGenerationResult = { generated: 0, rules: 0, files: [] };
+    for (const entity of rules) {
+      const frontMatter = entity.frontMatter;
+      if (!isEntityKind(frontMatter, 'recurrence')) continue;
+      if ((readString(frontMatter.status) ?? 'active') !== 'active') continue;
+      const expression = readString(frontMatter.rule);
+      if (!expression) continue;
+      const start = readDate(frontMatter.start) ?? readDate(frontMatter.nextDue) ?? today;
+      const from = readDate(frontMatter.nextDue) ?? start;
+      const spec = parseRecurrenceExpression(expression, start);
+      if (!spec) continue;
+      result.rules++;
+
+      const targetRelative = readString(frontMatter.targetFile) ?? DEFAULT_INSTANCE_FILE;
+      const targetPath = this.resolveTargetFile(targetRelative);
+      const template: RecurrenceTemplate = {
+        id: entity.filePath,
+        title: readString(frontMatter.title) ?? entity.name,
+        projectId: readString(frontMatter.project),
+        quadrant: readString(frontMatter.quadrant),
+        estimatedMinutes: readNumber(frontMatter.estimate),
+        expression,
+      };
+      const existing = this.port.exists(targetPath) ? await this.port.read(targetPath) : '';
+      const lines = existing ? existing.split(/\r?\n/) : [];
+      const plan = planRecurrenceInstances(template, lines, from, today);
+      if (!plan.appendLines.length) continue;
+
+      if (!this.port.exists(targetPath)) {
+        await this.port.ensureFolder(parentOfPath(targetPath));
+        await this.port.write(targetPath, '# 循环实例\n\n');
+      }
+      await this.port.append(targetPath, plan.appendLines.join('\n') + '\n');
+      await this.store.update('recurrence', entity.filePath, (fm) => {
+        fm.nextDue = plan.nextDue;
+        fm.lastGenerated = plan.lastGenerated;
+        fm.generatedCount = (readNumber(fm.generatedCount) ?? 0) + plan.occurrences.length;
+        fm.updated = isoTimestamp(this.now());
+      });
+      result.generated += plan.occurrences.length;
+      if (!result.files.includes(targetPath)) result.files.push(targetPath);
+      this.emit({ entity: 'recurrence', type: 'update', id: entity.filePath });
+      await this.index.reindexFile(targetPath);
+    }
+    return result;
+  }
+
+  /** 把规则里的 targetFile 解析成 vault 相对路径。 */
+  resolveTargetFile(target: string): string {
+    const cleaned = normalizePath(target);
+    if (!cleaned) return normalizePath(`${this.rootFolder}/${DEFAULT_INSTANCE_FILE}`);
+    if (this.port.exists(cleaned)) return cleaned;
+    if (cleaned.startsWith(`${this.rootFolder}/`)) return cleaned;
+    return normalizePath(`${this.rootFolder}/${cleaned}`);
+  }
+
+  // ---- 诊断 ----
+
+  /** 数据快照，供设置页显示只读统计（第 1 阶段不渲染到视图）。 */
+  async describeStorage(): Promise<{
+    rootFolder: string;
+    taskCount: number;
+    projectCount: number;
+    goalCount: number;
+    noteCount: number;
+    recurrenceCount: number;
+    undoSize: number;
+  }> {
+    await this.ensureReady();
+    const [projects, goals, notes, rules] = await Promise.all([
+      this.store.list('project'),
+      this.store.list('goal'),
+      this.store.list('note'),
+      this.store.list('recurrence'),
+    ]);
+    return {
+      rootFolder: this.rootFolder,
+      taskCount: this.index.list().length,
+      projectCount: projects.length,
+      goalCount: goals.length,
+      noteCount: notes.length,
+      recurrenceCount: rules.length,
+      undoSize: this.index.undoSize,
+    };
+  }
+}
+
+function parentOfPath(path: string): string {
+  const normalized = normalizePath(path);
+  const index = normalized.lastIndexOf('/');
+  return index < 0 ? '' : normalized.slice(0, index);
+}
+
+/** 去掉 frontmatter，返回正文。 */
+export function extractBody(content: string): string {
+  const match = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(content);
+  if (!match) return content;
+  return content.slice(match[0].length).replace(/^\n+/, '');
+}
+
+/** 去掉 slug 中的空白，供外部调用。 */
+export function normalizeSlug(value: string): string {
+  return projectSlug(value);
+}
+
+/** 实体分类的只读导出，避免调用方拼字符串。 */
+export const ENTITY_KINDS: readonly EntityKind[] = ['project', 'goal', 'note', 'recurrence'];

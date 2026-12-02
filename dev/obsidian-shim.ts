@@ -1,0 +1,577 @@
+/**
+ * 最小 Obsidian API mock —— 只覆盖第 1 阶段 dev 预览真正用到的接口：
+ * ItemView / Plugin / PluginSettingTab / Setting / Notice / WorkspaceLeaf / App。
+ *
+ * 这不是完整实现，也不打算成为完整实现：预览页的价值是「不开 Obsidian 也能看壳」，
+ * 所以 API 行为以「够壳跑起来」为准，不模拟 vault / metadataCache / 编辑器。
+ */
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+/**
+ * Obsidian 给 HTMLElement / DocumentFragment 挂了一批便捷方法，
+ * 插件代码（含 main.ts 的 contentEl.empty()）依赖它们。
+ * 预览环境需要在 shim 加载时补上，且只影响本页。
+ */
+export function installDomExtensions(): void {
+  if (typeof HTMLElement === 'undefined') return;
+  const proto = HTMLElement.prototype as any;
+  if (proto.empty) return;
+
+  proto.empty = function empty(): void {
+    while (this.firstChild) this.removeChild(this.firstChild);
+  };
+  proto.addClass = function addClass(...classes: string[]): void {
+    this.classList.add(...classes.filter(Boolean));
+  };
+  proto.removeClass = function removeClass(...classes: string[]): void {
+    this.classList.remove(...classes.filter(Boolean));
+  };
+  proto.toggleClass = function toggleClass(classes: string | string[], value: boolean): void {
+    const list = Array.isArray(classes) ? classes : [classes];
+    for (const cls of list) this.classList.toggle(cls, value);
+  };
+  proto.hasClass = function hasClass(cls: string): boolean {
+    return this.classList.contains(cls);
+  };
+  proto.setText = function setText(text: string): void {
+    this.textContent = text;
+  };
+  proto.setAttr = function setAttr(name: string, value: string): void {
+    this.setAttribute(name, value);
+  };
+  proto.createEl = function createEl(tag: string, options?: any): HTMLElement {
+    const el = document.createElement(tag);
+    if (options?.text) el.textContent = options.text;
+    if (options?.cls) el.className = options.cls;
+    if (options?.attr) {
+      for (const [key, value] of Object.entries(options.attr)) {
+        el.setAttribute(key, String(value));
+      }
+    }
+    this.appendChild(el);
+    return el;
+  };
+  proto.createDiv = function createDiv(options?: any): HTMLElement {
+    return this.createEl('div', options);
+  };
+  proto.detach = function detach(): void {
+    this.remove();
+  };
+}
+
+installDomExtensions();
+
+
+type Listener = (...args: any[]) => any;
+
+/** 极简事件总线，模拟 Obsidian 的 Events。 */
+export class Events {
+  private readonly handlers = new Map<string, Set<Listener>>();
+
+  on(name: string, callback: Listener): { name: string; callback: Listener } {
+    if (!this.handlers.has(name)) this.handlers.set(name, new Set());
+    this.handlers.get(name)!.add(callback);
+    return { name, callback };
+  }
+
+  off(name: string, callback: Listener): void {
+    this.handlers.get(name)?.delete(callback);
+  }
+
+  offref(ref: { name: string; callback: Listener }): void {
+    this.off(ref.name, ref.callback);
+  }
+
+  trigger(name: string, ...args: any[]): void {
+    for (const callback of this.handlers.get(name) ?? []) callback(...args);
+  }
+}
+
+/** 模拟 Workspace：只实现 getLeavesOfType / iterateAllLeaves / getLeaf / revealLeaf / on。 */
+export class Workspace extends Events {
+  private readonly leaves: WorkspaceLeaf[] = [];
+  /**
+   * 真实 Obsidian 在首轮 metadata 解析完成后把 `layoutReady` 置 true，
+   * 但它**不保证** metadataCache 已经解析完所有文件；预览的 metadataCache
+   * 是现算的，会在订阅 `resolved` 时立即回调，所以这里仍保留这个字段给布局用。
+   */
+  private _layoutReady = true;
+  private readonly layoutReadyCallbacks: Array<() => void> = [];
+  /**
+   * 模拟 `workspace.getLayout()` 返回的布局树。
+   *
+   * 默认是一个已恢复、但没有 Tend 主视图的空布局：短宽限后可以确定走无宿主
+   * 路径，不会让已有测试空等 8 秒。回归用例可用 {@link setLayout} 写入官方
+   * `workspace.json` 形状的节点（叶子 `type: "leaf"`、`state.type: "tend-main"`）。
+   */
+  private layout: Record<string, unknown> = {
+    main: { type: 'split', direction: 'vertical', children: [] },
+    left: { type: 'split', direction: 'horizontal', children: [] },
+    right: { type: 'split', direction: 'horizontal', children: [] },
+    active: null,
+  };
+
+  /** 真实宿主也把这个字段当只读状态；测试既可直接赋值，也可调 markLayoutReady。 */
+  get layoutReady(): boolean {
+    return this._layoutReady;
+  }
+
+  set layoutReady(value: boolean) {
+    if (value) this.markLayoutReady();
+    else this._layoutReady = false;
+  }
+
+  /**
+   * 与真实 Obsidian 一致：layout 已就绪时立即执行，否则等
+   * {@link markLayoutReady} 后按登记顺序执行一次。
+   */
+  onLayoutReady(callback: () => void): void {
+    if (this._layoutReady) {
+      callback();
+      return;
+    }
+    this.layoutReadyCallbacks.push(callback);
+  }
+
+  /** 测试用：把 layout 标记为就绪并放行登记过的回调。 */
+  markLayoutReady(): void {
+    if (this._layoutReady) return;
+    this._layoutReady = true;
+    for (const callback of this.layoutReadyCallbacks.splice(0)) callback();
+  }
+
+  /** 与官方宿主一致：布局未就绪时返回 null，就绪后返回布局树。 */
+  getLayout(): Record<string, unknown> | null {
+    return this._layoutReady ? this.layout : null;
+  }
+
+  /**
+   * 测试用：设置布局树并触发 `layout-change`。
+   *
+   * 官方 `workspace.json` 里的 Tend 叶子形如
+   * `{ type: 'leaf', state: { type: 'tend-main' } }`。
+   */
+  setLayout(layout: Record<string, unknown>): void {
+    this.layout = layout;
+    this.trigger('layout-change');
+  }
+
+  getLeavesOfType(type: string): WorkspaceLeaf[] {
+    return this.leaves.filter(
+      (leaf) => leaf.view?.getViewType() === type || leaf.getViewState().type === type,
+    );
+  }
+
+  iterateAllLeaves(callback: (leaf: WorkspaceLeaf) => void): void {
+    for (const leaf of [...this.leaves]) callback(leaf);
+  }
+
+  getLeaf(_newLeaf?: boolean): WorkspaceLeaf {
+    const leaf = new WorkspaceLeaf();
+    this.leaves.push(leaf);
+    return leaf;
+  }
+
+  async revealLeaf(_leaf: WorkspaceLeaf): Promise<void> {
+    /* 预览没有标签页概念，空实现 */
+  }
+
+  /**
+   * 与真实 Obsidian 语义一致：移除该类型的所有 leaf，并触发对应视图的 `onClose`。
+   * 卸载插件时 `main.ts` 会调它；若这里是空实现，预览与测试就无法发现
+   * 「卸载后视图仍挂在宿主里」的回归。
+   */
+  detachLeavesOfType(type: string): void {
+    for (let i = this.leaves.length - 1; i >= 0; i--) {
+      const leaf = this.leaves[i];
+      if (leaf?.view?.getViewType?.() !== type) continue;
+      const closed = leaf.view?.onClose?.();
+      if (closed && typeof closed.catch === 'function') closed.catch(() => undefined);
+      if (leaf.containerEl?.isConnected) leaf.containerEl.remove();
+      this.leaves.splice(i, 1);
+    }
+  }
+}
+
+import { buildPreviewFiles, PreviewMetadataCache, PreviewVault } from './previewVault';
+
+export { PreviewMetadataCache, PreviewVault };
+
+/** 模拟 App：vault / metadataCache / fileManager 用预览假数据的真实现。 */
+export class App {
+  workspace = new Workspace();
+  vault: PreviewVault;
+  metadataCache: PreviewMetadataCache;
+  fileManager: PreviewVault['fileManager'];
+
+  constructor(files = buildPreviewFiles()) {
+    this.vault = new PreviewVault(files);
+    this.metadataCache = this.vault.metadataCache;
+    this.fileManager = this.vault.fileManager;
+  }
+}
+
+/** 模拟 WorkspaceLeaf。 */
+export class WorkspaceLeaf {
+  view: any = null;
+  /** 最近一次 setViewState 收到的类型；恢复中的 leaf 可能已有类型但 view 还没构造完。 */
+  private viewStateType: string | null = null;
+  /** 最近一次 setEphemeralState 的状态；预览里用它做「定位到行」的可见反馈。 */
+  ephemeralState: any = null;
+
+  /** 真实 Obsidian 的 leaf 也有 containerEl；预览页用它把视图挂到宿主里。 */
+  get containerEl(): HTMLElement | undefined {
+    return this.view?.containerEl;
+  }
+
+  /**
+   * 预览里没有 Markdown 编辑器：把状态记下来并用 Notice 显示「已定位」，
+   * 插件代码走的是与真实 Obsidian 相同的调用序列（openFile → setEphemeralState）。
+   */
+  async openFile(file: { path: string }): Promise<void> {
+    this.openedPath = file?.path ?? null;
+    if (!this.view) this.view = { containerEl: document.createElement('div') };
+  }
+
+  openedPath: string | null = null;
+
+  setEphemeralState(state: any): void {
+    this.ephemeralState = state;
+    // 预览没有编辑器：用一个可见的小浮条显示「源笔记 + 第 N 行」，
+    // 证明点条目真的定位到了源笔记，而不是只弹一句提示。
+    if (typeof document === 'undefined') return;
+    const line = Number(state?.line);
+    const label = `${this.openedPath ?? '（未打开文件）'}${
+      Number.isFinite(line) ? ` · 第 ${Math.floor(line) + 1} 行` : ''
+    }`;
+    let banner = document.getElementById('tend-preview-jump');
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'tend-preview-jump';
+      banner.className = 'tend-preview-jump';
+      document.body.appendChild(banner);
+    }
+    banner.textContent = `已定位源笔记：${label}`;
+    banner.classList.add('tend-on');
+    window.setTimeout(() => banner?.classList.remove('tend-on'), 2600);
+  }
+
+  /**
+   * 恢复中的 leaf 在 View 完全构造前就已经带着类型；插件据判断本会话会挂横幅。
+   * 真实宿主同样提供这个方法。
+   */
+  getViewState(): { type: string } {
+    return { type: this.view?.getViewType?.() ?? this.viewStateType ?? '' };
+  }
+
+  async setViewState(state: { type: string; active?: boolean; deferOpen?: boolean }): Promise<void> {
+    this.viewStateType = state.type;
+    const factory = viewFactories.get(state.type);
+    this.view = factory ? factory(this) : null;
+    // 真实 Obsidian 会在 setViewState 后调用 onOpen；预览也照做。
+    // 回归测试用 deferOpen 模拟官方宿主：视图已构造、leaf 已有类型，但
+    // onOpen / attachShell 被刻意推迟。
+    if (!state.deferOpen) await this.view?.onOpen?.();
+  }
+
+  /** 测试用：完成被 {@link setViewState} 的 deferOpen 推迟的 onOpen。 */
+  async finishOpen(): Promise<void> {
+    await this.view?.onOpen?.();
+  }
+}
+
+const viewFactories = new Map<string, (leaf: WorkspaceLeaf) => any>();
+
+/** 模拟 View / ItemView。 */
+export abstract class ItemView {
+  app: App;
+  leaf: WorkspaceLeaf;
+  containerEl: HTMLElement;
+  contentEl: HTMLElement;
+
+  constructor(leaf: WorkspaceLeaf) {
+    this.leaf = leaf;
+    this.app = new App();
+    // 用真实 DOM 构造节点，方便预览页和测试直接断言
+    const doc = typeof document !== 'undefined' ? document : (undefined as unknown as Document);
+    this.containerEl = doc.createElement('div');
+    this.containerEl.className = 'tend-preview-leaf';
+    this.contentEl = doc.createElement('div');
+    this.containerEl.appendChild(this.contentEl);
+  }
+
+  abstract getViewType(): string;
+  abstract getDisplayText(): string;
+
+  getIcon(): string {
+    return 'sprout';
+  }
+
+  async onOpen(): Promise<void> {
+    /* 子类覆写 */
+  }
+
+  async onClose(): Promise<void> {
+    /* 子类覆写 */
+  }
+
+  addAction(_icon: string, _title: string, _callback: (evt: MouseEvent) => any): HTMLElement {
+    const button = document.createElement('button');
+    this.containerEl.appendChild(button);
+    return button;
+  }
+}
+
+/** 模拟 Plugin。 */
+export class Plugin extends Events {
+  app = new App();
+  manifest = { id: 'tend', name: 'Tend', version: '0.0.0' };
+  private data: unknown = null;
+
+  constructor(app?: App, manifest?: { id: string; name: string; version: string }) {
+    super();
+    if (app) this.app = app;
+    if (manifest) this.manifest = manifest;
+  }
+
+  registerView(type: string, factory: (leaf: WorkspaceLeaf) => any): void {
+    viewFactories.set(type, factory);
+  }
+
+  addRibbonIcon(_icon: string, _title: string, _callback: (evt: MouseEvent) => any): HTMLElement {
+    return document.createElement('div');
+  }
+
+  addCommand(_command: { id: string; name: string; callback: () => any }): void {
+    /* 空实现 */
+  }
+
+  addSettingTab(_tab: PluginSettingTab): void {
+    /* 空实现 */
+  }
+
+  async loadData(): Promise<unknown> {
+    return this.data;
+  }
+
+  async saveData(data: unknown): Promise<void> {
+    this.data = data;
+  }
+
+  async activateView(): Promise<void> {
+    /* 空实现 */
+  }
+
+  register(_cleanup: () => any): void {
+    /* 空实现 */
+  }
+}
+
+/** 模拟 PluginSettingTab。 */
+export class PluginSettingTab {
+  app: App;
+  plugin: Plugin;
+  containerEl: HTMLElement;
+
+  constructor(app: App, plugin: Plugin) {
+    this.app = app;
+    this.plugin = plugin;
+    this.containerEl = document.createElement('div');
+  }
+
+  display(): void {
+    /* 子类覆写 */
+  }
+
+  hide(): void {
+    /* 空实现 */
+  }
+}
+
+/** 模拟 Notice。 */
+export class Notice {
+  constructor(public message: string, public timeout?: number) {
+    if (typeof document === 'undefined') return;
+    const el = document.createElement('div');
+    el.className = 'tend-preview-notice';
+    el.textContent = message;
+    document.body.appendChild(el);
+    window.setTimeout(() => el.remove(), timeout ?? 2500);
+  }
+
+  hide(): void {
+    /* 空实现 */
+  }
+}
+
+/** 模拟 Setting：链式 API，够设置页用。 */
+export class Setting {
+  settingEl: HTMLElement;
+  nameEl: HTMLElement;
+  descEl: HTMLElement;
+  controlEl: HTMLElement;
+
+  constructor(containerEl: HTMLElement) {
+    this.settingEl = document.createElement('div');
+    this.settingEl.className = 'setting-item';
+    this.nameEl = document.createElement('div');
+    this.nameEl.className = 'setting-item-name';
+    this.descEl = document.createElement('div');
+    this.descEl.className = 'setting-item-description';
+    this.controlEl = document.createElement('div');
+    this.controlEl.className = 'setting-item-control';
+    this.settingEl.append(this.nameEl, this.descEl, this.controlEl);
+    containerEl.appendChild(this.settingEl);
+  }
+
+  setName(name: string | DocumentFragment): this {
+    this.nameEl.textContent = typeof name === 'string' ? name : '';
+    return this;
+  }
+
+  setDesc(desc: string | DocumentFragment): this {
+    this.descEl.textContent = typeof desc === 'string' ? desc : '';
+    return this;
+  }
+
+  setHeading(): this {
+    this.settingEl.classList.add('setting-item-heading');
+    return this;
+  }
+
+  addDropdown(callback: (dropdown: any) => any): this {
+    const select = document.createElement('select');
+    const dropdown = {
+      addOption(value: string, label: string) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        select.appendChild(option);
+        return dropdown;
+      },
+      setValue(value: string) {
+        select.value = value;
+        return dropdown;
+      },
+      onChange(handler: (value: string) => any) {
+        select.addEventListener('change', () => handler(select.value));
+        return dropdown;
+      },
+    };
+    this.controlEl.appendChild(select);
+    callback(dropdown);
+    return this;
+  }
+
+  addText(callback: (text: any) => any): this {
+    const input = document.createElement('input');
+    const text = {
+      setValue(value: string) {
+        input.value = value;
+        return text;
+      },
+      setPlaceholder(value: string) {
+        input.placeholder = value;
+        return text;
+      },
+      onChange(handler: (value: string) => any) {
+        input.addEventListener('input', () => handler(input.value));
+        return text;
+      },
+    };
+    this.controlEl.appendChild(input);
+    callback(text);
+    return this;
+  }
+
+  addToggle(callback: (toggle: any) => any): this {
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    const toggle = {
+      setValue(value: boolean) {
+        input.checked = value;
+        return toggle;
+      },
+      onChange(handler: (value: boolean) => any) {
+        input.addEventListener('change', () => handler(input.checked));
+        return toggle;
+      },
+    };
+    this.controlEl.appendChild(input);
+    callback(toggle);
+    return this;
+  }
+
+  addButton(callback: (button: any) => any): this {
+    const el = document.createElement('button');
+    const button = {
+      setButtonText(label: string) {
+        el.textContent = label;
+        return button;
+      },
+      setCta() {
+        el.classList.add('mod-cta');
+        return button;
+      },
+      onClick(handler: () => any) {
+        el.addEventListener('click', handler);
+        return button;
+      },
+    };
+    this.controlEl.appendChild(el);
+    callback(button);
+    return this;
+  }
+}
+
+/** 模拟 Obsidian Modal，供设置页打赏弹窗在测试里打开。 */
+export class Modal {
+  app: App;
+  containerEl: HTMLElement;
+  modalEl: HTMLElement;
+  titleEl: HTMLElement;
+  contentEl: HTMLElement;
+  shouldRestoreSelection = false;
+
+  constructor(app: App) {
+    this.app = app;
+    const doc = document;
+    this.containerEl = doc.createElement('div');
+    this.containerEl.className = 'modal-container';
+    this.modalEl = doc.createElement('div');
+    this.modalEl.className = 'modal';
+    this.titleEl = doc.createElement('div');
+    this.titleEl.className = 'modal-title';
+    this.contentEl = doc.createElement('div');
+    this.contentEl.className = 'modal-content';
+    this.modalEl.append(this.titleEl, this.contentEl);
+    this.containerEl.appendChild(this.modalEl);
+    this.containerEl.addEventListener('click', (event) => {
+      if (event.target === this.containerEl) this.close();
+    });
+  }
+
+  setTitle(title: string): this {
+    this.titleEl.textContent = title;
+    return this;
+  }
+
+  open(): void {
+    document.body.appendChild(this.containerEl);
+    this.onOpen();
+  }
+
+  close(): void {
+    this.onClose();
+    this.containerEl.remove();
+  }
+
+  onOpen(): void {
+    /* 子类覆写 */
+  }
+
+  onClose(): void {
+    /* 子类覆写 */
+  }
+}

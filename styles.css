@@ -1,0 +1,7903 @@
+/*
+ * Tend 样式。
+ *
+ * 两条硬约束：
+ * 1. 所有选择器都以 .tend-root 作用域开头（或 .tend- 前缀的类），绝不写裸元素/通用类选择器，
+ *    因此不会污染 Obsidian 全局样式。
+ * 2. 深浅两套皮肤只用 CSS 变量表达，变量名统一 `--tend-*`，挂在 .tend-root 上。
+ *    取色与间距照搬 orig-B-topnav.html。
+ */
+
+/* ---------- 浅色（默认） ---------- */
+.tend-root {
+  --tend-bg: #fbfaf7;
+  --tend-paper: #fbfaf7;
+  --tend-panel: #fffdf9;
+  --tend-panel2: #f7f4ed;
+  --tend-card: #f5f2ea;
+  --tend-line: #e3ded3;
+  --tend-line2: #d5cfc2;
+  --tend-line-soft: #ede9e0;
+  --tend-ink: #1f1d1a;
+  --tend-ink-2: #4e4940;
+  --tend-ink-3: #6b655b;
+  --tend-faint: #9a9386;
+  --tend-accent: #c2410c;
+  --tend-accent-ink: #9a3008;
+  --tend-accent-soft: #f2e4da;
+  --tend-accent-line: #e8c9b6;
+  --tend-olive: #65743a;
+  --tend-olive-ink: #4f5c2c;
+  --tend-olive-soft: #e9ecdf;
+  --tend-amber: #a16207;
+  --tend-amber-soft: #f7edd6;
+  --tend-shadow-pop: 0 12px 32px rgba(31, 29, 26, 0.1);
+  --tend-shadow: 0 1px 2px rgba(31, 29, 26, 0.04);
+  --tend-r: 8px;
+  --tend-scrim: rgba(31, 29, 26, 0.34);
+  --tend-toast-bg: #2a2723;
+  --tend-toast-fg: #f7f2e8;
+  --tend-greet-grad: radial-gradient(
+    120% 95% at 100% 0%,
+    #f7e6d9 0%,
+    #f5efe2 32%,
+    #eef0e3 72%,
+    #f8f5ec 100%
+  );
+  --tend-greet-card: rgba(255, 253, 249, 0.72);
+  --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
+  --tend-daycol-fallback: rgba(194, 65, 12, 0.08);
+  --tend-nowline: var(--tend-accent);
+  --tend-sticky-bg: #fbf3dc;
+  --tend-sticky-line: #eadcb6;
+  --tend-sticky-accent: #b8892b;
+  --tend-sticky-ink: #4a4028;
+  --tend-sticky-meta: #7a6a3e;
+  --tend-sticky-sand: #fbf3dc;
+  --tend-sticky-sand-line: #eadcb6;
+  --tend-sticky-sand-accent: #b8892b;
+  --tend-sticky-amber: #f9e8cf;
+  --tend-sticky-amber-line: #edd6b0;
+  --tend-sticky-amber-accent: #c67c1e;
+  --tend-sticky-olive: #edf0e0;
+  --tend-sticky-olive-line: #dbe0c8;
+  --tend-sticky-olive-accent: #65743a;
+  --tend-sticky-rose: #f8e3db;
+  --tend-sticky-rose-line: #eccfc3;
+  --tend-sticky-rose-accent: #c2410c;
+  --tend-sticky-blue: #e6ebf0;
+  --tend-sticky-blue-line: #d2dbe3;
+  --tend-sticky-blue-accent: #5b7891;
+  --tend-q1-bg: #f8e5da;
+  --tend-q1-line: #edcfbd;
+  --tend-q2-bg: #edf0e2;
+  --tend-q2-line: #dce1cb;
+  --tend-q3-bg: #f8efd9;
+  --tend-q3-line: #efdfbe;
+  --tend-q4-bg: #f1efe9;
+  --tend-q4-line: #e3ded3;
+  --tend-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif;
+  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+    "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-hero-height: 54px;
+  --tend-status-height: 34px;
+  color-scheme: light;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--tend-bg);
+  color: var(--tend-ink);
+  font: 14px/1.55 var(--tend-sans);
+  overflow: hidden;
+}
+
+/* ---------- 深色 ---------- */
+.tend-root.tend-skin-dark {
+  --tend-bg: #1f1d1a;
+  --tend-paper: #1f1d1a;
+  --tend-panel: #26231f;
+  --tend-panel2: #2a2723;
+  --tend-card: #2c2924;
+  --tend-line: #3a3630;
+  --tend-line2: #4a453d;
+  --tend-line-soft: #332f2a;
+  --tend-ink: #f3eee4;
+  --tend-ink-2: #cfc7b8;
+  --tend-ink-3: #a69e8f;
+  --tend-faint: #8a8376;
+  --tend-accent: #e08a62;
+  --tend-accent-ink: #e08a62;
+  --tend-accent-soft: #3a2a21;
+  --tend-accent-line: #5a3a2a;
+  --tend-olive: #a8b77a;
+  --tend-olive-ink: #b9c68c;
+  --tend-olive-soft: #2c3122;
+  --tend-amber: #d9a441;
+  --tend-amber-soft: #332a1b;
+  --tend-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.38);
+  --tend-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --tend-scrim: rgba(0, 0, 0, 0.5);
+  --tend-toast-bg: #f3eee4;
+  --tend-toast-fg: #1f1d1a;
+  --tend-greet-grad: radial-gradient(
+    120% 95% at 100% 0%,
+    #3a2a21 0%,
+    #322a22 32%,
+    #2c3122 72%,
+    #26231f 100%
+  );
+  --tend-greet-card: rgba(38, 35, 31, 0.72);
+  --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
+  --tend-daycol-fallback: rgba(224, 138, 98, 0.08);
+  --tend-nowline: var(--tend-accent);
+  --tend-sticky-bg: #332c1c;
+  --tend-sticky-line: #4a4028;
+  --tend-sticky-accent: #c9a44a;
+  --tend-sticky-ink: #e8dfc8;
+  --tend-sticky-meta: #c9b784;
+  --tend-sticky-sand: #332c1c;
+  --tend-sticky-sand-line: #4a4028;
+  --tend-sticky-sand-accent: #c9a44a;
+  --tend-sticky-amber: #3a2d1a;
+  --tend-sticky-amber-line: #52401f;
+  --tend-sticky-amber-accent: #d9a441;
+  --tend-sticky-olive: #2b3020;
+  --tend-sticky-olive-line: #3e4630;
+  --tend-sticky-olive-accent: #a8b77a;
+  --tend-sticky-rose: #3a261e;
+  --tend-sticky-rose-line: #523327;
+  --tend-sticky-rose-accent: #e08a62;
+  --tend-sticky-blue: #262d34;
+  --tend-sticky-blue-line: #374049;
+  --tend-sticky-blue-accent: #8fb3cf;
+  --tend-q1-bg: #33241c;
+  --tend-q1-line: #4c3428;
+  --tend-q2-bg: #2a2e22;
+  --tend-q2-line: #3e4630;
+  --tend-q3-bg: #322a1c;
+  --tend-q3-line: #4a3d26;
+  --tend-q4-bg: #2a2723;
+  --tend-q4-line: #3a3630;
+  color-scheme: dark;
+}
+
+/* 让壳填满 Obsidian 的 leaf，而不是撑出滚动条 */
+.tend-root *,
+.tend-root *::before,
+.tend-root *::after {
+  box-sizing: border-box;
+}
+
+/* 只给读屏器：DOM 里保留状态 / 说明，但不占可见版面。 */
+.tend-root .tend-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- 顶栏导航 ---------- */
+.tend-root .tend-topnav {
+  position: relative;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 16px;
+  min-height: var(--tend-hero-height);
+  background: var(--tend-panel);
+  border-bottom: 1px solid var(--tend-line);
+  flex: none;
+}
+
+.tend-root .tend-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding-right: 10px;
+  flex: none;
+}
+
+.tend-root .tend-logo {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--tend-accent);
+  color: #fffdf9;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.tend-root .tend-logo-ic {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+
+.tend-root .tend-brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1;
+}
+
+.tend-root .tend-brand-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.tend-root .tend-brand-name {
+  color: var(--tend-ink);
+  font-family: var(--tend-serif);
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 1;
+}
+
+.tend-root .tend-version {
+  font-size: 9.5px;
+  color: var(--tend-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-tagline {
+  font-size: 9.5px;
+  color: var(--tend-ink-3);
+  letter-spacing: 0.35px;
+  font-style: italic;
+  margin-top: 4px;
+  white-space: nowrap;
+}
+
+.tend-root .tend-menu {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 10px;
+  min-width: 0;
+  align-self: stretch;
+}
+
+.tend-root .tend-gwrap {
+  position: relative;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+}
+
+/* 闲置分组按钮是纯文字 + 箭头：原型 .gbtn 只有 height/padding/字色，
+   没有描边、底框、inset 阴影。宿主 Obsidian 的 button 默认带
+   background-color:var(--interactive-normal) + box-shadow:var(--input-shadow)
+   + 自动高度，会画出一圈浅色芯片描边，所以按 .tend-nav-item 同样的方式复位：
+   appearance / box-shadow / border / background 全部压掉；
+   hover / aria-expanded / .tend-on 的底色在下面各自补回。 */
+.tend-root .tend-gbtn {
+  height: 32px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  box-shadow: none;
+  appearance: none;
+  -webkit-appearance: none;
+  color: var(--tend-ink-2);
+  font-family: inherit;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tend-root .tend-gbtn:hover {
+  background: var(--tend-panel2);
+  box-shadow: none;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-gbtn:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+
+.tend-root .tend-gbtn[aria-expanded="true"] {
+  background: var(--tend-panel2);
+  box-shadow: none;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-gbtn.tend-on {
+  background: var(--tend-accent-soft);
+  box-shadow: none;
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-chev {
+  width: 12px;
+  height: 12px;
+  opacity: 0.65;
+  transition: transform 0.16s ease;
+  display: block;
+}
+
+.tend-root .tend-gbtn[aria-expanded="true"] .tend-chev {
+  transform: rotate(180deg);
+}
+
+.tend-root .tend-dd {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 268px;
+  max-width: 300px;
+  background: var(--tend-panel);
+  border: 1px solid var(--tend-line);
+  border-radius: 9px;
+  box-shadow: var(--tend-shadow-pop);
+  padding: 6px;
+  z-index: 60;
+}
+
+.tend-root .tend-dd[hidden] {
+  display: none;
+}
+
+/* 下拉条目：宿主 Obsidian 的 button 默认是
+   display:inline-flex; justify-content:center; height:var(--input-height);
+   padding:4px 12px，外加 button:not(.clickable-icon) 的底色和 --input-shadow。
+   不逐项压住的话，图标会随文案长短左右移动，条目被压成 30px 高的扁芯片。
+   原型 .dd .item 是 padding:7px 8px、内容从左侧排；这里按原型复位。 */
+.tend-root .tend-nav-item {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  box-shadow: none;
+  appearance: none;
+  -webkit-appearance: none;
+  color: var(--tend-ink);
+  font-family: inherit;
+  line-height: normal;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tend-root .tend-nav-item:hover {
+  background: var(--tend-panel2);
+  box-shadow: none;
+}
+
+/* 只留原型的 outline；宿主的 3px focus 外圈一并清掉，
+   选中项的左侧强调条在下面单独补回。 */
+.tend-root .tend-nav-item:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+.tend-root .tend-nav-item.tend-on {
+  background: var(--tend-card);
+  box-shadow: inset 2px 0 0 var(--tend-accent);
+}
+
+.tend-root .tend-nav-item.tend-on:focus-visible {
+  box-shadow: inset 2px 0 0 var(--tend-accent);
+}
+
+.tend-root .tend-nav-ico {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-nav-ico .tend-ic {
+  width: 17px;
+  height: 17px;
+  display: block;
+}
+
+/* 原型 .item.on .ico{box-shadow:none}：强调条只留在条目左缘，不套到图标上。 */
+.tend-root .tend-nav-item.tend-on .tend-nav-ico {
+  box-shadow: none;
+}
+
+.tend-root .tend-nav-item[data-tend-view="home"] .tend-nav-ico {
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+.tend-root .tend-nav-item[data-tend-view="todo"] .tend-nav-ico {
+  background: var(--tend-olive-soft);
+  color: var(--tend-olive-ink);
+}
+.tend-root .tend-nav-item[data-tend-view="day"] .tend-nav-ico {
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent);
+}
+.tend-root .tend-nav-item[data-tend-view="week"] .tend-nav-ico {
+  background: var(--tend-olive-soft);
+  color: var(--tend-olive);
+}
+.tend-root .tend-nav-item[data-tend-view="month"] .tend-nav-ico,
+.tend-root .tend-nav-item[data-tend-view="year"] .tend-nav-ico {
+  background: var(--tend-amber-soft);
+  color: var(--tend-amber);
+}
+.tend-root .tend-nav-item[data-tend-view="project"] .tend-nav-ico {
+  background: var(--tend-olive-soft);
+  color: var(--tend-olive-ink);
+}
+.tend-root .tend-nav-item[data-tend-view="recur"] .tend-nav-ico {
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent);
+}
+.tend-root .tend-nav-item[data-tend-view="calendar"] .tend-nav-ico {
+  background: var(--tend-panel2);
+  color: var(--tend-ink-2);
+}
+.tend-root .tend-nav-item[data-tend-view="life"] .tend-nav-ico {
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-nav-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tend-root .tend-nav-title {
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.tend-root .tend-nav-hint {
+  font-size: 11px;
+  color: var(--tend-ink-3);
+  margin-top: 1px;
+  line-height: 1.3;
+}
+
+.tend-root .tend-tools {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+
+.tend-root .tend-skin-btn {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--tend-line);
+  border-radius: 7px;
+  background: var(--tend-panel2);
+  color: var(--tend-ink-2);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tend-root .tend-skin-btn:hover {
+  color: var(--tend-ink);
+  border-color: var(--tend-line2);
+}
+
+.tend-root .tend-skin-btn:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-skin-btn .tend-ic {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+/* ---------- 标题栏 ---------- */
+.tend-root .tend-topbar {
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  background: var(--tend-panel);
+  border-bottom: 1px solid var(--tend-line-soft);
+  flex: none;
+}
+
+.tend-root .tend-ttl {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.tend-root .tend-view-title {
+  font-family: var(--tend-serif);
+  font-size: 17px;
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.2px;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-view-subtitle {
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 内容区 ---------- */
+.tend-root .tend-content {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--tend-bg);
+  overflow: hidden;
+}
+
+.tend-root .tend-view {
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
+  overflow: auto;
+}
+
+.tend-root .tend-view[hidden] {
+  display: none;
+}
+
+/* ---------- 空状态 ---------- */
+.tend-root .tend-placeholder {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 40px 20px;
+  text-align: center;
+  border: 1px dashed var(--tend-line);
+  border-radius: 10px;
+  background:
+    radial-gradient(120% 90% at 50% 0%, var(--tend-panel2) 0%, transparent 70%),
+    var(--tend-panel);
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-placeholder-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+  margin-bottom: 6px;
+}
+
+.tend-root .tend-placeholder-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.tend-root .tend-placeholder-title {
+  margin: 0;
+  font-family: var(--tend-serif);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-placeholder-text {
+  margin: 0;
+  font-size: 13px;
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-placeholder-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-view-error {
+  margin: 0;
+  padding: 16px;
+  color: var(--tend-accent-ink);
+}
+
+/* ---------- 状态栏 ---------- */
+.tend-root .tend-status {
+  height: var(--tend-status-height);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 14px;
+  font-size: 11.5px;
+  color: var(--tend-ink-2);
+  background: var(--tend-panel);
+  border-top: 1px solid var(--tend-line-soft);
+  flex: none;
+}
+
+.tend-root .tend-status-right {
+  margin-left: auto;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.tend-root .tend-clock {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.2px;
+}
+
+.tend-root .tend-storage {
+  color: var(--tend-ink-3);
+}
+
+/* 窄窗口（Obsidian 侧栏 / 分屏）时隐藏次要文字，但保留分组按钮 */
+@media (max-width: 720px) {
+  .tend-root .tend-tagline,
+  .tend-root .tend-skin-label {
+    display: none;
+  }
+  .tend-root .tend-brand {
+    padding-right: 4px;
+  }
+  .tend-root .tend-skin-btn {
+    padding: 0 8px;
+  }
+}
+
+/* ============================================================
+ * 第 2 阶段 · 公共件（Toast / 模态 / 统计胶囊）与首页
+ * ============================================================ */
+
+/* ---------- Toast（F-11） ---------- */
+.tend-root .tend-toast {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--tend-status-height) + 18px);
+  transform: translateX(-50%) translateY(6px);
+  max-width: 78%;
+  padding: 7px 15px;
+  border-radius: 7px;
+  background: var(--tend-toast-bg);
+  color: var(--tend-toast-fg);
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  z-index: 90;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+
+.tend-root .tend-toast.tend-toast-on {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.tend-root .tend-toast[hidden] {
+  display: none;
+}
+
+/* ---------- 通用模态（F-12） ---------- */
+.tend-root .tend-modal {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12vh 18px 24px;
+  background: var(--tend-scrim);
+  z-index: 80;
+  overflow: auto;
+}
+
+.tend-root .tend-modal-card {
+  width: 100%;
+  max-width: 560px;
+  background: var(--tend-panel);
+  color: var(--tend-ink);
+  border: 1px solid var(--tend-line);
+  border-radius: 10px;
+  box-shadow: var(--tend-shadow-pop);
+  overflow: hidden;
+  outline: none;
+  animation: tend-modal-in 0.16s ease;
+}
+
+@keyframes tend-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tend-root .tend-modal-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--tend-line-soft);
+}
+
+.tend-root .tend-modal-title {
+  margin: 0;
+  font-family: var(--tend-serif);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-modal-sub {
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-modal-x {
+  margin-left: auto;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--tend-ink-3);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  flex: none;
+  align-self: center;
+}
+
+.tend-root .tend-modal-x:hover {
+  background: var(--tend-panel2);
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-modal-x svg {
+  width: 14px;
+  height: 14px;
+}
+
+.tend-root .tend-modal-body {
+  padding: 16px;
+  max-height: 64vh;
+  overflow: auto;
+}
+
+.tend-root .tend-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--tend-line-soft);
+  background: var(--tend-panel2);
+}
+
+.tend-root .tend-modal-btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 6px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  color: var(--tend-ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tend-root .tend-modal-btn:hover {
+  border-color: var(--tend-line2);
+  background: var(--tend-card);
+}
+
+.tend-root .tend-modal-btn:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-modal-btn-primary {
+  background: var(--tend-accent);
+  border-color: var(--tend-accent);
+  color: #fffdf9;
+}
+
+.tend-root .tend-modal-btn-primary:hover {
+  background: var(--tend-accent);
+  border-color: var(--tend-accent);
+  filter: brightness(1.06);
+}
+
+.tend-root .tend-modal-btn-danger {
+  color: var(--tend-accent-ink);
+  border-color: var(--tend-accent-line);
+  background: var(--tend-accent-soft);
+}
+
+.tend-root .tend-modal-btn-danger:hover {
+  background: var(--tend-accent-soft);
+  border-color: var(--tend-accent);
+}
+
+.tend-root .tend-modal-btn-danger svg {
+  width: 13px;
+  height: 13px;
+}
+
+.tend-root .tend-modal-btn-start {
+  margin-right: auto;
+}
+
+.tend-root .tend-confirm-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--tend-ink-2);
+}
+
+/* 表单控件（便签编辑模态） */
+.tend-root .tend-note-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tend-root .tend-note-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.tend-root .tend-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.tend-root .tend-field-label {
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-input {
+  height: 34px;
+  width: 100%;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  color: var(--tend-ink);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.tend-root .tend-textarea {
+  height: auto;
+  min-height: 76px;
+  padding: 8px 10px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.tend-root .tend-input:focus {
+  border-color: var(--tend-accent);
+  box-shadow: 0 0 0 3px var(--tend-accent-soft);
+}
+
+.tend-root .tend-input-error {
+  border-color: var(--tend-accent);
+}
+
+/* 任务编辑器（B6-B）：只复用既有表单变量，不引入新视觉语言 */
+.tend-root .tend-select {
+  height: 34px;
+  width: 100%;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  color: var(--tend-ink);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+  cursor: pointer;
+}
+
+.tend-root .tend-select:focus {
+  border-color: var(--tend-accent);
+  box-shadow: 0 0 0 3px var(--tend-accent-soft);
+}
+
+.tend-root .tend-task-editor .tend-field-hint {
+  font-size: 10.5px;
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-task-editor .tend-task-error {
+  font-size: 11px;
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-task-editor .tend-task-error[hidden] {
+  display: none;
+}
+
+.tend-root .tend-task-editor .tend-task-project-custom[hidden] {
+  display: none;
+}
+
+.tend-root .tend-swatches {
+  display: flex;
+  gap: 10px;
+  padding: 3px 0;
+}
+
+.tend-root .tend-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--tend-line2);
+  cursor: pointer;
+  padding: 0;
+  position: relative;
+}
+
+.tend-root .tend-swatch[data-tend-color="sand"] {
+  background: var(--tend-sticky-sand);
+}
+.tend-root .tend-swatch[data-tend-color="amber"] {
+  background: var(--tend-sticky-amber);
+}
+.tend-root .tend-swatch[data-tend-color="olive"] {
+  background: var(--tend-sticky-olive);
+}
+.tend-root .tend-swatch[data-tend-color="rose"] {
+  background: var(--tend-sticky-rose);
+}
+.tend-root .tend-swatch[data-tend-color="blue"] {
+  background: var(--tend-sticky-blue);
+}
+
+.tend-root .tend-swatch[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--tend-panel), 0 0 0 4px var(--tend-accent);
+}
+
+/* ---------- 统计胶囊（F-06） ---------- */
+.tend-root .tend-chips {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+  flex: none;
+  align-items: center;
+}
+
+.tend-root .tend-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: var(--tend-panel2);
+  border: 1px solid var(--tend-line-soft);
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--tend-ink-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tend-root .tend-chip:hover {
+  border-color: var(--tend-line2);
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-chip:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-chip-label {
+  color: var(--tend-ink-3);
+}
+
+/* 收藏胶囊：数字用主色，与原型 .chip.star 一致。 */
+.tend-root .tend-chip[data-tend-chip='favorites'] b {
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-chip b {
+  color: var(--tend-ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 首页 · 小便签（F-13–F-22） ---------- */
+.tend-root .tend-home {
+  display: grid;
+  /* 左栏对齐原型 .home：任何窗口宽度都是 300px，宽屏也不再抬到 320px。 */
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 14px;
+  height: 100%;
+  min-height: 0;
+}
+
+/* 问候卡 */
+.tend-root .tend-greet {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  /* 原型 .home 是 100% 高网格，问候卡默认 stretch：与右侧时间线齐高，渐变铺满整列。 */
+  align-self: stretch;
+  padding: 18px;
+  border-radius: 10px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-greet-grad);
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-greet-hi {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--tend-serif);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  line-height: 1.3;
+}
+
+.tend-root .tend-greet-date {
+  margin-top: 5px;
+  font-size: 12.5px;
+  color: var(--tend-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-greet-duo {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.tend-root .tend-metric {
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--tend-greet-card);
+  border: 1px solid var(--tend-line-soft);
+  min-width: 0;
+}
+
+.tend-root .tend-metric-label {
+  font-size: 11px;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-metric-value {
+  margin: 2px 0 0;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--tend-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-metric-value b {
+  font-weight: 650;
+}
+
+.tend-root .tend-metric-value span {
+  color: var(--tend-ink-3);
+  font-weight: 400;
+}
+
+.tend-root .tend-greet-motto {
+  margin: 14px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-greet-hint {
+  margin: 12px 0 0;
+  padding-top: 12px;
+  border-top: 1px dashed var(--tend-line);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--tend-faint);
+}
+
+/* 时间轴 */
+.tend-root .tend-tl {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-radius: 10px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  overflow: hidden;
+}
+
+.tend-root .tend-tl-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  font-family: var(--tend-serif);
+  font-size: 15px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--tend-line-soft);
+  flex: none;
+}
+
+.tend-root .tend-tl-head i {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--tend-accent);
+  display: inline-block;
+  flex: none;
+}
+
+.tend-root .tend-tl-canvas {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 14px 22px;
+  position: relative;
+}
+
+.tend-root .tend-hours {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  position: relative;
+  padding-bottom: 20px;
+}
+
+.tend-root .tend-hrs {
+  font-size: 11px;
+  color: var(--tend-ink-3);
+  text-align: right;
+  padding-right: 9px;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.tend-root .tend-hr {
+  height: 22px;
+  line-height: 22px;
+}
+
+.tend-root .tend-grid {
+  position: relative;
+  border-left: 1px solid var(--tend-line-soft);
+  border-radius: 0 6px 6px 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 21px,
+    var(--tend-line-soft) 21px,
+    var(--tend-line-soft) 22px
+  );
+  min-height: 200px;
+}
+
+.tend-root .tend-daycol {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2%;
+  width: 26%;
+  border-radius: 6px;
+  /* color-mix 不支持时退回同色系 rgba（老 Chromium / 老 Obsidian）。 */
+  background: var(--tend-daycol-fallback);
+  background: var(--tend-daycol);
+  pointer-events: none;
+}
+
+.tend-root .tend-nowline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--tend-nowline);
+  z-index: 3;
+  pointer-events: none;
+  transition: top 0.4s linear;
+}
+
+.tend-root .tend-nowline-label {
+  position: absolute;
+  right: 6px;
+  top: -20px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--tend-nowline);
+  color: #fffdf9;
+  font-size: 10.5px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tend-root .tend-stickies {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+.tend-root .tend-sticky {
+  position: absolute;
+  left: 6%;
+  width: 178px;
+  max-width: 46%;
+  min-height: 46px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--tend-sticky-line);
+  border-left: 3px solid var(--tend-sticky-accent);
+  background: var(--tend-sticky-bg);
+  color: var(--tend-ink);
+  box-shadow: 0 2px 8px rgba(31, 29, 26, 0.1);
+  cursor: grab;
+  overflow: hidden;
+  user-select: none;
+  transition: box-shadow 0.14s ease;
+}
+
+.tend-root .tend-sticky:hover {
+  box-shadow: 0 4px 14px rgba(31, 29, 26, 0.16);
+}
+
+.tend-root .tend-sticky:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-sticky-drag {
+  cursor: grabbing;
+  box-shadow: 0 8px 24px rgba(31, 29, 26, 0.2);
+  z-index: 4;
+}
+
+.tend-root .tend-sticky[data-tend-color="sand"] {
+  background: var(--tend-sticky-sand);
+  border-color: var(--tend-sticky-sand-line);
+  border-left-color: var(--tend-sticky-sand-accent);
+}
+.tend-root .tend-sticky[data-tend-color="amber"] {
+  background: var(--tend-sticky-amber);
+  border-color: var(--tend-sticky-amber-line);
+  border-left-color: var(--tend-sticky-amber-accent);
+}
+.tend-root .tend-sticky[data-tend-color="olive"] {
+  background: var(--tend-sticky-olive);
+  border-color: var(--tend-sticky-olive-line);
+  border-left-color: var(--tend-sticky-olive-accent);
+}
+.tend-root .tend-sticky[data-tend-color="rose"] {
+  background: var(--tend-sticky-rose);
+  border-color: var(--tend-sticky-rose-line);
+  border-left-color: var(--tend-sticky-rose-accent);
+}
+.tend-root .tend-sticky[data-tend-color="blue"] {
+  background: var(--tend-sticky-blue);
+  border-color: var(--tend-sticky-blue-line);
+  border-left-color: var(--tend-sticky-blue-accent);
+}
+
+.tend-root .tend-sticky-title {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--tend-sticky-ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.tend-root .tend-sticky-meta {
+  display: block;
+  margin-top: 4px;
+  font-size: 10.5px;
+  color: var(--tend-sticky-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-daylbl {
+  position: absolute;
+  left: 2%;
+  width: 26%;
+  bottom: -20px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--tend-accent-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 空态：不挡住双击，pointer-events 交给网格 */
+.tend-root .tend-tl-empty {
+  position: absolute;
+  left: 34%;
+  right: 6%;
+  top: 32%;
+  text-align: center;
+  color: var(--tend-ink-3);
+  font-size: 12.5px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.tend-root .tend-tl-empty[hidden] {
+  display: none;
+}
+
+.tend-root .tend-tl-empty-icon {
+  opacity: 0.5;
+  display: flex;
+  justify-content: center;
+}
+
+.tend-root .tend-tl-empty-icon svg {
+  width: 26px;
+  height: 26px;
+}
+
+.tend-root .tend-tl-empty-title {
+  margin-top: 6px;
+}
+
+.tend-root .tend-tl-empty-hint {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--tend-faint);
+}
+
+/* 窄窗口：问候卡收到上方，时间轴独占剩余高度 */
+@media (max-width: 880px) {
+  .tend-root .tend-home {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: auto;
+  }
+  .tend-root .tend-sticky {
+    width: 150px;
+  }
+  .tend-root .tend-chips {
+    display: none;
+  }
+}
+
+/* ============================================================
+ * 第 2 阶段 · 2B：待办清单 / 四象限（F-23–F-33）
+ * ============================================================ */
+
+.tend-root .tend-todo {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  /* 内容多时页面整体滚动，宫格不裁切任务行 */
+  min-height: 100%;
+}
+
+/* ---------- 快速输入（F-23–F-25） ---------- */
+.tend-root .tend-todo-quick {
+  flex: none;
+  padding: 12px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  box-shadow: var(--tend-shadow);
+}
+
+.tend-root .tend-todo-inputrow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.tend-root .tend-todo-input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  color: var(--tend-ink);
+  font: inherit;
+  font-size: 13.5px;
+  outline: none;
+}
+
+.tend-root .tend-todo-input::placeholder {
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-todo-input:focus {
+  border-color: var(--tend-accent);
+  box-shadow: 0 0 0 3px var(--tend-accent-soft);
+}
+
+.tend-root .tend-todo-add {
+  flex: none;
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 7px;
+  border: 1px solid var(--tend-accent);
+  background: var(--tend-accent);
+  color: #fffdf9;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.tend-root .tend-todo-add:hover {
+  filter: brightness(1.06);
+}
+
+.tend-root .tend-todo-add:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 2px;
+}
+
+.tend-root .tend-todo-add:disabled {
+  opacity: 0.6;
+  cursor: default;
+  filter: none;
+}
+
+.tend-root .tend-todo-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  font-size: 11.5px;
+  line-height: 20px;
+  color: var(--tend-ink-3);
+}
+
+/* 默认象限提示：原型没有这一句，收成只读屏的隐藏状态（见 .tend-sr-only），
+   可见的辅助行只剩原型那一行分类 + 快捷语法。 */
+.tend-root .tend-todo-target {
+  flex: none;
+}
+
+/* 辅助行主体：与原型「任务分类：普通任务 / 计划；快捷语法写入 …」同款单行排版。 */
+.tend-root .tend-todo-category {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.tend-root .tend-todo-grammar {
+  display: inline-flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tend-root .tend-todo-hintitem {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* kbd：输入说明里的快捷语法写法（F-32） */
+.tend-root .tend-kbd {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--tend-line2);
+  background: var(--tend-panel2);
+  color: var(--tend-ink-2);
+  font-family: var(--tend-sans);
+  font-size: 10.5px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---------- 2×2 宫格 + 左侧待分配列（F-27） ---------- */
+.tend-root .tend-todo-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  /* 左列待分配跨两行，右侧仍是 2×2 四象限（不是五列平铺）。 */
+  grid-template-columns: minmax(200px, 0.85fr) 1fr 1fr;
+  /* 行高跟随内容：任务多时宫格自己长高，整页滚动，不把最后一行切一半 */
+  grid-auto-rows: minmax(200px, auto);
+  gap: 12px;
+  align-content: stretch;
+}
+
+/* 待分配列：中性面板（无 Q1–Q4 渐变 / 色条），桌面竖向跨两行。 */
+.tend-root .tend-todo-unassigned {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 10px 12px;
+  border-radius: var(--tend-r);
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  overflow: hidden;
+  /* 高度只跟右侧 2×2 走：待分配内容再多也不参与撑高整行，改在列内滚动。 */
+  contain: size;
+}
+
+/* 列内滚动：几百条待分配也不会把整页撑高。 */
+.tend-root .tend-todo-unassigned .tend-todo-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.tend-root .tend-todo-q {
+  display: flex;
+  flex-direction: column;
+  min-height: 150px;
+  padding: 10px 12px;
+  border-radius: var(--tend-r);
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.tend-root .tend-todo-q1 {
+  background: linear-gradient(180deg, var(--tend-q1-bg), var(--tend-panel));
+  border-color: var(--tend-q1-line);
+}
+
+.tend-root .tend-todo-q2 {
+  background: linear-gradient(180deg, var(--tend-q2-bg), var(--tend-panel));
+  border-color: var(--tend-q2-line);
+}
+
+.tend-root .tend-todo-q3 {
+  background: linear-gradient(180deg, var(--tend-q3-bg), var(--tend-panel));
+  border-color: var(--tend-q3-line);
+}
+
+.tend-root .tend-todo-q4 {
+  background: linear-gradient(180deg, var(--tend-q4-bg), var(--tend-panel));
+  border-color: var(--tend-q4-line);
+}
+
+/* 拖拽悬停：整格描边 + 内阴影，落点一目了然（F-33） */
+.tend-root .tend-todo-q.tend-todo-q-drop,
+.tend-root .tend-todo-unassigned.tend-todo-q-drop {
+  border-color: var(--tend-accent);
+  box-shadow: 0 0 0 2px var(--tend-accent-soft), inset 0 0 0 1px var(--tend-accent-line);
+}
+
+.tend-root .tend-todo-qhead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  color: var(--tend-ink-2);
+  flex: none;
+}
+
+.tend-root .tend-todo-qtitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-todo-qhint {
+  color: var(--tend-ink-3);
+  font-size: 11px;
+}
+
+.tend-root .tend-todo-qcount {
+  margin-left: auto;
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--tend-panel2);
+  color: var(--tend-ink-3);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-todo-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tend-root .tend-todo-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  color: var(--tend-faint);
+  font-size: 12px;
+}
+
+.tend-root .tend-todo-empty[hidden] {
+  display: none;
+}
+
+.tend-root .tend-todo-qfoot {
+  flex: none;
+  padding-top: 6px;
+  margin-top: auto;
+}
+
+.tend-root .tend-todo-qadd {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px dashed var(--tend-line2);
+  background: transparent;
+  color: var(--tend-ink-3);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.tend-root .tend-todo-qadd svg {
+  width: 12px;
+  height: 12px;
+}
+
+.tend-root .tend-todo-qadd:hover {
+  color: var(--tend-ink);
+  border-color: var(--tend-line);
+  background: var(--tend-panel2);
+}
+
+.tend-root .tend-todo-qadd:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+/* ---------- 任务行（F-28–F-30） ---------- */
+.tend-root .tend-todo-task {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 5px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.tend-root .tend-todo-task:hover {
+  background: var(--tend-panel2);
+}
+
+.tend-root .tend-todo-task:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: -2px;
+}
+
+.tend-root .tend-todo-task-dragging {
+  opacity: 0.45;
+}
+
+.tend-root .tend-todo-cb {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 3px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1.6px solid var(--tend-line2);
+  background: transparent;
+  color: #fffdf9;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.tend-root .tend-todo-cb svg {
+  width: 9px;
+  height: 9px;
+  opacity: 0;
+}
+
+.tend-root .tend-todo-task-done .tend-todo-cb {
+  background: var(--tend-olive);
+  border-color: var(--tend-olive);
+}
+
+.tend-root .tend-todo-task-done .tend-todo-cb svg {
+  opacity: 1;
+}
+
+.tend-root .tend-todo-cb:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 2px;
+}
+
+.tend-root .tend-todo-taskbody {
+  flex: 1;
+  min-width: 0;
+}
+
+.tend-root .tend-todo-tasktitle {
+  font-size: 13px;
+  color: var(--tend-ink);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.tend-root .tend-todo-task-done .tend-todo-tasktitle {
+  color: var(--tend-ink-3);
+  text-decoration: line-through;
+}
+
+.tend-root .tend-todo-task-done .tend-todo-pills {
+  opacity: 0.7;
+}
+
+.tend-root .tend-todo-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.tend-root .tend-todo-pills:empty {
+  display: none;
+}
+
+.tend-root .tend-todo-pill {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--tend-panel2);
+  color: var(--tend-ink-3);
+  font-size: 10.5px;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+
+.tend-root .tend-todo-pill-project {
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-todo-pill-done {
+  background: var(--tend-panel2);
+  color: var(--tend-ink-3);
+}
+
+/* 计划日 pill：与完成时间同一套低调样式，但只由 ⏳ 决定是否出现。 */
+.tend-root .tend-todo-pill-scheduled {
+  background: var(--tend-panel2);
+  color: var(--tend-ink-2);
+}
+
+/* 待分配行额外显示的笔记路径：等宽、可省略，不挤爆行宽。 */
+.tend-root .tend-todo-pill-path {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: transparent;
+  border: 1px dashed var(--tend-line2);
+  color: var(--tend-faint);
+}
+
+
+/* 行内操作簇：在流布局里只占编辑按钮的 22px，删除按钮绝对定位在其左侧，
+   空闲态标题宽度与原先 1:1 核对过的样子保持一致。 */
+.tend-root .tend-todo-actions {
+  flex: none;
+  position: relative;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+}
+
+/* 行内编辑按钮：默认淡出，悬停/聚焦时显现，不抢整行点击 */
+.tend-root .tend-todo-edit {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--tend-faint);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+
+.tend-root .tend-todo-edit svg {
+  width: 13px;
+  height: 13px;
+}
+
+.tend-root .tend-todo-task:hover .tend-todo-edit,
+.tend-root .tend-todo-task:focus-within .tend-todo-edit,
+.tend-root .tend-todo-edit:focus-visible {
+  opacity: 1;
+}
+
+.tend-root .tend-todo-edit:hover {
+  color: var(--tend-accent-ink);
+  border-color: var(--tend-accent-line);
+  background: var(--tend-accent-soft);
+}
+
+.tend-root .tend-todo-edit:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+/* 删除按钮叠在编辑按钮左侧，不增加行宽；隐藏时不截获标题点击。 */
+.tend-root .tend-todo-delete {
+  position: absolute;
+  right: 22px;
+  top: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--tend-faint);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+  transition: opacity 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+
+.tend-root .tend-todo-delete svg {
+  width: 13px;
+  height: 13px;
+}
+
+.tend-root .tend-todo-task:hover .tend-todo-delete,
+.tend-root .tend-todo-task:focus-within .tend-todo-delete,
+.tend-root .tend-todo-delete:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.tend-root .tend-todo-delete:hover {
+  color: var(--tend-accent-ink);
+  border-color: var(--tend-accent-line);
+  background: var(--tend-accent-soft);
+}
+
+.tend-root .tend-todo-delete:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+/* 窄窗口：宫格改单列，待分配排在四象限之前（DOM 顺序已在前） */
+@media (max-width: 760px) {
+  .tend-root .tend-todo-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: none;
+    grid-auto-rows: minmax(150px, auto);
+  }
+  .tend-root .tend-todo-unassigned {
+    grid-column: auto;
+    grid-row: auto;
+  }
+  .tend-root .tend-todo-grammar {
+    margin-left: 0;
+  }
+}
+
+/* ---------- 项目管理（F-71–F-108） ---------- */
+/*
+ * 内容区里再分左右两栏：212px 列表 + 主区。
+ * 白底（--tend-panel）、圆角、内嵌阴影；深浅两套只靠变量。
+ * 选中态 / 进度 / 今日线统一走 B 配色 --tend-accent 系，完成态走 --tend-olive，
+ * 风险提示走 --tend-amber；不再保留未授权的青绿 token。
+ */
+
+.tend-root .tend-view-project {
+  padding: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.tend-root .tend-project {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.tend-root .tend-pjwrap {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 212px 1fr;
+  background: var(--tend-panel);
+  border: 1px solid var(--tend-line);
+  border-radius: var(--tend-r);
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), var(--tend-shadow);
+}
+.tend-root.tend-skin-dark .tend-pjwrap {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), var(--tend-shadow);
+}
+.tend-root .tend-pjwrap-collapsed {
+  grid-template-columns: 1fr;
+}
+
+/* ---- 左栏 ---- */
+.tend-root .tend-pjside {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-right: 1px solid var(--tend-line-soft);
+  background: var(--tend-panel);
+}
+.tend-root .tend-pjside[hidden] {
+  display: none;
+}
+
+.tend-root .tend-pjside-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--tend-line-soft);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--tend-ink);
+  flex: none;
+}
+.tend-root .tend-pjside-ico {
+  display: inline-flex;
+  color: var(--tend-accent-ink);
+}
+.tend-root .tend-pjside-ico svg {
+  width: 15px;
+  height: 15px;
+}
+.tend-root .tend-pjside-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tend-root .tend-pjside-acts {
+  margin-left: auto;
+  display: flex;
+  gap: 2px;
+  flex: none;
+}
+.tend-root .tend-pjside-btn {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: none;
+  color: var(--tend-ink-2);
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+}
+.tend-root .tend-pjside-btn svg {
+  width: 14px;
+  height: 14px;
+}
+.tend-root .tend-pjside-btn:hover {
+  background: var(--tend-line-soft);
+  color: var(--tend-ink);
+}
+
+/* 四筛选 */
+.tend-root .tend-pjfilters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  padding: 10px;
+  border-bottom: 1px solid var(--tend-line-soft);
+  flex: none;
+}
+.tend-root .tend-pjfilter {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--tend-ink-2);
+  font: inherit;
+  font-size: 11px;
+  padding: 5px 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tend-root .tend-pjfilter:hover {
+  background: var(--tend-panel2);
+}
+.tend-root .tend-pjfilter-ico {
+  display: inline-flex;
+  flex: none;
+}
+.tend-root .tend-pjfilter-ico svg {
+  width: 12px;
+  height: 12px;
+}
+.tend-root .tend-pjfilter-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tend-root .tend-pjfilter-count {
+  margin-left: auto;
+  flex: none;
+  color: var(--tend-ink);
+  font-weight: 600;
+}
+.tend-root .tend-pjfilter.tend-on {
+  background: var(--tend-accent-soft);
+  border-color: var(--tend-accent);
+  color: var(--tend-accent-ink);
+}
+.tend-root .tend-pjfilter.tend-on .tend-pjfilter-count {
+  color: var(--tend-accent-ink);
+}
+
+/* 项目卡 */
+.tend-root .tend-pjlist {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tend-root .tend-pjlist[hidden] {
+  display: none;
+}
+.tend-root .tend-pjlist-empty {
+  padding: 18px 14px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--tend-ink-3);
+  line-height: 1.7;
+}
+
+.tend-root .tend-pjcard {
+  position: relative;
+  border: 1.5px solid var(--tend-line);
+  border-radius: var(--tend-r);
+  padding: 10px;
+  background: var(--tend-panel);
+  cursor: pointer;
+}
+.tend-root .tend-pjcard:hover {
+  border-color: var(--tend-line2);
+}
+.tend-root .tend-pjcard.tend-on {
+  border-color: var(--tend-line2);
+  background: var(--tend-card);
+  box-shadow: 0 0 0 3px var(--tend-panel2);
+}
+.tend-root .tend-pjcard-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tend-root .tend-pjcard-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--tend-pj-color, var(--tend-accent)) 14%, transparent);
+  color: var(--tend-pj-color, var(--tend-accent-ink));
+}
+.tend-root .tend-pjcard-icon svg {
+  width: 15px;
+  height: 15px;
+}
+.tend-root .tend-pjcard-name {
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--tend-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-right: 18px;
+}
+.tend-root .tend-pjcard-del {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--tend-faint);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+}
+.tend-root .tend-pjcard-del svg {
+  width: 13px;
+  height: 13px;
+}
+.tend-root .tend-pjcard-del:hover {
+  color: var(--tend-accent-ink);
+  background: var(--tend-panel2);
+}
+.tend-root .tend-pjcard-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 7px;
+  font-size: 11px;
+  color: var(--tend-ink-3);
+}
+.tend-root .tend-pjcard-left {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--tend-ink-3);
+}
+.tend-root .tend-pjcard-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.tend-root .tend-pjcard-bar {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--tend-line-soft);
+  overflow: hidden;
+}
+.tend-root .tend-pjcard-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--tend-pj-color, var(--tend-accent));
+}
+.tend-root .tend-pjcard-count {
+  flex: none;
+  font-size: 11px;
+  color: var(--tend-ink-2);
+  font-variant-numeric: tabular-nums;
+  padding-right: 22px;
+}
+
+/* 状态徽章 */
+.tend-root .tend-pjbadge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  line-height: 1.6;
+  background: var(--tend-panel2);
+  color: var(--tend-ink-3);
+  white-space: nowrap;
+}
+.tend-root .tend-pjbadge[data-status='active'] {
+  background: var(--tend-olive-soft);
+  color: var(--tend-olive-ink);
+}
+.tend-root .tend-pjbadge[data-status='archived'] {
+  background: var(--tend-amber-soft);
+  color: var(--tend-amber);
+}
+.tend-root .tend-pjbadge[data-status='closed'] {
+  background: var(--tend-panel2);
+  color: var(--tend-ink-3);
+}
+
+/* ---- 主区 ---- */
+.tend-root .tend-pjmain {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: var(--tend-panel);
+}
+
+.tend-root .tend-ptabs {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--tend-line-soft);
+  flex: none;
+}
+.tend-root .tend-ptab {
+  border: 0;
+  background: none;
+  padding: 11px 0 9px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--tend-ink-2);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.tend-root .tend-ptab-ico {
+  display: inline-flex;
+}
+.tend-root .tend-ptab-ico svg {
+  width: 14px;
+  height: 14px;
+}
+.tend-root .tend-ptab:hover {
+  color: var(--tend-ink);
+}
+.tend-root .tend-ptab.tend-on {
+  color: var(--tend-accent-ink);
+  border-bottom-color: var(--tend-accent);
+  font-weight: 600;
+}
+.tend-root .tend-ptab-toggle {
+  order: -1;
+  display: none;
+  border: 0;
+  background: var(--tend-panel2);
+  color: var(--tend-ink-2);
+  border-radius: 6px;
+  width: 26px;
+  height: 26px;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0;
+  margin-right: 2px;
+}
+.tend-root .tend-ptab-toggle:not([hidden]) {
+  display: inline-grid;
+  place-items: center;
+}
+
+.tend-root .tend-pjbody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 项目头（任务视图） */
+.tend-root .tend-ptasks {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.tend-root .tend-pjhead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  flex: none;
+}
+.tend-root .tend-pjhead-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--tend-pj-color, var(--tend-accent)) 14%, transparent);
+  color: var(--tend-pj-color, var(--tend-accent));
+}
+.tend-root .tend-pjhead-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.tend-root .tend-pjhead-info {
+  min-width: 0;
+}
+.tend-root .tend-pjhead-name {
+  margin: 0;
+  font-family: var(--tend-serif);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--tend-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tend-root .tend-pjhead-date {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+}
+.tend-root .tend-pjhead-tools {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-width: 0;
+}
+/* 工具条嵌进画布头：去掉它独立成行时的外边距 / 内边距，与标题同行右对齐。 */
+.tend-root .tend-pjhead-tools .tend-pjgtools {
+  padding: 0;
+  gap: 6px;
+}
+/* 单行时「今天」紧跟缩放组，不再用 auto 外边距把它推到行尾。 */
+.tend-root .tend-pjhead-tools .tend-pjgtool-today {
+  margin-left: 0;
+}
+
+/* 任务表（F-98） */
+/*
+ * 原型里画布一直落到底部，任务明细不是主画面。这里把表收进「抽屉」：
+ * 默认只留一条贴着画布下沿的安静把手（chevron + 任务表 + 计数），点开才铺表。
+ * 表本身能力不减：5 列 / 勾选写回 / 删除二次确认都在，只是默认 hidden。
+ */
+.tend-root .tend-pjcanvas {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  /* 甘特自身有 min-height，canvas 必须裁住它，否则画布会压到下面的抽屉上。 */
+  overflow: hidden;
+}
+.tend-root .tend-pjcanvas > .tend-pjgantt {
+  flex: 1 1 auto;
+  /* 抽屉展开时画布变矮：甘特跟着缩，而不是被 canvas 裁掉滚动条底端。 */
+  min-height: 0;
+}
+.tend-root .tend-ptable-drawer {
+  flex: 0 0 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px dashed var(--tend-line);
+}
+.tend-root .tend-ptable-drawer[hidden] {
+  display: none;
+}
+.tend-root .tend-ptable-wrap {
+  flex: 0 0 auto;
+  /* 展开后仍只留可滚动的 3 行高度（表头 27px + 3×30px = 117px），
+     不因为展开又把画布挤扁。 */
+  max-height: 118px;
+  min-height: 0;
+  overflow: auto;
+  /* 表头 sticky 高约 27px：scrollIntoView / 键盘聚焦时把它算进滚动偏移，
+     避免目标行被表头挡住。 */
+  scroll-padding-top: 30px;
+  padding: 0 18px;
+}
+/* 把手：平面文字条，贴底，不抢画布；hover / 展开时只加深颜色，不做带框扣子。 */
+.tend-root .tend-ptable-toggle {
+  flex: none;
+  display: flex;
+  align-items: center;
+  /* 宿主按钮默认居中，这里必须显式左对齐，否则把手会漂到条带中间。 */
+  justify-content: flex-start;
+  gap: 7px;
+  width: 100%;
+  margin: 0;
+  padding: 5px 18px 6px;
+  border: 0;
+  border-top: 1px dashed var(--tend-line-soft);
+  border-radius: 0;
+  background: transparent;
+  /* 宿主 button:not(.clickable-icon) 自带底色 / inset 阴影 / 圆角，全部清掉。 */
+  box-shadow: none;
+  appearance: none;
+  -webkit-appearance: none;
+  color: var(--tend-ink-3);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+.tend-root .tend-ptable-toggle:hover {
+  background: transparent;
+  color: var(--tend-ink-2);
+  box-shadow: none;
+}
+.tend-root .tend-ptable-toggle:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: -2px;
+}
+.tend-root .tend-ptable-toggle-label {
+  font-weight: 500;
+}
+.tend-root .tend-ptable-toggle-meta {
+  color: var(--tend-faint);
+  font-variant-numeric: tabular-nums;
+}
+/* 展开时脚注已经有「共 N 条任务」，把把手里的计数藏掉，避免同一句话出现两遍。 */
+.tend-root .tend-ptable-toggle.tend-open .tend-ptable-toggle-meta {
+  display: none;
+}
+.tend-root .tend-ptable-toggle-chev {
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--tend-ink-3);
+}
+.tend-root .tend-ptable-toggle-chev svg {
+  width: 13px;
+  height: 13px;
+  transition: transform 0.15s ease;
+}
+/* 收起时 chevron 朝上（把表往上提）；展开时朝下（收起）。 */
+.tend-root .tend-ptable-toggle .tend-ptable-toggle-chev svg {
+  transform: rotate(180deg);
+}
+.tend-root .tend-ptable-toggle.tend-open .tend-ptable-toggle-chev svg {
+  transform: none;
+}
+.tend-root .tend-ptask {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.tend-root .tend-ptask th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--tend-faint);
+  font-size: 10.5px;
+  padding: 5px 10px;
+  border-bottom: 1px dashed var(--tend-line-soft);
+  position: sticky;
+  top: 0;
+  background: var(--tend-panel);
+  z-index: 1;
+}
+.tend-root .tend-ptask th.tend-ptask-name {
+  width: 44%;
+}
+.tend-root .tend-ptask td {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--tend-line-soft);
+  color: var(--tend-ink-2);
+  vertical-align: middle;
+}
+.tend-root .tend-ptask tr:hover td {
+  background: var(--tend-panel2);
+}
+.tend-root .tend-ptask-row-done .tend-ptask-title {
+  color: var(--tend-ink-3);
+  text-decoration: line-through;
+}
+.tend-root .tend-ptask td:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tend-root .tend-ptask-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tend-root .tend-ptask-muted {
+  color: var(--tend-ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tend-root .tend-pjcheck {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  padding: 0;
+  border: 1.5px solid var(--tend-line2);
+  border-radius: 4px;
+  background: var(--tend-panel);
+  color: transparent;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.tend-root .tend-pjcheck svg {
+  width: 10px;
+  height: 10px;
+}
+.tend-root .tend-pjcheck[aria-checked='true'] {
+  background: var(--tend-olive);
+  border-color: var(--tend-olive);
+  color: #fffdf9;
+}
+.tend-root .tend-pjq {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+  background: var(--tend-panel2);
+  color: var(--tend-ink-2);
+}
+.tend-root .tend-pjq.tend-pjq-none {
+  background: transparent;
+  color: var(--tend-faint);
+}
+.tend-root .tend-ptask-state {
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+  white-space: nowrap;
+}
+.tend-root .tend-ptask-state[data-status='done'] {
+  color: var(--tend-olive);
+}
+.tend-root .tend-pjtask-foot {
+  flex: none;
+  padding: 10px 18px 14px;
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+}
+.tend-root .tend-pjempty {
+  padding: 40px 14px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--tend-ink-3);
+}
+
+/* 空态（无项目 / 筛选为空 / 目标占位） */
+.tend-root .tend-pjempty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 60px 24px;
+  text-align: center;
+}
+.tend-root .tend-pjempty-title {
+  font-family: var(--tend-serif);
+  font-size: 16px;
+  color: var(--tend-ink);
+}
+.tend-root .tend-pjempty-hint {
+  margin: 0;
+  max-width: 380px;
+  font-size: 12.5px;
+  color: var(--tend-ink-3);
+  line-height: 1.8;
+}
+.tend-root .tend-pjempty-btn {
+  border: 0;
+  background: var(--tend-accent);
+  color: #fffdf9;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 8px 16px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.tend-root .tend-pjempty-btn:hover {
+  filter: brightness(1.08);
+}
+
+/* ---- 基本信息（F-99–F-107） ---- */
+.tend-root .tend-pjinfo {
+  padding: 6px 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 12.5px;
+}
+.tend-root .tend-pjpanel {
+  background: var(--tend-panel);
+  border: 1px solid var(--tend-line);
+  border-radius: var(--tend-r);
+  padding: 16px 18px;
+}
+.tend-root .tend-pjinfo-head {
+  position: relative;
+  background: var(--tend-panel2);
+  padding-bottom: 12px;
+}
+.tend-root .tend-pjinfo-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding-right: 96px;
+}
+.tend-root .tend-pjinfo-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 9px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  color: var(--tend-pj-color, var(--tend-accent));
+}
+.tend-root .tend-pjinfo-icon svg {
+  width: 21px;
+  height: 21px;
+}
+.tend-root .tend-pjinfo-titlebox {
+  flex: 1;
+  min-width: 0;
+}
+.tend-root .tend-pjinfo-name {
+  margin: 2px 0 8px;
+  font-family: var(--tend-serif);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: var(--tend-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tend-root .tend-pjinfo-metas {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+  white-space: nowrap;
+}
+.tend-root .tend-pjinfo-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tend-root .tend-pjstatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  border: 1px solid var(--tend-line);
+  border-radius: 20px;
+  padding: 2px 9px 2px 8px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.tend-root .tend-pjstatus:hover {
+  border-color: var(--tend-line2);
+}
+.tend-root .tend-pjstatus-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tend-ink-3);
+  flex: none;
+}
+.tend-root .tend-pjstatus[data-status='active'] .tend-pjstatus-dot {
+  background: var(--tend-olive);
+}
+.tend-root .tend-pjstatus[data-status='archived'] .tend-pjstatus-dot {
+  background: var(--tend-amber);
+}
+.tend-root .tend-pjstatus[data-status='closed'] .tend-pjstatus-dot {
+  background: var(--tend-faint);
+}
+.tend-root .tend-pjstatus-car {
+  font-size: 9px;
+  opacity: 0.7;
+}
+.tend-root .tend-pjmore {
+  position: absolute;
+  right: 104px;
+  top: 10px;
+  border: 0;
+  background: none;
+  color: var(--tend-ink-3);
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 14px;
+  line-height: 1;
+}
+.tend-root .tend-pjmore:hover {
+  background: var(--tend-panel);
+  color: var(--tend-ink);
+}
+.tend-root .tend-pjring {
+  position: absolute;
+  right: 18px;
+  top: 14px;
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.tend-root .tend-pjring::after {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  background: var(--tend-panel2);
+}
+.tend-root .tend-pjring-value {
+  position: relative;
+  z-index: 1;
+  text-align: center;
+  line-height: 1.1;
+}
+.tend-root .tend-pjring-value b {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--tend-ink);
+}
+.tend-root .tend-pjring-value span {
+  font-size: 9px;
+  color: var(--tend-ink-3);
+}
+
+/* 颜色行（F-103） */
+.tend-root .tend-pjcrow {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 13px 2px 2px;
+  margin-top: 13px;
+  border-top: 1px solid var(--tend-line-soft);
+  position: relative;
+  z-index: 2;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.tend-root .tend-pjcrow-label {
+  color: var(--tend-ink-3);
+  font-size: 11.5px;
+  flex: none;
+}
+.tend-root .tend-pjhex {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--tend-ink);
+  flex: none;
+}
+.tend-root .tend-pjswatches {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.tend-root .tend-pjsw {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  flex: none;
+  transition: transform 0.12s;
+}
+.tend-root .tend-pjsw:hover {
+  transform: scale(1.12);
+}
+.tend-root .tend-pjsw.tend-on {
+  box-shadow: 0 0 0 3px var(--tend-panel2), 0 0 0 5px currentColor;
+}
+
+/* 三栏统计（F-104） */
+.tend-root .tend-pjstats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+.tend-root .tend-pjstat {
+  background: var(--tend-panel);
+  border: 1px solid var(--tend-line);
+  border-radius: var(--tend-r);
+  padding: 14px 16px 13px;
+  min-width: 0;
+}
+.tend-root .tend-pjstat-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--tend-ink-3);
+  font-size: 11.5px;
+  margin-bottom: 11px;
+}
+.tend-root .tend-pjstat-big {
+  font-size: 25px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  line-height: 1;
+  color: var(--tend-ink);
+  font-variant-numeric: tabular-nums;
+}
+.tend-root .tend-pjstat-big i {
+  font-style: normal;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--tend-ink-3);
+  margin-left: 2px;
+}
+.tend-root .tend-pjstat-bar {
+  height: 7px;
+  border-radius: 6px;
+  background: var(--tend-line-soft);
+  overflow: hidden;
+  margin: 12px 0 9px;
+}
+.tend-root .tend-pjstat-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--tend-accent), var(--tend-accent-ink));
+}
+.tend-root .tend-pjstat-foot {
+  font-size: 10.5px;
+  color: var(--tend-ink-3);
+  line-height: 1.7;
+}
+.tend-root .tend-pjstat-empty {
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+  line-height: 1.8;
+  padding-top: 4px;
+}
+.tend-root .tend-pjhours {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 6px 0 2px;
+}
+.tend-root .tend-pjhrow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 11px;
+}
+.tend-root .tend-pjhrow .nm {
+  color: var(--tend-ink-3);
+  width: 22px;
+  flex: none;
+}
+.tend-root .tend-pjhrow .tb {
+  flex: 1;
+  height: 7px;
+  border-radius: 6px;
+  background: var(--tend-line-soft);
+  overflow: hidden;
+  min-width: 0;
+}
+.tend-root .tend-pjhrow .tb i {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: var(--tend-accent);
+}
+.tend-root .tend-pjhrow .tb.real i {
+  background: var(--tend-line2);
+}
+.tend-root .tend-pjhrow .vl {
+  width: 46px;
+  text-align: right;
+  color: var(--tend-ink);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.tend-root .tend-pjspanbar {
+  position: relative;
+  height: 8px;
+  border-radius: 6px;
+  background: var(--tend-line-soft);
+  margin: 14px 0 10px;
+}
+.tend-root .tend-pjspanbar i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--tend-accent), var(--tend-accent-ink));
+}
+.tend-root .tend-pjspanbar-knob {
+  position: absolute;
+  right: 2px;
+  top: -2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--tend-panel);
+  border: 2px solid var(--tend-accent);
+}
+.tend-root .tend-pjspanends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--tend-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 排期（F-105） */
+.tend-root .tend-pjsech {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  margin-bottom: 14px;
+  color: var(--tend-ink);
+}
+.tend-root .tend-pjsech svg {
+  width: 14px;
+  height: 14px;
+  color: var(--tend-ink-3);
+}
+.tend-root .tend-pjopt {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--tend-ink-3);
+}
+.tend-root .tend-pjfrow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+.tend-root .tend-pjfield {
+  min-width: 0;
+}
+.tend-root .tend-pjfield-label {
+  display: block;
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+  margin-bottom: 6px;
+}
+.tend-root .tend-pjfin {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--tend-line);
+  border-radius: 7px;
+  padding: 8px 10px;
+  background: var(--tend-panel);
+}
+.tend-root .tend-pjfin:focus-within {
+  border-color: var(--tend-line2);
+  box-shadow: 0 0 0 3px var(--tend-accent-soft);
+}
+.tend-root .tend-pjdate,
+.tend-root .tend-pjtext,
+.tend-root .tend-pjselect {
+  border: 1px solid var(--tend-line);
+  border-radius: 7px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--tend-ink);
+  background: var(--tend-panel);
+  outline: 0;
+  width: 100%;
+  min-width: 0;
+}
+.tend-root .tend-pjfin .tend-pjdate {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  flex: 1;
+  font-family: inherit;
+}
+.tend-root .tend-pjdate:focus,
+.tend-root .tend-pjtext:focus,
+.tend-root .tend-pjselect:focus {
+  border-color: var(--tend-line2);
+  box-shadow: 0 0 0 3px var(--tend-accent-soft);
+}
+.tend-root .tend-pjclear {
+  border: 0;
+  background: none;
+  color: var(--tend-faint);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 2px;
+  flex: none;
+}
+.tend-root .tend-pjclear:hover {
+  color: var(--tend-ink-3);
+}
+.tend-root .tend-pjgoal {
+  width: 100%;
+  min-height: 74px;
+  resize: vertical;
+  border: 1px solid var(--tend-line);
+  border-radius: 7px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--tend-ink);
+  background: var(--tend-panel);
+  outline: 0;
+  line-height: 1.7;
+}
+.tend-root .tend-pjgoal:focus {
+  border-color: var(--tend-line2);
+  box-shadow: 0 0 0 3px var(--tend-accent-soft);
+}
+.tend-root .tend-pjgoal::placeholder {
+  color: var(--tend-faint);
+}
+
+/* 页脚（F-107） */
+.tend-root .tend-pjfoot {
+  display: flex;
+  align-items: flex-start;
+  gap: 40px;
+  padding: 14px 2px 4px;
+  color: var(--tend-ink-3);
+  font-size: 11.5px;
+  flex-wrap: wrap;
+}
+.tend-root .tend-pjfoot-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.tend-root .tend-pjfoot-item b {
+  font-weight: 400;
+  color: var(--tend-ink-3);
+}
+.tend-root .tend-pjfoot-item span {
+  color: var(--tend-ink);
+  font-size: 12px;
+}
+.tend-root .tend-pjmono {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 11.5px !important;
+  word-break: break-all;
+}
+
+/* 新建 / 更多模态里的表单 */
+.tend-root .tend-pjform {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.tend-root .tend-pjform-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.tend-root .tend-pjcolorinput {
+  width: 100%;
+  height: 36px;
+  padding: 3px;
+  border: 1px solid var(--tend-line);
+  border-radius: 7px;
+  background: var(--tend-panel);
+  cursor: pointer;
+}
+.tend-root .tend-pjmore-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tend-root .tend-pjmore-label {
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+}
+.tend-root .tend-pjmore-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+  line-height: 1.8;
+}
+
+/* 窄窗口：左栏收窄，三栏统计改单列 */
+@media (max-width: 980px) {
+  .tend-root .tend-pjwrap {
+    grid-template-columns: 188px 1fr;
+  }
+  .tend-root .tend-pjstats {
+    grid-template-columns: 1fr;
+  }
+  .tend-root .tend-pjinfo-top {
+    padding-right: 84px;
+  }
+  .tend-root .tend-pjfrow {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+
+/* ---------- 目标拆解 + 甘特（F-81–F-97） ---------- */
+/*
+ * 五层泳道配色照搬原型：里程碑紫、年青、季蓝、月金、周玫红。
+ * 深浅两套只靠 --tend-* 变量；层色由行内 --tend-layer-color 提供，
+ * 背景用 color-mix 按 12% 混入面板色，保证深色皮肤下不刺眼。
+ */
+.tend-root .tend-pjgoals {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  position: relative;
+}
+.tend-root .tend-pjgoals-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 18px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tend-root .tend-pjgoals-foot {
+  flex: none;
+  padding: 10px 18px 16px;
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+}
+
+/* 工具条（F-81–F-83） */
+.tend-root .tend-pjgtools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  flex: none;
+}
+.tend-root .tend-pjgtool {
+  border: 0;
+  background: var(--tend-panel2);
+  color: var(--tend-ink-2);
+  border-radius: 6px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 9px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.tend-root .tend-pjgtool:hover {
+  background: var(--tend-line-soft);
+  color: var(--tend-ink);
+}
+.tend-root .tend-pjgtool.tend-on {
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+  font-weight: 600;
+}
+.tend-root .tend-pjgtool-ico svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+.tend-root .tend-pjgtool-group {
+  display: inline-flex;
+  align-items: center;
+  background: var(--tend-panel2);
+  border-radius: 6px;
+}
+.tend-root .tend-pjgtool-group .tend-pjgtool {
+  background: none;
+  border-radius: 0;
+}
+.tend-root .tend-pjgtool-group .tend-pjgtool:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.tend-root .tend-pjgtool-group .tend-pjgtool:last-child {
+  border-radius: 0 6px 6px 0;
+}
+.tend-root .tend-pjgtool-zoom {
+  min-width: 28px;
+  padding: 0 5px;
+  justify-content: center;
+}
+.tend-root .tend-pjgtool-zoom .tend-pjgtool-ico svg {
+  width: 15px;
+  height: 15px;
+}
+.tend-root .tend-pjgtool-zoomval {
+  min-width: 52px;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--tend-accent-ink);
+}
+.tend-root .tend-pjgtool-today {
+  margin-left: auto;
+  color: var(--tend-accent-ink);
+  font-weight: 600;
+}
+
+/* 甘特主体：74px 层标签 + 1 周轨道；列宽由 --tend-gantt-col 决定（缩放真生效）。
+   画布是主视觉：占满任务视图剩余高度，底部任务表只是次级清单。 */
+.tend-root .tend-pjgantt {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: 74px 1fr;
+  gap: 0;
+  padding: 0 18px 4px;
+  min-height: clamp(340px, 50vh, 620px);
+  /* F-87：小时轴 26px/小时 × 24 = 624px，视口装不下时在甘特内部纵向滚动，
+     00:00 与 24:00 两端都可达；横向仍按缩放滚动。 */
+  overflow: auto;
+  overscroll-behavior: contain;
+  position: relative;
+  align-items: stretch;
+}
+.tend-root .tend-pjgantt[hidden] {
+  display: none;
+}
+.tend-root .tend-pjglab {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-right: 10px;
+  font-size: 11.5px;
+  color: var(--tend-ink);
+  border-right: 1px solid var(--tend-line-soft);
+  border-bottom: 1px solid var(--tend-line-soft);
+  background: var(--tend-panel);
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  white-space: nowrap;
+}
+.tend-root .tend-pjglab-band {
+  background: var(--tend-panel2);
+}
+.tend-root .tend-pjgrow {
+  position: relative;
+  border-bottom: 1px solid var(--tend-line-soft);
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  /* 缩放真实改变轨道宽度：1.0 = 容器宽，>1 横向滚动，<1 轨道收窄 */
+  width: calc(100% * var(--tend-gantt-zoom, 1));
+}
+.tend-root .tend-pjgrow-band {
+  background: var(--tend-panel2);
+}
+/* 泳道行是统一底：今日 / 周末的底色只留在日期头与小时格，不向上穿进五层泳道。 */
+.tend-root .tend-pjglane-col {
+  border-right: 1px dashed var(--tend-line-soft);
+  min-width: 0;
+  background: transparent;
+}
+/* 泳道 ＋：原型 .grow .plus 是常显的安静平面圆形（细描边 + 浅底 + 无阴影），
+   不是 hover 才冒出来的东西 —— 静态首屏就得看得见，空态文案「点泳道里的 ＋」才对得上。
+   宿主 button:not(.clickable-icon) 的底色 / inset 阴影在这里全部清掉，避免长成带框扣子。 */
+.tend-root .tend-pjplus {
+  position: absolute;
+  /* 常显的安静「＋」贴在泳道下沿的留白带里，不压在目标条上；
+     目标条 z-index 更高，万一窄高时也只会盖住它，不会被切成半圆。 */
+  top: auto;
+  bottom: 2px;
+  transform: translateX(-50%);
+  width: 16px;
+  height: 16px;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 50%;
+  border: 1px solid var(--tend-line2);
+  background: var(--tend-panel);
+  box-shadow: none;
+  appearance: none;
+  -webkit-appearance: none;
+  color: var(--tend-ink-3);
+  font-size: 11px;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  opacity: 1;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease;
+  z-index: 1;
+}
+/* hover / 键盘聚焦时再加强一点，但不再靠显隐来表示可点。 */
+.tend-root .tend-pjplus:hover,
+.tend-root .tend-pjplus:focus-visible {
+  background: var(--tend-accent-soft);
+  border-color: var(--tend-accent);
+  color: var(--tend-accent-ink);
+}
+.tend-root .tend-pjplus:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+/* 空泳道没有目标条要避让：跟原型一样在行内垂直居中（细描边 + 浅底，仍是安静平面圆）。 */
+.tend-root .tend-pjplus.tend-pjplus-center {
+  top: 50%;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+}
+
+/* 目标条（F-91） */
+.tend-root .tend-pjbar {
+  position: absolute;
+  height: 13px;
+  border-radius: 4px;
+  border: 0;
+  padding: 0 5px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 12px;
+  overflow: hidden;
+  cursor: grab;
+  color: #fffdf9;
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 1;
+  text-align: left;
+  z-index: 2;
+  background: var(--tend-bar-color, var(--tend-accent));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+.tend-root .tend-pjbar.tend-inferred {
+  background: color-mix(in srgb, var(--tend-bar-color, var(--tend-accent)) 72%, var(--tend-panel));
+}
+.tend-root .tend-pjbar.tend-done {
+  opacity: 0.62;
+}
+.tend-root .tend-pjbar:hover {
+  filter: brightness(1.06);
+}
+.tend-root .tend-pjbar.tend-dragging {
+  opacity: 0.5;
+}
+.tend-root .tend-pjbar-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.tend-root .tend-pjbar-pct {
+  margin-left: auto;
+  flex: none;
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+.tend-root .tend-pjgrow.tend-dragover {
+  box-shadow: inset 0 0 0 2px var(--tend-accent);
+}
+
+/* 周轴（F-86） */
+.tend-root .tend-pjghours-label {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 0 10px 3px 0;
+  font-size: 10px;
+  color: var(--tend-faint);
+  background: var(--tend-panel);
+  position: sticky;
+  left: 0;
+  z-index: 4;
+}
+/* 周轴：原型以「周一…周日」为主，日期只是次级小字；不把 11-16 顶成主视觉。 */
+.tend-root .tend-pjdaybar {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  position: relative;
+  width: calc(100% * var(--tend-gantt-zoom, 1));
+  height: 32px;
+}
+.tend-root .tend-pjdcell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border: 0;
+  border-right: 1px dashed var(--tend-line-soft);
+  border-bottom: 1px solid var(--tend-line-soft);
+  border-radius: 0;
+  background: transparent;
+  /* 宿主 button:not(.clickable-icon) 自带底色 + inset 阴影 + 圆角，
+     不清掉的话每个日期格都是一张凸起小卡片，反倒成了画布主视觉。 */
+  box-shadow: none;
+  appearance: none;
+  color: var(--tend-ink);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  padding: 2px 0;
+}
+.tend-root .tend-pjdcell:hover {
+  background: var(--tend-panel2);
+  box-shadow: none;
+}
+.tend-root .tend-pjdcell:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: -2px;
+}
+.tend-root .tend-pjdcell-date {
+  font-weight: 400;
+  font-size: 9.5px;
+  color: var(--tend-faint);
+  font-variant-numeric: tabular-nums;
+}
+.tend-root .tend-pjdcell-dow {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--tend-ink-2);
+}
+.tend-root .tend-pjdcell.tend-pjweekend {
+  color: #be123c;
+}
+.tend-root .tend-pjdcell.tend-pjweekend .tend-pjdcell-dow {
+  color: #be123c;
+}
+.tend-root .tend-pjdcell.tend-on {
+  background: var(--tend-accent-soft);
+}
+.tend-root .tend-pjdcell.tend-on .tend-pjdcell-date,
+.tend-root .tend-pjdcell.tend-on .tend-pjdcell-dow {
+  color: var(--tend-accent-ink);
+}
+.tend-root .tend-pjdcell.tend-pjtdcell .tend-pjdcell-dow {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 小时轴与网格（F-87 / F-88） */
+.tend-root .tend-pjghourrow {
+  display: contents;
+}
+.tend-root .tend-pjghours {
+  position: relative;
+  border-right: 1px solid var(--tend-line-soft);
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  background: var(--tend-panel);
+}
+.tend-root .tend-pjghours-slot {
+  position: absolute;
+  right: 8px;
+  transform: translateY(-50%);
+  font-size: 10px;
+  color: var(--tend-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 轴两端不裁字：00:00 贴顶、24:00 贴底，各留 1px 余量 */
+.tend-root .tend-pjghours-slot.tend-pjghours-first {
+  transform: translateY(0);
+}
+.tend-root .tend-pjghours-slot.tend-pjghours-last {
+  transform: translateY(-100%);
+  color: var(--tend-ink-3);
+}
+.tend-root .tend-pjhourgrid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  height: var(--tend-gantt-hours, 624px);
+  width: calc(100% * var(--tend-gantt-zoom, 1));
+  border-bottom: 1px solid var(--tend-line-soft);
+}
+.tend-root .tend-pjhourcol {
+  position: relative;
+  border-right: 1px dashed var(--tend-line-soft);
+  min-width: 0;
+}
+.tend-root .tend-pjhourcol.tend-pjweekend {
+  /* 周末只保留日期头字色，小时格不铺粉底。 */
+  background: transparent;
+}
+.tend-root .tend-pjhourcol.tend-on {
+  background: color-mix(in srgb, var(--tend-accent) 7%, transparent);
+}
+.tend-root .tend-pjhlin {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--tend-line-soft);
+}
+.tend-root .tend-pjhlin.tend-major {
+  background: var(--tend-line);
+}
+/* 任务条：独立一行，按日期列排列，不与小时网格重叠 */
+.tend-root .tend-pjtaskrow {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  width: calc(100% * var(--tend-gantt-zoom, 1));
+  border-top: 1px dashed var(--tend-line-soft);
+  border-bottom: 1px solid var(--tend-line-soft);
+  /* 单行次级提示条：不叠高、不压到下面的小时网格。 */
+  min-height: 0;
+}
+.tend-root .tend-pjtaskcell {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  border-right: 1px dashed var(--tend-line-soft);
+  min-width: 0;
+  min-height: 20px;
+  max-height: 20px;
+  overflow: hidden;
+}
+.tend-root .tend-pjtaskcell.tend-pjweekend {
+  /* 周末列底与平日一致，只保留日期头的字色。 */
+  background: transparent;
+}
+.tend-root .tend-pjtaskcell.tend-on {
+  background: color-mix(in srgb, var(--tend-accent) 7%, transparent);
+}
+.tend-root .tend-pjtaskmark {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  flex: 0 1 auto;
+  border: 0;
+  border-radius: 3px;
+  background: var(--tend-panel2);
+  border-left: 2px solid var(--tend-accent);
+  /* 任务标记是画布上的次级提示，不要宿主按钮的立体感。 */
+  box-shadow: none;
+  appearance: none;
+  cursor: pointer;
+  padding: 0 4px;
+  height: 16px;
+  font: inherit;
+  font-size: 9.5px;
+  line-height: 16px;
+  text-align: left;
+  color: var(--tend-ink-2);
+  overflow: hidden;
+  min-width: 0;
+}
+.tend-root .tend-pjtaskmark-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 同日超出 1 条只给「+N」，不把整列任务名铺开。 */
+.tend-root .tend-pjtaskmore {
+  flex: none;
+  font-size: 9.5px;
+  color: var(--tend-faint);
+}
+.tend-root .tend-pjtaskmark:hover {
+  color: var(--tend-ink);
+  background: var(--tend-line-soft);
+  box-shadow: none;
+}
+.tend-root .tend-pjghours-label.tend-pjgtask-label {
+  align-items: center;
+  padding-bottom: 0;
+  border-bottom: 1px solid var(--tend-line-soft);
+}
+.tend-root .tend-pjtaskmark.tend-done {
+  opacity: 0.6;
+  border-left-color: var(--tend-line2);
+  text-decoration: line-through;
+}
+.tend-root .tend-pjnow {
+  position: absolute;
+  width: 2px;
+  background: var(--tend-accent);
+  top: 0;
+  bottom: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+.tend-root .tend-pjnow-capsule {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--tend-accent);
+  color: #fffdf9;
+  font-size: 10px;
+  line-height: 16px;
+  padding: 0 7px;
+  border-radius: 10px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.tend-root .tend-pjgantt-empty {
+  position: absolute;
+  left: 92px;
+  bottom: 10px;
+  font-size: 11px;
+  color: var(--tend-ink-3);
+  background: var(--tend-panel);
+  padding: 2px 8px;
+  border-radius: 5px;
+  pointer-events: none;
+}
+
+/* FAB（F-90） */
+.tend-root .tend-pjfab {
+  position: absolute;
+  right: 16px;
+  bottom: 14px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  box-shadow: var(--tend-shadow-pop);
+  cursor: pointer;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+}
+.tend-root .tend-pjfab svg {
+  width: 15px;
+  height: 15px;
+  transition: transform 0.15s;
+}
+.tend-root .tend-pjfab.tend-collapsed svg {
+  transform: rotate(180deg);
+}
+.tend-root .tend-pjfab:hover {
+  color: var(--tend-ink);
+}
+
+/* 五层折叠卡（F-92–F-97） */
+.tend-root .tend-pjgcard {
+  border: 1px solid var(--tend-line);
+  border-radius: var(--tend-r);
+  background: var(--tend-panel);
+  overflow: hidden;
+  flex: none;
+}
+.tend-root .tend-pjghead {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.tend-root .tend-pjghead:hover {
+  background: var(--tend-panel2);
+}
+.tend-root .tend-pjghead:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: -2px;
+}
+.tend-root .tend-pjgtag {
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 5px;
+  padding: 2px 8px;
+  color: #fffdf9;
+  background: var(--tend-layer-color, var(--tend-accent));
+  flex: none;
+}
+.tend-root .tend-pjgcount {
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.tend-root .tend-pjgsum {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tend-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.tend-root .tend-pjgadd,
+.tend-root .tend-pjgaddchild {
+  border: 0;
+  background: none;
+  color: var(--tend-ink-3);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  padding: 0;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.tend-root .tend-pjgadd:hover,
+.tend-root .tend-pjgaddchild:hover {
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+.tend-root .tend-pjgchev {
+  width: 14px;
+  display: grid;
+  place-items: center;
+  color: var(--tend-ink-3);
+  flex: none;
+}
+.tend-root .tend-pjgchev svg {
+  width: 12px;
+  height: 12px;
+}
+.tend-root .tend-pjgbody {
+  padding: 0 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tend-root .tend-pjgbody[hidden] {
+  display: none;
+}
+.tend-root .tend-pjgempty {
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+  padding: 6px 2px 2px;
+}
+.tend-root .tend-pjgitem {
+  border-top: 1px dashed var(--tend-line-soft);
+  padding-top: 8px;
+}
+.tend-root .tend-pjgitem:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.tend-root .tend-pjgrow1 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.tend-root .tend-pjgitem-kid {
+  margin-left: calc(12px + var(--tend-kid-depth, 1) * 10px);
+  border-top: 0;
+  padding-top: 0;
+}
+.tend-root .tend-pjgitem-kid .tend-pjgrow1 {
+  padding: 3px 0;
+}
+.tend-root .tend-pjgkdash {
+  color: var(--tend-line2);
+  flex: none;
+  font-size: 12px;
+}
+.tend-root .tend-pjgtick {
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+  border: 1.5px solid var(--tend-tick-color, var(--tend-accent));
+  background: var(--tend-panel);
+  color: transparent;
+  cursor: pointer;
+  flex: none;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.tend-root .tend-pjgtick svg {
+  width: 9px;
+  height: 9px;
+}
+.tend-root .tend-pjgtick[aria-checked='true'] {
+  background: var(--tend-tick-color, var(--tend-accent));
+  color: #fffdf9;
+}
+.tend-root .tend-pjgname {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--tend-ink);
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tend-root .tend-pjgname:hover {
+  color: var(--tend-accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tend-root .tend-pjgdate {
+  font-size: 11px;
+  color: var(--tend-ink-3);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.tend-root .tend-pjgpct {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.tend-root .tend-pjgdel {
+  border: 0;
+  background: none;
+  color: var(--tend-faint);
+  cursor: pointer;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 5px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.tend-root .tend-pjgitem:hover .tend-pjgdel,
+.tend-root .tend-pjgdel:focus-visible {
+  opacity: 1;
+}
+.tend-root .tend-pjgdel:hover {
+  color: #be123c;
+  background: color-mix(in srgb, #be123c 10%, transparent);
+}
+.tend-root .tend-pjgdel svg {
+  width: 13px;
+  height: 13px;
+}
+.tend-root .tend-pjgbar {
+  height: 4px;
+  border-radius: 3px;
+  background: var(--tend-line-soft);
+  overflow: hidden;
+  margin-top: 5px;
+}
+.tend-root .tend-pjgbar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+.tend-root .tend-pjgitem.tend-done .tend-pjgname {
+  color: var(--tend-ink-3);
+  text-decoration: line-through;
+}
+.tend-root .tend-pjguext {
+  margin-top: 4px;
+  font-size: 10.5px;
+  color: var(--tend-ink-3);
+}
+.tend-root .tend-pjgkids {
+  margin-top: 6px;
+  padding-left: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+@media (max-width: 980px) {
+  .tend-root .tend-pjgantt {
+    grid-template-columns: 64px 1fr;
+  }
+  .tend-root .tend-pjglab {
+    font-size: 10.5px;
+    padding-right: 7px;
+  }
+}
+
+/* 目标拆解 Tab 的头部（只有排序 + 跳甘特） */
+.tend-root .tend-pjgoals-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px 4px;
+  flex: none;
+}
+.tend-root .tend-pjgoals-head .tend-pjgtool:last-child {
+  margin-left: auto;
+}
+
+/* 从甘特任务条跳到任务表时的高亮 */
+.tend-root .tend-ptask-row.tend-flash td {
+  background: var(--tend-accent-soft);
+}
+
+/* ================= 搜索面板 / 视图跳转面板（F-124–F-127） ================= */
+.tend-root .tend-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12vh 18px 24px;
+  background: var(--tend-scrim);
+}
+
+.tend-root .tend-panel-card {
+  width: 100%;
+  max-width: 560px;
+  background: var(--tend-panel);
+  color: var(--tend-ink);
+  border: 1px solid var(--tend-line);
+  border-radius: 10px;
+  box-shadow: var(--tend-shadow-pop);
+  overflow: hidden;
+  animation: tend-modal-in 0.16s ease;
+}
+
+.tend-root .tend-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--tend-line-soft);
+}
+.tend-root .tend-panel-head-static {
+  font-size: 13px;
+  font-weight: 600;
+}
+.tend-root .tend-panel-ico {
+  display: inline-flex;
+  flex: none;
+  color: var(--tend-ink-3);
+}
+.tend-root .tend-panel-ico svg {
+  width: 15px;
+  height: 15px;
+}
+.tend-root .tend-panel-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--tend-ink);
+  font-family: inherit;
+  font-size: 14px;
+}
+.tend-root .tend-panel-input::placeholder {
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-panel-results {
+  max-height: 46vh;
+  overflow: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tend-root .tend-panel-foot {
+  padding: 8px 14px;
+  border-top: 1px solid var(--tend-line-soft);
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-panel-empty {
+  padding: 18px 14px;
+  font-size: 12.5px;
+  color: var(--tend-ink-3);
+  text-align: center;
+}
+
+.tend-root .tend-sitem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: none;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--tend-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.tend-root .tend-sitem:hover,
+.tend-root .tend-sitem:focus-visible {
+  background: var(--tend-panel2);
+  outline: none;
+}
+.tend-root .tend-sitem-first {
+  background: var(--tend-panel2);
+}
+.tend-root .tend-sitem-mark {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  color: var(--tend-ink-3);
+  font-size: 12px;
+}
+.tend-root .tend-sitem-mark[data-status='done'] {
+  color: var(--tend-olive);
+}
+.tend-root .tend-sitem-title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tend-root .tend-sitem-pill {
+  flex: none;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  background: var(--tend-panel2);
+  color: var(--tend-ink-3);
+}
+.tend-root .tend-sitem-pill-project {
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-pitem {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  border: 0;
+  background: none;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--tend-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.tend-root .tend-pitem:hover,
+.tend-root .tend-pitem:focus-visible {
+  background: var(--tend-panel2);
+  outline: none;
+}
+.tend-root .tend-pitem-title {
+  font-size: 13px;
+}
+.tend-root .tend-pitem-hint {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+}
+
+/* ================= 循环任务（F-109–F-123） ================= */
+.tend-root .tend-view-recur {
+  padding: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.tend-root .tend-recur {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.tend-root .tend-recur-side .tend-pjlist {
+  padding: 10px;
+}
+
+.tend-root .tend-recur-main {
+  display: flex;
+  flex-direction: column;
+}
+
+.tend-root .tend-recur-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.tend-root .tend-pj-expand {
+  align-self: flex-start;
+  margin: 10px 12px 0;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  border-radius: 6px;
+  padding: 4px 9px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.tend-root .tend-pj-expand[hidden] {
+  display: none;
+}
+.tend-root .tend-pj-expand svg {
+  width: 13px;
+  height: 13px;
+}
+.tend-root .tend-pj-expand:hover {
+  color: var(--tend-ink);
+  border-color: var(--tend-line2);
+}
+
+/* 左栏空态：真空库（带按钮） vs 筛选为空（无按钮） */
+.tend-root .tend-rempty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 34px 14px;
+  text-align: center;
+}
+.tend-root .tend-rempty-ico {
+  width: 58px;
+  height: 58px;
+  border-radius: 12px;
+  background: var(--tend-panel2);
+  display: grid;
+  place-items: center;
+  color: var(--tend-faint);
+}
+.tend-root .tend-rempty-ico svg {
+  width: 28px;
+  height: 28px;
+  opacity: 0.7;
+}
+.tend-root .tend-rempty-text {
+  font-size: 12.5px;
+  color: var(--tend-ink-2);
+}
+.tend-root .tend-rempty-btn {
+  border: 0;
+  background: var(--tend-accent);
+  color: #fffdf9;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 9px 16px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.tend-root .tend-rempty-btn:hover {
+  background: var(--tend-accent-ink);
+}
+
+/* 规则卡（F-115） */
+.tend-root .tend-rcard {
+  border: 1.5px solid var(--tend-line);
+  border-radius: var(--tend-r);
+  padding: 9px 10px;
+  background: var(--tend-panel);
+  cursor: pointer;
+}
+.tend-root .tend-rcard:hover {
+  border-color: var(--tend-line2);
+}
+.tend-root .tend-rcard.tend-on {
+  border-color: var(--tend-line2);
+  background: var(--tend-card);
+  box-shadow: 0 0 0 3px var(--tend-panel2);
+}
+.tend-root .tend-rcard:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+.tend-root .tend-rcard-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--tend-ink);
+}
+.tend-root .tend-rcard-ico {
+  display: inline-flex;
+  flex: none;
+  color: var(--tend-accent-ink);
+}
+.tend-root .tend-rcard-ico svg {
+  width: 14px;
+  height: 14px;
+}
+.tend-root .tend-rcard-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tend-root .tend-rcard-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  font-size: 10.5px;
+  color: var(--tend-ink-3);
+}
+.tend-root .tend-rcard-expr {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tend-root .tend-rcard-dot {
+  color: var(--tend-faint);
+}
+
+/* 状态标签：活跃青 / 暂停橙 */
+.tend-root .tend-rbadge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  line-height: 1.6;
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+  white-space: nowrap;
+}
+.tend-root .tend-rbadge[data-tend-recur-status='paused'] {
+  background: var(--tend-amber-soft);
+  color: var(--tend-amber);
+}
+
+/* 右侧空态（F-122） */
+.tend-root .tend-rblank {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px;
+  text-align: center;
+  background: var(--tend-panel);
+}
+.tend-root .tend-rblank-ico {
+  width: 112px;
+  height: 112px;
+  border-radius: 24px;
+  display: grid;
+  place-items: center;
+  background: var(--tend-panel);
+  border: 1px solid var(--tend-line);
+  box-shadow: var(--tend-shadow-pop);
+  color: var(--tend-accent);
+}
+.tend-root .tend-rblank-ico svg {
+  width: 44px;
+  height: 44px;
+}
+.tend-root .tend-rblank-title {
+  margin: 20px 0 0;
+  font-family: var(--tend-serif);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--tend-ink);
+}
+.tend-root .tend-rblank-hint {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--tend-ink-3);
+}
+
+/* 详情（F-116–F-121） */
+.tend-root .tend-rdet {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.tend-root .tend-rdet-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--tend-serif);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--tend-ink);
+}
+.tend-root .tend-rdet-ico {
+  display: inline-flex;
+  color: var(--tend-accent-ink);
+}
+.tend-root .tend-rdet-ico svg {
+  width: 15px;
+  height: 15px;
+}
+.tend-root .tend-rgrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.tend-root .tend-rbox {
+  border: 1px solid var(--tend-line-soft);
+  border-radius: var(--tend-r);
+  padding: 11px 13px;
+  background: var(--tend-panel2);
+  min-width: 0;
+}
+.tend-root .tend-rbox-k {
+  font-size: 11px;
+  color: var(--tend-ink-3);
+}
+.tend-root .tend-rbox-v {
+  margin-top: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tend-ink);
+  overflow-wrap: anywhere;
+}
+.tend-root .tend-rbox-progress {
+  background: var(--tend-panel);
+}
+.tend-root .tend-rbox-note-text {
+  font-weight: 400;
+  font-size: 12.5px;
+  color: var(--tend-ink-2);
+  white-space: pre-wrap;
+}
+.tend-root .tend-rbox-note .tend-rbox-note-text {
+  margin-top: 6px;
+}
+.tend-root .tend-rfields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tend-root .tend-rfield {
+  background: var(--tend-panel2);
+  border-radius: 6px;
+  padding: 4px 9px;
+  font-size: 11.5px;
+  color: var(--tend-ink-2);
+}
+.tend-root .tend-ractions {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+.tend-root .tend-rbtn {
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.tend-root .tend-rbtn:hover {
+  color: var(--tend-ink);
+  border-color: var(--tend-line2);
+}
+.tend-root .tend-rbtn-danger:hover {
+  color: var(--tend-accent-ink);
+  border-color: var(--tend-accent);
+}
+
+.tend-root .tend-rform-hint {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--tend-ink-3);
+}
+
+/* 批量操作（F-110 `☰`）：批量条 + 可多选卡片 */
+.tend-root .tend-pjside-btn.tend-on {
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+.tend-root .tend-rbulk {
+  flex: none;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--tend-line-soft);
+  background: var(--tend-panel2);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.tend-root .tend-rbulk[hidden] {
+  display: none;
+}
+.tend-root .tend-rbulk-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--tend-ink-2);
+}
+.tend-root .tend-rbulk-count {
+  font-weight: 600;
+  color: var(--tend-ink);
+  white-space: nowrap;
+}
+.tend-root .tend-rbulk-picks {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+}
+.tend-root .tend-rbulk-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.tend-root .tend-rbulk-btn {
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  border-radius: 6px;
+  padding: 4px 9px;
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.5;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tend-root .tend-rbulk-btn:hover:not(:disabled) {
+  color: var(--tend-ink);
+  border-color: var(--tend-line2);
+}
+.tend-root .tend-rbulk-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.tend-root .tend-rbulk-danger:hover:not(:disabled) {
+  color: var(--tend-accent-ink);
+  border-color: var(--tend-accent);
+}
+.tend-root .tend-rbulk-hint {
+  font-size: 10.5px;
+  line-height: 1.65;
+  color: var(--tend-ink-3);
+}
+.tend-root .tend-rcard[role='checkbox'] {
+  cursor: pointer;
+}
+.tend-root .tend-rcard.tend-picked {
+  border-color: var(--tend-accent);
+  background: var(--tend-card);
+  box-shadow: 0 0 0 2px var(--tend-accent-soft);
+}
+.tend-root .tend-rpick {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--tend-line2);
+  border-radius: 4px;
+  background: var(--tend-panel);
+  color: var(--tend-accent-ink);
+  font-size: 10px;
+  line-height: 1.2;
+  display: inline-grid;
+  place-items: center;
+}
+.tend-root .tend-rcard.tend-picked .tend-rpick {
+  border-color: var(--tend-accent);
+  background: var(--tend-accent);
+  color: var(--tend-panel);
+}
+
+/* 搜索定位后的短暂高亮（F-126） */
+.tend-root .tend-todo-task-located {
+  animation: tend-locate 2s ease-out;
+}
+@keyframes tend-locate {
+  0%,
+  42% {
+    box-shadow: 0 0 0 2px var(--tend-accent);
+    background: var(--tend-accent-soft);
+  }
+  100% {
+    box-shadow: none;
+  }
+}
+
+/* 顶栏右侧工具按钮（搜索 / 跳转） */
+.tend-root .tend-tool-btn {
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  color: var(--tend-ink-2);
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+}
+.tend-root .tend-tool-btn svg {
+  width: 15px;
+  height: 15px;
+}
+.tend-root .tend-tool-btn:hover {
+  background: var(--tend-panel2);
+  color: var(--tend-ink);
+}
+.tend-root .tend-tool-btn:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+@media (max-width: 720px) {
+  .tend-root .tend-rgrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- 日待办（F-34–F-43） ---------- */
+.tend-root .tend-day {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 100%;
+}
+
+.tend-root .tend-day-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  box-shadow: var(--tend-shadow);
+}
+
+.tend-root .tend-day-headtext {
+  min-width: 0;
+}
+
+.tend-root .tend-day-title {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-family: var(--tend-serif);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-day-date {
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-day-meta {
+  /* 原型 h3.sec span：11.5px / ink-3 / 400，无竖线、不抢标题。 */
+  font-family: var(--tend-sans);
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--tend-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-day-sub {
+  margin: 5px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-day-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+
+.tend-root .tend-day-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid var(--tend-line2);
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tend-root .tend-day-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.tend-root .tend-day-btn:hover {
+  border-color: var(--tend-accent-line);
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-day-btn:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-day-btn.tend-on {
+  border-color: var(--tend-accent);
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-day-btnico {
+  display: inline-flex;
+}
+
+.tend-root .tend-day-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.tend-root .tend-day-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  box-shadow: var(--tend-shadow);
+  min-width: 0;
+}
+
+.tend-root .tend-day-cardhead {
+  margin: 0 0 8px;
+  font-family: var(--tend-serif);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--tend-ink);
+  letter-spacing: 0.2px;
+}
+
+.tend-root .tend-day-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.tend-root .tend-day-task {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 6px;
+  border-bottom: 1px dashed var(--tend-line-soft);
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.tend-root .tend-day-task:last-child {
+  border-bottom: 0;
+}
+
+.tend-root .tend-day-task:hover {
+  background: var(--tend-panel2);
+}
+
+.tend-root .tend-day-task:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: -2px;
+}
+
+.tend-root .tend-day-cb {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border-radius: 5px;
+  border: 1.5px solid var(--tend-line2);
+  background: var(--tend-panel);
+  color: transparent;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+
+.tend-root .tend-day-cb svg {
+  width: 11px;
+  height: 11px;
+}
+
+.tend-root .tend-day-cb:hover {
+  border-color: var(--tend-accent);
+}
+
+.tend-root .tend-day-cb:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 2px;
+}
+
+.tend-root .tend-day-task-done .tend-day-cb {
+  border-color: var(--tend-olive);
+  background: var(--tend-olive-soft);
+  color: var(--tend-olive-ink);
+}
+
+.tend-root .tend-day-taskbody {
+  flex: 1;
+  min-width: 0;
+}
+
+.tend-root .tend-day-tasktitle {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--tend-ink);
+  overflow-wrap: anywhere;
+}
+
+.tend-root .tend-day-task-done .tend-day-tasktitle {
+  color: var(--tend-ink-3);
+  text-decoration: line-through;
+  text-decoration-color: var(--tend-line2);
+}
+
+.tend-root .tend-day-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.tend-root .tend-day-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--tend-line-soft);
+  background: var(--tend-panel2);
+  color: var(--tend-ink-3);
+  font-size: 10.5px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tend-root .tend-day-pill-q1 {
+  background: var(--tend-q1-bg);
+  border-color: var(--tend-q1-line);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-day-pill-q2 {
+  background: var(--tend-q2-bg);
+  border-color: var(--tend-q2-line);
+  color: var(--tend-olive-ink);
+}
+
+.tend-root .tend-day-pill-q3 {
+  background: var(--tend-q3-bg);
+  border-color: var(--tend-q3-line);
+  color: var(--tend-amber);
+}
+
+.tend-root .tend-day-pill-q4 {
+  background: var(--tend-q4-bg);
+  border-color: var(--tend-q4-line);
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-day-pill-project {
+  background: var(--tend-olive-soft);
+  border-color: var(--tend-olive-soft);
+  color: var(--tend-olive-ink);
+}
+
+.tend-root .tend-day-pill-done {
+  background: var(--tend-panel2);
+  color: var(--tend-ink-3);
+}
+
+
+.tend-root .tend-day-pill-result {
+  border-color: var(--tend-accent-line);
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-day-carry {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px dashed var(--tend-accent-line);
+  color: var(--tend-accent-ink);
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.tend-root .tend-day-task-carry .tend-day-tasktitle {
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-day-focus {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin-top: 1px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--tend-faint);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+
+.tend-root .tend-day-focus svg {
+  width: 15px;
+  height: 15px;
+}
+
+.tend-root .tend-day-focus:hover {
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-day-focus:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-day-focus.tend-on {
+  border-color: var(--tend-accent-line);
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-day-side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tend-root .tend-day-ring {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 2px 0 6px;
+}
+
+.tend-root .tend-day-ring-track {
+  stroke: var(--tend-line-soft);
+}
+
+.tend-root .tend-day-ring-arc {
+  stroke: var(--tend-accent);
+  transition: stroke-dasharray 0.25s ease;
+}
+
+.tend-root .tend-day-percent {
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.2;
+  color: var(--tend-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-day-caption {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-day-resulthead {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--tend-line);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 原型「任务结果 完成情况」：主标题 + 浅色小字副标题。 */
+.tend-root .tend-day-resultsub {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-day-resultpick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* 结果目标选择器平时只读屏；键盘 Tab 到它时恢复可见，能力不丢也不占版面。 */
+.tend-root .tend-day-resultpick.tend-sr-only:focus-within {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip: auto;
+  clip-path: none;
+  white-space: normal;
+}
+
+.tend-root .tend-day-select {
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel2);
+  color: var(--tend-ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.tend-root .tend-day-select:focus {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+/* 编号状态汇总：原型是 4 枚「1 顺利 … 4 待定」小胶囊。 */
+.tend-root .tend-day-resultpills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.tend-root .tend-day-resultpill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: var(--tend-panel2);
+  color: var(--tend-ink-3);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tend-root .tend-day-resultnum {
+  color: var(--tend-faint);
+  font-size: 10px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-day-resultpill b {
+  color: var(--tend-ink-2);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-day-resultpill:hover {
+  color: var(--tend-ink-2);
+  box-shadow: inset 0 0 0 1px var(--tend-line2);
+}
+
+.tend-root .tend-day-resultpill:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-day-resultpill.tend-on {
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+  box-shadow: inset 0 0 0 1px var(--tend-accent-line);
+}
+
+.tend-root .tend-day-resultpill.tend-on .tend-day-resultnum,
+.tend-root .tend-day-resultpill.tend-on b {
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-day-resultpill:disabled {
+  opacity: 0.55;
+  cursor: default;
+  box-shadow: none;
+}
+
+.tend-root .tend-day-body[hidden],
+.tend-root .tend-day-empty[hidden] {
+  display: none;
+}
+
+.tend-root .tend-day-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 46px 20px;
+  border: 1px dashed var(--tend-line);
+  border-radius: 10px;
+  background:
+    radial-gradient(120% 90% at 50% 0%, var(--tend-panel2) 0%, transparent 70%),
+    var(--tend-panel);
+  text-align: center;
+}
+
+.tend-root .tend-day-emptyico {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-day-emptyico svg {
+  width: 22px;
+  height: 22px;
+}
+
+.tend-root .tend-day-emptytext {
+  margin: 0;
+  font-family: var(--tend-serif);
+  font-size: 15px;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-day-emptybtn {
+  height: 30px;
+}
+
+@media (max-width: 820px) {
+  .tend-root .tend-day-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- 周待办（F-44–F-50） ---------- */
+.tend-root .tend-week {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 420px;
+}
+
+.tend-root .tend-week-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  box-shadow: var(--tend-shadow);
+}
+
+.tend-root .tend-week-headtext {
+  min-width: 0;
+}
+
+.tend-root .tend-week-title {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-family: var(--tend-serif);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-week-range {
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-week-meta {
+  font-family: var(--tend-sans);
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--tend-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-week-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+
+.tend-root .tend-week-navbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--tend-line2);
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tend-root .tend-week-navbtn:hover {
+  border-color: var(--tend-accent-line);
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-week-navbtn:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-week-todaybtn {
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-week-board {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 10px;
+  align-items: stretch;
+  flex: 1;
+  min-height: 420px;
+  overflow: hidden;
+}
+
+.tend-root .tend-week-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 8px;
+  border: 1px solid var(--tend-line);
+  border-radius: var(--tend-r);
+  background: var(--tend-panel);
+  min-width: 0;
+}
+
+.tend-root .tend-week-col.tend-week-col-today {
+  border-color: var(--tend-accent-line);
+  background: linear-gradient(180deg, var(--tend-accent-soft), var(--tend-panel));
+}
+
+.tend-root .tend-week-col.tend-week-drop {
+  border-color: var(--tend-accent);
+  box-shadow: inset 0 0 0 1px var(--tend-accent);
+}
+
+.tend-root .tend-week-colhead {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 2px 6px;
+  border-bottom: 1px solid var(--tend-line-soft);
+  font-size: 12px;
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-week-col.tend-week-col-today .tend-week-colhead {
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-week-colweekday {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+}
+
+.tend-root .tend-week-colcount {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--tend-panel2);
+  color: var(--tend-ink-3);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tend-root .tend-week-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-right: 2px;
+}
+
+.tend-root .tend-week-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.tend-root .tend-week-list::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: var(--tend-line2);
+}
+
+/* 空列留白：节点保留（供列内布局与测试定位），但不再写「暂无任务」。 */
+.tend-root .tend-week-colempty {
+  margin: 0;
+  padding: 0;
+}
+
+.tend-root .tend-week-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px 6px 11px;
+  border: 1px solid var(--tend-line-soft);
+  border-left: 3px solid var(--tend-accent);
+  border-radius: 6px;
+  background: var(--tend-card);
+  color: var(--tend-ink);
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: grab;
+  overflow-wrap: anywhere;
+}
+
+.tend-root .tend-week-card:hover {
+  border-color: var(--tend-line2);
+  border-left-color: var(--tend-accent);
+}
+
+.tend-root .tend-week-card:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-week-card.tend-week-card-dragging {
+  opacity: 0.55;
+  cursor: grabbing;
+}
+
+/* 左色条按象限取色，另给同象限一层极浅底色，对齐原型的事件块。 */
+.tend-root .tend-week-card-q2 {
+  border-left-color: var(--tend-q2-line);
+  background: var(--tend-q2-bg);
+}
+
+.tend-root .tend-week-card-q3 {
+  border-left-color: var(--tend-amber);
+  background: var(--tend-q3-bg);
+}
+
+.tend-root .tend-week-card-q4 {
+  border-left-color: var(--tend-line2);
+  background: var(--tend-panel2);
+}
+
+.tend-root .tend-week-card-done {
+  opacity: 0.7;
+}
+
+.tend-root .tend-week-cardtop {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.tend-root .tend-week-cardtitle {
+  min-width: 0;
+  flex: 1;
+}
+
+.tend-root .tend-week-card-done .tend-week-cardtitle {
+  color: var(--tend-ink-3);
+  text-decoration: line-through;
+}
+
+/* 原型事件块第二行「本周 / 今天」。 */
+.tend-root .tend-week-cardwhen {
+  padding-left: 0;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--tend-ink-3);
+}
+
+/*
+ * 勾选框保留能力但收成叠层：平时藏在左色条上，hover / 键盘聚焦才显形，
+ * 卡片本身仍是原型的事件块而不是带方框的任务行。
+ */
+.tend-root .tend-week-cb {
+  position: absolute;
+  top: 6px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1.4px solid var(--tend-line2);
+  border-radius: 4px;
+  background: var(--tend-panel);
+  color: transparent;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.tend-root .tend-week-card:hover .tend-week-cb,
+.tend-root .tend-week-card:focus-within .tend-week-cb,
+.tend-root .tend-week-card.tend-week-card-done .tend-week-cb {
+  opacity: 1;
+}
+
+.tend-root .tend-week-cb:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+  opacity: 1;
+}
+
+.tend-root .tend-week-cb svg {
+  width: 9px;
+  height: 9px;
+}
+
+.tend-root .tend-week-card-done .tend-week-cb {
+  border-color: var(--tend-olive);
+  background: var(--tend-olive);
+  color: var(--tend-panel);
+}
+
+.tend-root .tend-week-foot {
+  margin-top: auto;
+  padding-top: 6px;
+  flex: none;
+}
+
+/* 底栏只有一枚「＋」：虚线整行按钮，与原型一致。 */
+.tend-root .tend-week-add {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0;
+  border: 1px dashed var(--tend-line2);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--tend-ink-3);
+  font: inherit;
+  cursor: pointer;
+}
+
+.tend-root .tend-week-add svg {
+  width: 13px;
+  height: 13px;
+}
+
+.tend-root .tend-week-add:hover {
+  border-color: var(--tend-accent-line);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-week-add:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-week-quick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tend-root .tend-week-quickinput {
+  width: 100%;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--tend-accent-line);
+  border-radius: 6px;
+  background: var(--tend-panel);
+  color: var(--tend-ink);
+  font: inherit;
+  font-size: 12px;
+  box-sizing: border-box;
+}
+
+.tend-root .tend-week-quickinput:focus {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 0;
+}
+
+.tend-root .tend-week-quickhint {
+  color: var(--tend-faint);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-week-col:focus-within {
+  border-color: var(--tend-accent-line);
+}
+
+.tend-root .tend-week-quickok {
+  height: 26px;
+  border: 1px solid var(--tend-accent-line);
+  border-radius: 6px;
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+@media (max-width: 900px) {
+  .tend-root .tend-week-board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------- 月待办（F-51–F-56） ---------- */
+.tend-root .tend-month {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 100%;
+}
+
+.tend-root .tend-month-head,
+.tend-root .tend-year-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  box-shadow: var(--tend-shadow);
+}
+
+.tend-root .tend-month-headtext,
+.tend-root .tend-year-headtext {
+  min-width: 0;
+}
+
+.tend-root .tend-month-title,
+.tend-root .tend-year-title {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-family: var(--tend-serif);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-month-range,
+.tend-root .tend-year-range {
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-month-meta,
+.tend-root .tend-year-meta {
+  font-family: var(--tend-sans);
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--tend-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-month-actions,
+.tend-root .tend-year-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+
+.tend-root .tend-month-navbtn,
+.tend-root .tend-year-navbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--tend-line2);
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tend-root .tend-month-navbtn:hover,
+.tend-root .tend-year-navbtn:hover {
+  border-color: var(--tend-accent-line);
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-month-navbtn:focus-visible,
+.tend-root .tend-year-navbtn:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-month-todaybtn,
+.tend-root .tend-year-todaybtn {
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-month-card {
+  padding: 10px 12px 12px;
+  border: 1px solid var(--tend-line);
+  border-radius: var(--tend-r);
+  background: var(--tend-panel);
+  box-shadow: var(--tend-shadow);
+}
+
+.tend-root .tend-month-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tend-root .tend-month-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.tend-root .tend-month-weekday {
+  padding: 2px 0 4px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-month-days {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tend-root .tend-month-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.tend-root .tend-month-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 86px;
+  padding: 6px;
+  border: 1px solid var(--tend-line);
+  border-radius: 7px;
+  background: var(--tend-panel);
+  color: var(--tend-ink);
+  font-size: 12px;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.tend-root .tend-month-cell:hover {
+  border-color: var(--tend-line2);
+  background: var(--tend-panel2);
+}
+
+.tend-root .tend-month-cell:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-month-cell-out {
+  background: var(--tend-panel2);
+  border-color: var(--tend-line-soft);
+  cursor: default;
+  opacity: 0.7;
+}
+
+.tend-root .tend-month-cell-out:hover {
+  background: var(--tend-panel2);
+  border-color: var(--tend-line-soft);
+}
+
+.tend-root .tend-month-cell-today {
+  /* 原型 .day.today：浅陶红描边 + 普通底，不整格铺底。 */
+  border-color: var(--tend-accent-line);
+  background: var(--tend-panel);
+  box-shadow: inset 0 0 0 2px var(--tend-accent-soft);
+}
+
+.tend-root .tend-month-cell-selected {
+  border-color: var(--tend-accent);
+  box-shadow: inset 0 0 0 1px var(--tend-accent);
+}
+
+.tend-root .tend-month-celltop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-month-daynum {
+  font-size: 12px;
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-month-cell-today .tend-month-daynum {
+  /* 日期数字保持正文色，不改成强调色。 */
+  color: var(--tend-ink-2);
+  font-weight: 600;
+}
+
+.tend-root .tend-month-daycount {
+  font-size: 10px;
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-month-marks {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.tend-root .tend-month-mark {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-month-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tend-accent);
+}
+
+.tend-root .tend-month-mark-done .tend-month-dot {
+  background: var(--tend-olive);
+}
+
+.tend-root .tend-month-mark-overdue .tend-month-dot {
+  background: var(--tend-amber);
+}
+
+.tend-root .tend-month-mark-due .tend-month-dot {
+  background: var(--tend-ink-3);
+}
+
+.tend-root .tend-month-mark-done .tend-month-marktitle {
+  text-decoration: line-through;
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-month-marktitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tend-root .tend-month-more {
+  font-size: 10.5px;
+  color: var(--tend-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 下钻 */
+.tend-root .tend-month-drill {
+  padding: 12px 14px 14px;
+  border: 1px solid var(--tend-line);
+  border-radius: var(--tend-r);
+  background: var(--tend-panel);
+  box-shadow: var(--tend-shadow);
+}
+
+.tend-root .tend-month-drill[hidden] {
+  display: none;
+}
+
+.tend-root .tend-month-drillhead {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--tend-line-soft);
+}
+
+.tend-root .tend-month-drilltitle {
+  margin: 0;
+  font-family: var(--tend-serif);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-month-drillsummary {
+  font-size: 11.5px;
+  color: var(--tend-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-month-drillspacer {
+  margin-left: auto;
+}
+
+.tend-root .tend-month-drillbtn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--tend-line2);
+  border-radius: 6px;
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.tend-root .tend-month-drillbtn:hover {
+  border-color: var(--tend-accent-line);
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-month-drillbtn:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-month-drilllist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+}
+
+.tend-root .tend-month-drilempty {
+  margin: 0;
+  padding: 10px 2px;
+  font-size: 12px;
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-month-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 1px solid var(--tend-line-soft);
+  border-radius: 7px;
+  background: var(--tend-card);
+}
+
+.tend-root .tend-month-cb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  padding: 0;
+  border: 1px solid var(--tend-line2);
+  border-radius: 4px;
+  background: var(--tend-panel);
+  color: transparent;
+  cursor: pointer;
+}
+
+.tend-root .tend-month-cb svg {
+  width: 11px;
+  height: 11px;
+}
+
+.tend-root .tend-month-row-done .tend-month-cb {
+  border-color: var(--tend-olive);
+  background: var(--tend-olive-soft);
+  color: var(--tend-olive-ink);
+}
+
+.tend-root .tend-month-rowmain {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tend-root .tend-month-rowtitle {
+  font-size: 12.5px;
+  color: var(--tend-ink);
+  overflow-wrap: anywhere;
+}
+
+.tend-root .tend-month-row-done .tend-month-rowtitle {
+  text-decoration: line-through;
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-month-rowinfo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tend-root .tend-month-pill {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--tend-panel2);
+  color: var(--tend-ink-3);
+  font-size: 10.5px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-month-pill-q1 {
+  background: var(--tend-q1-bg);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-month-pill-q2 {
+  background: var(--tend-q2-bg);
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-month-pill-q3 {
+  background: var(--tend-q3-bg);
+  color: var(--tend-amber);
+}
+
+.tend-root .tend-month-pill-project {
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-month-pill-done {
+  background: var(--tend-panel2);
+  color: var(--tend-ink-3);
+}
+
+
+.tend-root .tend-month-pill-overdue {
+  background: var(--tend-amber-soft);
+  color: var(--tend-amber);
+}
+
+/* ---------- 年待办（F-57–F-60） ---------- */
+.tend-root .tend-year {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 100%;
+}
+
+.tend-root .tend-year-board {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tend-root .tend-year-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 10px;
+  border: 1px solid var(--tend-line);
+  border-radius: var(--tend-r);
+  background: var(--tend-panel);
+  color: var(--tend-ink);
+  cursor: pointer;
+  box-shadow: var(--tend-shadow);
+}
+
+.tend-root .tend-year-card:hover {
+  border-color: var(--tend-accent-line);
+  background: linear-gradient(180deg, var(--tend-panel), var(--tend-panel2));
+}
+
+.tend-root .tend-year-card:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-year-cardhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tend-root .tend-year-month {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-year-count {
+  font-size: 11px;
+  color: var(--tend-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-year-bar {
+  height: 6px;
+  border-radius: 4px;
+  background: var(--tend-line-soft);
+  overflow: hidden;
+}
+
+.tend-root .tend-year-barfill {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--tend-accent-soft), var(--tend-accent));
+  transition: width 120ms ease-out;
+}
+
+.tend-root .tend-year-detail {
+  font-size: 11.5px;
+  color: var(--tend-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-year-arrow {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--tend-faint);
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.tend-root .tend-year-arrow svg {
+  width: 13px;
+  height: 13px;
+}
+
+.tend-root .tend-year-card:hover .tend-year-arrow,
+.tend-root .tend-year-card:focus-visible .tend-year-arrow {
+  opacity: 1;
+}
+
+.tend-root .tend-year-empty {
+  margin: 0;
+  padding: 24px 16px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--tend-faint);
+  border: 1px dashed var(--tend-line);
+  border-radius: var(--tend-r);
+  background: var(--tend-panel);
+}
+
+@media (max-width: 1100px) {
+  .tend-root .tend-year-board {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 820px) {
+  .tend-root .tend-year-board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tend-root .tend-month-cell {
+    min-height: 68px;
+  }
+
+  .tend-root .tend-month-mark {
+    font-size: 9.5px;
+  }
+}
+
+/* ---------- 日历视图（F-61–F-65） ----------
+ * 三源配色是本视图局部变量，不改动既有强调色：
+ * 任务 = 青碧（accent）、便签 = 金（amber）、里程碑 = 紫（plum）。
+ */
+.tend-root {
+  /* 日历三条轨道收敛到 B 配色：任务=主暖陶、便签=琥珀、里程碑=橄榄 */
+  --tend-cal-task: var(--tend-accent);
+  --tend-cal-task-soft: var(--tend-accent-soft);
+  --tend-cal-note: var(--tend-amber);
+  --tend-cal-note-soft: var(--tend-amber-soft);
+  --tend-cal-mile: var(--tend-olive);
+  --tend-cal-mile-soft: var(--tend-olive-soft);
+}
+.tend-root.tend-skin-dark {
+  --tend-cal-task: var(--tend-accent);
+  --tend-cal-task-soft: var(--tend-accent-soft);
+  --tend-cal-note: var(--tend-amber);
+  --tend-cal-note-soft: var(--tend-amber-soft);
+  --tend-cal-mile: var(--tend-olive);
+  --tend-cal-mile-soft: var(--tend-olive-soft);
+}
+
+.tend-root .tend-calendar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 460px;
+}
+
+.tend-root .tend-calendar-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  box-shadow: var(--tend-shadow);
+}
+
+.tend-root .tend-calendar-headtext {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.tend-root .tend-calendar-title {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-family: var(--tend-serif);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-calendar-heading {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 原型「日历总览 任务 + 便签 + 里程碑」里的浅色作用域说明。 */
+.tend-root .tend-calendar-scope {
+  font-family: var(--tend-sans);
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-calendar-tools {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tend-root .tend-calendar-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--tend-cal-task);
+}
+
+.tend-root .tend-calendar-kind-task .tend-calendar-dot {
+  background: var(--tend-cal-task);
+}
+
+.tend-root .tend-calendar-kind-note .tend-calendar-dot {
+  background: var(--tend-cal-note);
+}
+
+.tend-root .tend-calendar-kind-milestone .tend-calendar-dot {
+  background: var(--tend-cal-mile);
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+
+.tend-root .tend-calendar-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--tend-panel2);
+  border: 1px solid var(--tend-line-soft);
+}
+
+/* 分段按钮：宿主 button:not(.clickable-icon) 会给底色 + inset 描边，
+   这里必须显式清掉，否则「月 / 周 / 日」看起来是三枚有框按钮而不是一枚分段控件。 */
+.tend-root .tend-calendar-segbtn {
+  min-width: 38px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--tend-ink-3);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1;
+  cursor: pointer;
+  appearance: none;
+}
+
+.tend-root .tend-calendar-segbtn:hover {
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-calendar-segbtn-on {
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--tend-accent-line);
+}
+
+.tend-root .tend-calendar-segbtn:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-calendar-nav {
+  display: flex;
+  gap: 6px;
+}
+
+.tend-root .tend-calendar-navbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--tend-line2);
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tend-root .tend-calendar-navbtn:hover {
+  border-color: var(--tend-accent-line);
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-calendar-navbtn:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+/* 翻页降为次级：原型没有翻页控件。保留能力（上一页 / 下一页），
+   但去掉实心底和描边、字号收到与图例同级，不与「月 / 周 / 日」分段争视觉。 */
+.tend-root .tend-calendar-nav-secondary {
+  gap: 2px;
+  align-items: center;
+}
+
+/* 同样要压住宿主 button 的底色 / inset 阴影，否则「‹ ›」是一排实心小按钮。 */
+.tend-root .tend-calendar-nav-secondary .tend-calendar-navbtn {
+  min-width: 22px;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--tend-faint);
+  font-size: 11px;
+  appearance: none;
+}
+
+.tend-root .tend-calendar-nav-secondary .tend-calendar-navbtn:hover {
+  background: var(--tend-panel2);
+  box-shadow: none;
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-calendar-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  border: 1px solid var(--tend-line);
+  border-radius: 10px;
+  background: var(--tend-panel);
+  box-shadow: var(--tend-shadow);
+  overflow: auto;
+}
+
+.tend-root .tend-calendar-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---- F-62 月模式 ---- */
+
+.tend-root .tend-calendar-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-height: 0;
+}
+
+.tend-root .tend-calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.tend-root .tend-calendar-weekday {
+  padding: 4px 0;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-calendar-days {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-height: 0;
+}
+
+.tend-root .tend-calendar-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  flex: 1;
+  min-height: 78px;
+}
+
+.tend-root .tend-calendar-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  min-height: 78px;
+  overflow: hidden;
+  padding: 6px;
+  border: 1px solid var(--tend-line-soft);
+  border-radius: var(--tend-r);
+  background: var(--tend-panel);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 120ms ease-out, background 120ms ease-out;
+}
+
+.tend-root .tend-calendar-cell:hover {
+  border-color: var(--tend-accent-line);
+  background: var(--tend-panel2);
+}
+
+.tend-root .tend-calendar-cell:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-calendar-cell-out {
+  border-style: dashed;
+  background: transparent;
+  cursor: default;
+}
+
+.tend-root .tend-calendar-cell-today {
+  /* 与月待办同一口径：--accent-line 浅描边 + 普通底。 */
+  border-color: var(--tend-accent-line);
+  background: var(--tend-panel);
+  box-shadow: inset 0 0 0 2px var(--tend-accent-soft);
+}
+
+.tend-root .tend-calendar-cell-selected {
+  box-shadow: inset 0 0 0 1px var(--tend-accent);
+}
+
+.tend-root .tend-calendar-celltop {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tend-root .tend-calendar-daynum {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--tend-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-calendar-cell-today .tend-calendar-daynum {
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-calendar-daycount {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--tend-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-calendar-marks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.tend-root .tend-calendar-more {
+  flex: none;
+  font-size: 10px;
+  color: var(--tend-faint);
+  padding-left: 2px;
+}
+
+/* ---- 条目（三源共用） ---- */
+
+.tend-root .tend-calendar-entry {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  padding: 1px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--tend-ink-2);
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* 只覆盖底色与字色：宿主给 button 的 inset 阴影 / 自动高度必须显式清掉，
+   否则格内每条都长成一张带框的完整卡片。 */
+.tend-root .tend-calendar-entry:hover {
+  background: var(--tend-panel2);
+  box-shadow: none;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-calendar-entry:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-calendar-kind-note .tend-calendar-entrytitle {
+  color: var(--tend-cal-note);
+}
+
+.tend-root .tend-calendar-kind-milestone .tend-calendar-entrytitle {
+  color: var(--tend-cal-mile);
+  font-weight: 600;
+}
+
+.tend-root .tend-calendar-entrytitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tend-root .tend-calendar-entrytime {
+  flex: none;
+  font-size: 9.5px;
+  color: var(--tend-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-calendar-entry-done .tend-calendar-entrytitle {
+  text-decoration: line-through;
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-calendar-entry-located {
+  background: var(--tend-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--tend-accent-line);
+}
+
+/* ---- F-63 周模式 ---- */
+
+.tend-root .tend-calendar-weekboard {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  flex: 1;
+  min-height: 420px;
+}
+
+.tend-root .tend-calendar-daycard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--tend-line);
+  border-radius: var(--tend-r);
+  background: var(--tend-panel);
+}
+
+.tend-root .tend-calendar-daycard-today {
+  border-color: var(--tend-accent);
+  background:
+    linear-gradient(180deg, var(--tend-accent-soft) 0%, transparent 40%),
+    var(--tend-panel);
+}
+
+.tend-root .tend-calendar-daycardhead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--tend-line-soft);
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.tend-root .tend-calendar-daycardhead:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-calendar-daycardweekday {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-calendar-daycarddate {
+  font-size: 11px;
+  color: var(--tend-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-calendar-daycardcount {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--tend-panel2);
+  color: var(--tend-ink-3);
+  font-size: 10px;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-calendar-daycardhead:hover .tend-calendar-daycardweekday {
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-calendar-daycardlist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.tend-root .tend-calendar-daycardlist .tend-calendar-entry {
+  padding: 3px 5px;
+  border: 1px solid var(--tend-line-soft);
+  border-radius: 6px;
+  font-size: 11px;
+  background: var(--tend-panel2);
+}
+
+.tend-root .tend-calendar-daycardlist .tend-calendar-kind-note {
+  background: var(--tend-cal-note-soft);
+  border-color: transparent;
+}
+
+.tend-root .tend-calendar-daycardlist .tend-calendar-kind-milestone {
+  background: var(--tend-cal-mile-soft);
+  border-color: transparent;
+}
+
+.tend-root .tend-calendar-daycardempty {
+  margin: 4px 0;
+  font-size: 11px;
+  color: var(--tend-faint);
+}
+
+/* ---- F-64 日模式 ---- */
+
+.tend-root .tend-calendar-dayview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-height: 0;
+}
+
+.tend-root .tend-calendar-block {
+  display: grid;
+  grid-template-columns: 68px 1fr;
+  gap: 12px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--tend-line-soft);
+  align-items: start;
+}
+
+.tend-root .tend-calendar-block:last-child {
+  border-bottom: 0;
+}
+
+.tend-root .tend-calendar-blockhour {
+  font-size: 12px;
+  color: var(--tend-ink-3);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  padding-top: 6px;
+}
+
+.tend-root .tend-calendar-block-untimed .tend-calendar-blockhour {
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-calendar-blocklist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tend-root .tend-calendar-dayentry {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--tend-line-soft);
+  border-left: 3px solid var(--tend-cal-task);
+  border-radius: 7px;
+  background: var(--tend-panel);
+  color: var(--tend-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tend-root .tend-calendar-dayentry:hover {
+  background: var(--tend-panel2);
+  border-color: var(--tend-line2);
+  border-left-color: var(--tend-cal-task);
+}
+
+.tend-root .tend-calendar-dayentry:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-calendar-dayentry.tend-calendar-kind-note {
+  border-left-color: var(--tend-cal-note);
+  background: var(--tend-cal-note-soft);
+}
+
+.tend-root .tend-calendar-dayentry.tend-calendar-kind-milestone {
+  border-left-color: var(--tend-cal-mile);
+  background: var(--tend-cal-mile-soft);
+}
+
+.tend-root .tend-calendar-dayentrymain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.tend-root .tend-calendar-dayentrytitle {
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tend-root .tend-calendar-dayentrymeta {
+  font-size: 10.5px;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-calendar-dayentrypath {
+  flex: none;
+  max-width: 38%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  color: var(--tend-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-calendar-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 46px 20px;
+  border: 1px dashed var(--tend-line);
+  border-radius: 10px;
+  background:
+    radial-gradient(120% 90% at 50% 0%, var(--tend-panel2) 0%, transparent 70%),
+    var(--tend-panel);
+  text-align: center;
+}
+
+.tend-root .tend-calendar-emptyico {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-calendar-emptyico svg {
+  width: 22px;
+  height: 22px;
+}
+
+.tend-root .tend-calendar-emptytext {
+  margin: 0;
+  font-family: var(--tend-serif);
+  font-size: 15px;
+  color: var(--tend-ink);
+}
+
+@media (max-width: 1100px) {
+  .tend-root .tend-calendar-weekboard {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 820px) {
+  .tend-root .tend-calendar-weekboard {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tend-root .tend-calendar-cell {
+    min-height: 64px;
+  }
+
+  .tend-root .tend-calendar-entry {
+    font-size: 9.5px;
+  }
+
+  .tend-root .tend-calendar-dayentrypath {
+    display: none;
+  }
+}
+
+/* ---------- 人生热力图（F-66–F-70） ----------
+ * 四档青碧色阶是视图局部变量，深浅两套各自定义；
+ * 0 档是最浅的一档而不是空白，保证「无数据的周」也有格子。
+ */
+.tend-root {
+  /* 原型暖陶红 / 琥珀阶梯（替换冷青绿漂移） */
+  --tend-life-0: #efece4;
+  --tend-life-1: #f3e2d6;
+  --tend-life-2: #e4c1ab;
+  --tend-life-3: #c9885f;
+  --tend-life-4: #b45309;
+  --tend-life-cell: 11px;
+  --tend-life-gap: 3px;
+}
+
+.tend-root.tend-skin-dark {
+  --tend-life-0: #2a2723;
+  --tend-life-1: #3a2a21;
+  --tend-life-2: #5a3a28;
+  --tend-life-3: #8a4a2a;
+  --tend-life-4: #c2410c;
+}
+
+.tend-root .tend-life {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 420px;
+}
+
+.tend-root .tend-life-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  box-shadow: var(--tend-shadow);
+}
+
+.tend-root .tend-life-headtext {
+  min-width: 0;
+  flex: 1 1 300px;
+}
+
+.tend-root .tend-life-title {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-family: var(--tend-serif);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-life-titleico {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--tend-life-4);
+  align-self: center;
+}
+
+.tend-root .tend-life-titleico svg {
+  width: 18px;
+  height: 18px;
+}
+
+.tend-root .tend-life-name {
+  font-family: var(--tend-serif);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-life-start {
+  font-family: var(--tend-sans);
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--tend-ink-3);
+  letter-spacing: 0.2px;
+}
+
+.tend-root .tend-life-sub {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-life-hint {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-life-legend {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-life-legendend {
+  line-height: 1;
+}
+
+.tend-root .tend-life-swatch {
+  width: var(--tend-life-cell);
+  height: var(--tend-life-cell);
+  border-radius: 2.5px;
+  box-shadow: inset 0 0 0 1px rgba(31, 29, 26, 0.06);
+}
+
+.tend-root .tend-life-legendcaption {
+  flex-basis: 100%;
+  text-align: right;
+  font-size: 10.5px;
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-life-card {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--tend-line);
+  border-radius: 10px;
+  background: var(--tend-panel);
+  box-shadow: var(--tend-shadow);
+  overflow: hidden;
+}
+
+.tend-root .tend-life-scroll {
+  overflow: auto;
+  max-height: min(62vh, 620px);
+  min-height: 120px;
+  padding: 2px 2px 4px;
+}
+
+.tend-root .tend-life-grid {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 100%;
+}
+
+.tend-root .tend-life-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tend-root .tend-life-yearlabel {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 46px;
+  width: 46px;
+  padding: 2px 2px 2px 0;
+  background: var(--tend-panel);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-life-yearnum {
+  letter-spacing: 0.2px;
+}
+
+.tend-root .tend-life-yearcount {
+  margin-left: auto;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--tend-life-1);
+  color: var(--tend-life-4);
+  font-size: 9.5px;
+  line-height: 14px;
+}
+
+.tend-root .tend-life-yearcount:empty {
+  display: none;
+}
+
+.tend-root .tend-life-weeks {
+  display: flex;
+  gap: var(--tend-life-gap);
+}
+
+.tend-root .tend-life-cell {
+  flex: 0 0 auto;
+  width: var(--tend-life-cell);
+  height: var(--tend-life-cell);
+  padding: 0;
+  border: 0;
+  border-radius: 2.5px;
+  background: var(--tend-life-0);
+  box-shadow: inset 0 0 0 1px rgba(31, 29, 26, 0.05);
+  cursor: pointer;
+  appearance: none;
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+.tend-root .tend-life-cell.tend-life-lvl0 {
+  background: var(--tend-life-0);
+}
+
+.tend-root .tend-life-cell.tend-life-lvl1,
+.tend-root .tend-life-swatch.tend-life-lvl1 {
+  background: var(--tend-life-1);
+}
+
+.tend-root .tend-life-cell.tend-life-lvl2,
+.tend-root .tend-life-swatch.tend-life-lvl2 {
+  background: var(--tend-life-2);
+}
+
+.tend-root .tend-life-cell.tend-life-lvl3,
+.tend-root .tend-life-swatch.tend-life-lvl3 {
+  background: var(--tend-life-3);
+}
+
+.tend-root .tend-life-cell.tend-life-lvl4,
+.tend-root .tend-life-swatch.tend-life-lvl4 {
+  background: var(--tend-life-4);
+}
+
+/* 起点前 / 未来：仍然画格子（不空白），只用斜纹暗示「不计入」。 */
+.tend-root .tend-life-cell.tend-life-before,
+.tend-root .tend-life-cell.tend-life-future {
+  opacity: 0.55;
+}
+
+.tend-root .tend-life-cell:hover,
+.tend-root .tend-life-cell:focus-visible {
+  outline: none;
+  transform: scale(1.25);
+  box-shadow: 0 0 0 1.5px var(--tend-panel), 0 0 0 2.5px var(--tend-life-4);
+  z-index: 2;
+}
+
+.tend-root .tend-life-cell.tend-life-now {
+  outline: 1px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-life-cell.tend-life-selected {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-life-tooltip {
+  position: absolute;
+  z-index: 20;
+  transform: translate(-50%, -100%);
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--tend-line2);
+  background: var(--tend-toast-bg);
+  color: var(--tend-toast-fg);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: var(--tend-shadow-pop);
+}
+
+.tend-root .tend-life-tooltip[hidden] {
+  display: none;
+}
+
+.tend-root .tend-life-detail {
+  border-top: 1px solid var(--tend-line-soft);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.tend-root .tend-life-detail[hidden] {
+  display: none;
+}
+
+.tend-root .tend-life-detailhead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.tend-root .tend-life-detailtitle {
+  margin: 0;
+  font-family: var(--tend-serif);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-life-detailmeta {
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-life-detailspacer {
+  flex: 1;
+}
+
+.tend-root .tend-life-detailbtn {
+  border: 1px solid var(--tend-line);
+  border-radius: 6px;
+  background: var(--tend-panel2);
+  color: var(--tend-ink-2);
+  font-size: 11px;
+  padding: 2px 9px;
+  cursor: pointer;
+}
+
+.tend-root .tend-life-detailbtn:hover {
+  border-color: var(--tend-line2);
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-life-detaillist {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow: auto;
+  max-height: 232px;
+  min-height: 0;
+}
+
+.tend-root .tend-life-detailempty {
+  margin: 0;
+  padding: 10px 2px;
+  font-size: 12px;
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-life-task {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 9px;
+  border: 1px solid var(--tend-line-soft);
+  border-radius: 8px;
+  background: var(--tend-panel2);
+}
+
+.tend-root .tend-life-taskbody {
+  min-width: 0;
+  flex: 1;
+}
+
+.tend-root .tend-life-tasktitle {
+  font-size: 12.5px;
+  color: var(--tend-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tend-root .tend-life-taskmeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-life-pill {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--tend-life-1);
+  color: var(--tend-life-4);
+  line-height: 16px;
+}
+
+.tend-root .tend-life-pill-q {
+  background: var(--tend-q4-bg);
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-life-pill-project {
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-life-taskpath {
+  color: var(--tend-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-life-open {
+  flex: 0 0 auto;
+  border: 1px solid var(--tend-line);
+  border-radius: 6px;
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  font-size: 11px;
+  padding: 2px 9px;
+  cursor: pointer;
+}
+
+.tend-root .tend-life-open:hover {
+  border-color: var(--tend-line2);
+  color: var(--tend-ink);
+}
+
+@media (max-width: 820px) {
+  .tend-root .tend-life-yearlabel {
+    flex-basis: 38px;
+    width: 38px;
+  }
+
+  .tend-root .tend-life-legend {
+    margin-left: 0;
+  }
+}
+
+/* ---------- 共享日期选择器（日历面板，存储值固定 YYYY-MM-DD） ----------
+ * 面板挂在字段下方、随内容流展开（shrink-to-fit 的绝对定位在 Obsidian 的
+ * 滚动容器里容易被裁切），因此不做浮层。仅使用既有 --tend-* token。
+ * 设置页不在 .tend-root 下，选择器另加 .tend-settings-datepicker 前缀。
+ */
+.tend-datepicker {
+  position: relative;
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tend-datepicker .tend-dp-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--tend-line, #e3ded3);
+  border-radius: 7px;
+  padding: 4px 6px 4px 10px;
+  background: var(--tend-panel, #fffdf9);
+  min-width: 0;
+}
+
+.tend-datepicker .tend-dp-field:focus-within {
+  border-color: var(--tend-line2, #d5cfc2);
+  box-shadow: 0 0 0 3px var(--tend-accent-soft, #f2e4da);
+}
+
+/* 校验错误：错误 class 落在内层输入框上（任务编辑器），边框要亮在外层字段上。 */
+.tend-datepicker .tend-dp-field:has(.tend-input-error) {
+  border-color: var(--tend-accent, #c2410c);
+  box-shadow: 0 0 0 3px var(--tend-accent-soft, #f2e4da);
+}
+
+.tend-datepicker .tend-dp-input,
+.tend-datepicker input.tend-pjdate,
+.tend-datepicker input.tend-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: auto;
+  border: 0;
+  padding: 4px 0;
+  background: transparent;
+  color: var(--tend-ink, #1f1d1a);
+  font: inherit;
+  font-size: 12.5px;
+  outline: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-datepicker .tend-dp-input::placeholder {
+  color: var(--tend-faint, #9a9386);
+}
+
+.tend-datepicker .tend-dp-toggle,
+.tend-datepicker .tend-dp-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--tend-faint, #9a9386);
+  cursor: pointer;
+  line-height: 1;
+  padding: 2px;
+  border-radius: 5px;
+}
+
+.tend-datepicker .tend-dp-toggle svg {
+  width: 15px;
+  height: 15px;
+}
+
+.tend-datepicker .tend-dp-clear {
+  font-size: 12px;
+}
+
+.tend-datepicker .tend-dp-toggle:hover,
+.tend-datepicker .tend-dp-clear:hover {
+  color: var(--tend-ink-3, #6b655b);
+  background: var(--tend-accent-soft, #f2e4da);
+}
+
+.tend-datepicker .tend-dp-toggle[aria-expanded='true'] {
+  color: var(--tend-accent, #c2410c);
+  background: var(--tend-accent-soft, #f2e4da);
+}
+
+.tend-datepicker .tend-dp-panel {
+  border: 1px solid var(--tend-line, #e3ded3);
+  border-radius: 8px;
+  background: var(--tend-panel, #fffdf9);
+  box-shadow: var(--tend-shadow, 0 1px 2px rgba(31, 29, 26, 0.04));
+  padding: 8px 10px 10px;
+}
+
+.tend-datepicker .tend-dp-panel[hidden] {
+  display: none;
+}
+
+.tend-datepicker .tend-dp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.tend-datepicker .tend-dp-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tend-ink-2, #4e4940);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-datepicker .tend-dp-nav {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--tend-line, #e3ded3);
+  border-radius: 5px;
+  background: var(--tend-panel, #fffdf9);
+  color: var(--tend-ink-3, #6b655b);
+  cursor: pointer;
+  padding: 0;
+}
+
+.tend-datepicker .tend-dp-nav svg {
+  width: 14px;
+  height: 14px;
+}
+
+.tend-datepicker .tend-dp-nav:hover {
+  border-color: var(--tend-line2, #d5cfc2);
+  color: var(--tend-ink, #1f1d1a);
+}
+
+.tend-datepicker .tend-dp-week,
+.tend-datepicker .tend-dp-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.tend-datepicker .tend-dp-week {
+  margin-bottom: 2px;
+}
+
+.tend-datepicker .tend-dp-weekday {
+  text-align: center;
+  font-size: 10.5px;
+  color: var(--tend-faint, #9a9386);
+  line-height: 20px;
+}
+
+.tend-datepicker .tend-dp-day {
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: none;
+  color: var(--tend-ink-2, #4e4940);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 24px;
+  height: 26px;
+  padding: 0;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-datepicker .tend-dp-day:hover {
+  background: var(--tend-accent-soft, #f2e4da);
+  color: var(--tend-ink, #1f1d1a);
+}
+
+.tend-datepicker .tend-dp-day.tend-dp-istoday {
+  border-color: var(--tend-line2, #d5cfc2);
+  font-weight: 600;
+}
+
+.tend-datepicker .tend-dp-day.tend-dp-selected {
+  background: var(--tend-accent, #c2410c);
+  border-color: var(--tend-accent, #c2410c);
+  color: #fffdf9;
+}
+
+.tend-datepicker .tend-dp-blank {
+  height: 26px;
+}
+
+.tend-datepicker .tend-dp-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--tend-line-soft, #ede9e0);
+}
+
+.tend-datepicker .tend-dp-footbtn {
+  border: 0;
+  background: none;
+  color: var(--tend-accent-ink, #9a3008);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.tend-datepicker .tend-dp-footbtn:hover {
+  background: var(--tend-accent-soft, #f2e4da);
+}
+
+/* 设置页：TendSettingTab 不在 .tend-root 下，单独给 token 兜底值。 */
+.tend-settings-datepicker {
+  --tend-panel: var(--background-primary, #fffdf9);
+  --tend-line: var(--background-modifier-border, #e3ded3);
+  --tend-line2: var(--background-modifier-border-hover, #d5cfc2);
+  --tend-line-soft: var(--background-modifier-border, #ede9e0);
+  --tend-ink: var(--text-normal, #1f1d1a);
+  --tend-ink-2: var(--text-normal, #4e4940);
+  --tend-ink-3: var(--text-muted, #6b655b);
+  --tend-faint: var(--text-faint, #9a9386);
+  --tend-accent: var(--interactive-accent, #c2410c);
+  --tend-accent-ink: var(--interactive-accent, #9a3008);
+  --tend-accent-soft: var(--background-modifier-hover, #f2e4da);
+  --tend-shadow: 0 1px 2px rgba(31, 29, 26, 0.04);
+  width: 260px;
+  max-width: 100%;
+}
+
+/* 循环频率点选（每天 / 每周 / 每月 / 每季 / 每年）。 */
+.tend-root .tend-recur-freq {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tend-root .tend-recur-freqbtn {
+  border: 1px solid var(--tend-line);
+  border-radius: 999px;
+  background: var(--tend-panel);
+  color: var(--tend-ink-3);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.tend-root .tend-recur-freqbtn:hover {
+  border-color: var(--tend-line2);
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-recur-freqbtn.tend-on {
+  border-color: var(--tend-accent);
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+/* ============================================================
+ * M6-1：打开库汇总横幅 · 到期 / 逾期行内标记
+ *
+ * 只用既有 --tend-* 变量：今日到期用实心 accent-soft（与月视图「今日」一致），
+ * 逾期用虚线 amber（与月 / 年视图的逾期标记同一套词），不引入新主题色。
+ * ============================================================ */
+
+/* ---------- 到期 / 逾期行内标记 ---------- */
+.tend-root .tend-todo-pill-due-today,
+.tend-root .tend-day-pill-due-today {
+  background: var(--tend-accent-soft);
+  border: 1px solid var(--tend-accent-line);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-todo-pill-overdue,
+.tend-root .tend-day-pill-overdue {
+  background: var(--tend-amber-soft);
+  border: 1px dashed var(--tend-amber);
+  color: var(--tend-amber);
+}
+
+/* 逾期任务行整体压暗一点标题，和日待办的「承接自」行同一处理 */
+.tend-root .tend-todo-task[data-tend-due-tone="overdue"] .tend-todo-tasktitle {
+  color: var(--tend-ink-2);
+}
+
+/* ---------- 打开库汇总横幅（内容区顶部一条） ---------- */
+.tend-root .tend-attention {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--tend-line);
+  border-left: 3px solid var(--tend-accent);
+  border-radius: var(--tend-r);
+  background: var(--tend-panel);
+  box-shadow: var(--tend-shadow);
+  flex: none;
+}
+
+.tend-root .tend-attention-empty {
+  border-left-color: var(--tend-line2);
+}
+
+.tend-root .tend-attention-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.tend-root .tend-attention-headline {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tend-root .tend-attention-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--tend-ink);
+  overflow-wrap: anywhere;
+}
+
+.tend-root .tend-attention-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tend-root .tend-attention-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel2);
+  color: var(--tend-ink-3);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tend-root .tend-attention-chip b {
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-attention-chip:hover:not(:disabled) {
+  border-color: var(--tend-line2);
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-attention-chip:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-attention-chip:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.tend-root .tend-attention-chip-due {
+  border-color: var(--tend-accent-line);
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-attention-chip-overdue {
+  border-color: var(--tend-amber);
+  border-style: dashed;
+  background: var(--tend-amber-soft);
+  color: var(--tend-amber);
+}
+
+.tend-root .tend-attention-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--tend-ink-3);
+  min-width: 0;
+}
+
+.tend-root .tend-attention-inboxlist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tend-root .tend-attention-inboxitem {
+  max-width: 16em;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--tend-panel2);
+  color: var(--tend-ink-2);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tend-root .tend-attention-inboxmore {
+  color: var(--tend-faint);
+  font-size: 11.5px;
+}
+
+.tend-root .tend-attention-actions {
+  display: flex;
+  gap: 8px;
+  flex: none;
+  align-items: center;
+}
+
+.tend-root .tend-attention-btn {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel2);
+  color: var(--tend-ink-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tend-root .tend-attention-btn-primary {
+  border-color: var(--tend-accent);
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-attention-btn:hover {
+  border-color: var(--tend-line2);
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-attention-btn:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-attention-x {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--tend-faint);
+  cursor: pointer;
+}
+
+.tend-root .tend-attention-x svg {
+  width: 14px;
+  height: 14px;
+}
+
+.tend-root .tend-attention-x:hover {
+  background: var(--tend-panel2);
+  color: var(--tend-ink);
+}
+
+
+/* ============================================================
+ * M6-2：收件箱安排面板
+ *
+ * 沿用 .tend-note-form 的输入与模态样式，只补这一面板特有的行布局。
+ * ============================================================ */
+
+/* ---------- 收件箱安排面板 ---------- */
+.tend-root .tend-inbox-plan-intro {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--tend-ink-3);
+  line-height: 1.6;
+}
+
+.tend-root .tend-inbox-plan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 46vh;
+  overflow: auto;
+}
+
+.tend-root .tend-inbox-plan-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 148px;
+  grid-template-areas:
+    "check title picker"
+    ". hint hint";
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--tend-line-soft);
+  border-radius: var(--tend-r);
+  background: var(--tend-panel);
+}
+
+.tend-root .tend-inbox-plan-row.tend-inbox-plan-on {
+  border-color: var(--tend-accent-line);
+  background: var(--tend-accent-soft);
+}
+
+.tend-root .tend-inbox-plan-check {
+  grid-area: check;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1.5px solid var(--tend-line2);
+  border-radius: 5px;
+  background: var(--tend-panel);
+  color: transparent;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tend-root .tend-inbox-plan-check[aria-checked="true"] {
+  border-color: var(--tend-accent);
+  background: var(--tend-accent);
+  color: var(--tend-panel);
+}
+
+.tend-root .tend-inbox-plan-check[aria-checked="true"]::after {
+  content: "✓";
+  display: block;
+  font-size: 12px;
+  line-height: 14px;
+}
+
+.tend-root .tend-inbox-plan-title {
+  grid-area: title;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--tend-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tend-root .tend-inbox-plan-picker {
+  grid-area: picker;
+}
+
+.tend-root .tend-inbox-plan-hint {
+  grid-area: hint;
+  min-height: 14px;
+  font-size: 11px;
+  color: var(--tend-faint);
+  overflow-wrap: anywhere;
+}
+
+.tend-root .tend-inbox-plan-error {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--tend-amber);
+}
+
+.tend-root .tend-inbox-plan-empty {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--tend-ink-3);
+}
+
+
+/* ============================================================
+ * M6-4：日待办的批量结转按钮
+ * ============================================================ */
+
+/* ---------- 日待办的批量结转按钮 ---------- */
+.tend-root .tend-day-btn-carry {
+  border-color: var(--tend-amber);
+  color: var(--tend-amber);
+}
+
+.tend-root .tend-day-btn-carry:hover:not(:disabled) {
+  background: var(--tend-amber-soft);
+}
+
+.tend-root .tend-day-btn-carry:disabled {
+  border-color: var(--tend-line);
+  color: var(--tend-faint);
+  opacity: 0.7;
+  cursor: default;
+}
+
+/* ============================================================
+ * 设置页打赏弹窗
+ *
+ * 挂在 Obsidian 自带 Modal 上，不在 .tend-root 内。
+ * 选择器只用 .tend- 前缀，并给 token 以设置页可用的兜底值。
+ * ============================================================ */
+
+.tend-donate-window .tend-donate-modal {
+  padding: 4px 2px 8px;
+}
+
+.tend-donate-hint {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-muted, #6b655b);
+}
+
+.tend-donate-qrs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 24px 32px;
+}
+
+.tend-donate-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.tend-donate-qr img {
+  width: 180px;
+  height: 180px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #fff;
+  padding: 8px;
+  border: 1px solid var(--background-modifier-border, #e3ded3);
+  box-sizing: border-box;
+}
+
+.tend-donate-qr-label {
+  font-size: 13px;
+  color: var(--text-normal, #1f1d1a);
+}

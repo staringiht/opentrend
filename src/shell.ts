@@ -1,0 +1,645 @@
+/**
+ * Tend 主视图壳：顶部分组导航 + 内容区 + 底部状态栏。
+ *
+ * 本模块不依赖 obsidian，便于在 dev 预览与测试中直接复用。
+ * 壳只构建一次；切换视图时不重建导航与状态栏，但会卸载上一个视图：
+ * 视图的时钟订阅、仓库订阅与模态都在那时释放，回到该视图时重新渲染。
+ */
+import {
+  NAV_GROUPS,
+  VIEWS,
+  groupOf,
+  navTitleOf,
+  resolveViewId,
+  type ViewId,
+} from './router';
+import { CHEVRON_ICON, LOGO_ICON, SKIN_ICONS, VIEW_ICONS } from './icons';
+import { createSkinController, type SkinController } from './skin';
+import { SKIN_MODES, skinModeLabel, type SkinMode } from './settings';
+import { getRenderer } from './views';
+import type { TendPluginHost } from './host';
+import type { ViewContext } from './views/types';
+import { createClock, formatClock, type TendClock } from './ui/clock';
+import { createToast, type ToastController } from './ui/toast';
+import { closeAllModals, confirmDialog, openModal } from './ui/modal';
+import { mountStatsChips, type StatsChips } from './ui/stats';
+import { mountAttentionBanner, type AttentionBanner } from './ui/digest';
+import { mountMessagesChip, type MessagesChip } from './ui/messagesChip';
+import type { TendRepository } from './model/repository';
+import type { Task } from './model/types';
+import { selectInboxTasks } from './model/attention';
+import { todayLocal } from './storage/date';
+import { openInboxPlanner } from './ui/inboxPlanner';
+import { openSearchPanel, openViewPalette, type PanelHandle } from './ui/panel';
+import { clearTaskLocate, requestTaskLocate } from './model/locate';
+
+export interface TendShellOptions {
+  /** 挂载点（会被清空）。 */
+  container: HTMLElement;
+  host: TendPluginHost;
+  /** 初始视图；缺省用 host.settings.lastView。 */
+  initialView?: ViewId;
+  /** 文档对象，便于测试注入。 */
+  doc?: Document;
+  /** 订阅 Obsidian 的 css-change；返回解绑函数。 */
+  subscribeCssChange?: (listener: () => void) => () => void;
+  /** 时钟源，测试可注入。 */
+  now?: () => Date;
+  /** 时钟实例，测试可注入（用于断言订阅数 / 卸载后不再 tick）；缺省按 now 建一个。 */
+  clock?: TendClock;
+  /**
+   * 打开库汇总横幅（M6-1）。
+   *
+   * 默认开启；宿主传入 `() => false` 表示本会话已经显示过（每个库会话最多一次），
+   * 测试也可以关掉它来隔离别的断言。
+   */
+  attention?: boolean | {
+    shouldShow?: () => boolean;
+    onShown?: () => void;
+    /** 用户点了横幅上的 ×：宿主据此记录本会话已被关闭。 */
+    onDismissed?: () => void;
+    /** 顶栏「消息」手动重开前：宿主清除会话 dismissed。 */
+    prepareManualReopen?: () => void;
+    /** 首轮出示尝试完成（已插入或判定无需出示）；打开库补生成据此排队。 */
+    onFirstAttempt?: () => void;
+  };
+}
+
+export interface TendShell {
+  /** 当前视图 id。 */
+  readonly currentView: ViewId;
+  /** 根节点。 */
+  readonly root: HTMLElement;
+  /** 切到某个视图（不重建壳）。 */
+  setView(view: ViewId): void;
+  /** 销毁：定时器、监听、视图清理回调。 */
+  destroy(): void;
+}
+
+const CLOCK_INTERVAL_MS = 1000;
+
+/**
+ * 挂载视图壳。
+ */
+export function mountTendShell(options: TendShellOptions): TendShell {
+  const doc = options.doc ?? options.container.ownerDocument ?? document;
+  const host = options.host;
+  const subscribeCssChange = options.subscribeCssChange ?? (() => () => {});
+  const now = options.now ?? (() => new Date());
+  const initialView = options.initialView ?? resolveViewId(host.settings.lastView);
+
+  const root = doc.createElement('div');
+  root.className = 'tend-root';
+  root.setAttribute('data-tend-view', initialView);
+
+  // ---- 顶栏：品牌 + 分组导航 + 皮肤切换 ----
+  const topnav = doc.createElement('header');
+  topnav.className = 'tend-topnav';
+
+  const brand = doc.createElement('div');
+  brand.className = 'tend-brand';
+  const logo = doc.createElement('span');
+  logo.className = 'tend-logo';
+  logo.innerHTML = LOGO_ICON;
+  const brandText = doc.createElement('span');
+  brandText.className = 'tend-brand-text';
+  const brandRow = doc.createElement('span');
+  brandRow.className = 'tend-brand-row';
+  const brandName = doc.createElement('b');
+  brandName.className = 'tend-brand-name';
+  brandName.textContent = 'Tend';
+  const version = doc.createElement('span');
+  version.className = 'tend-version';
+  version.textContent = host.getVersion();
+  brandRow.append(brandName, version);
+  const tagline = doc.createElement('span');
+  tagline.className = 'tend-tagline';
+  tagline.textContent = 'Tend to your goals';
+  brandText.append(brandRow, tagline);
+  brand.append(logo, brandText);
+
+  const menu = doc.createElement('nav');
+  menu.className = 'tend-menu';
+  menu.setAttribute('aria-label', '主导航');
+
+  const groupButtons = new Map<string, HTMLButtonElement>();
+  const groupPanels = new Map<string, HTMLDivElement>();
+  const navItems = new Map<ViewId, HTMLButtonElement>();
+
+  const closeAllGroups = (): void => {
+    groupButtons.forEach((button, id) => {
+      button.setAttribute('aria-expanded', 'false');
+      const panel = groupPanels.get(id);
+      if (panel) panel.hidden = true;
+    });
+  };
+
+  const openGroup = (id: string, focusFirst: boolean): void => {
+    groupButtons.forEach((button, key) => {
+      const isTarget = key === id;
+      button.setAttribute('aria-expanded', isTarget ? 'true' : 'false');
+      const panel = groupPanels.get(key);
+      if (panel) panel.hidden = !isTarget;
+    });
+    if (focusFirst) {
+      const panel = groupPanels.get(id);
+      const first = panel?.querySelector<HTMLButtonElement>('.tend-nav-item');
+      first?.focus();
+    }
+  };
+
+  for (const group of NAV_GROUPS) {
+    const wrap = doc.createElement('div');
+    wrap.className = 'tend-gwrap';
+
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.className = 'tend-gbtn';
+    button.setAttribute('aria-haspopup', 'menu');
+    button.setAttribute('aria-expanded', 'false');
+    button.innerHTML = `<span class="tend-gbtn-label">${group.title}</span>${CHEVRON_ICON}`;
+
+    const panel = doc.createElement('div');
+    panel.className = 'tend-dd';
+    panel.setAttribute('role', 'menu');
+    panel.setAttribute('aria-label', group.title);
+    panel.hidden = true;
+
+    for (const viewId of group.views) {
+      const def = VIEWS.find((v) => v.id === viewId);
+      if (!def) continue;
+      const item = doc.createElement('button');
+      item.type = 'button';
+      item.className = 'tend-nav-item';
+      item.setAttribute('role', 'menuitem');
+      item.setAttribute('data-tend-view', def.id);
+      item.innerHTML =
+        `<span class="tend-nav-ico">${VIEW_ICONS[def.id]}</span>` +
+        `<span class="tend-nav-text"><span class="tend-nav-title">${navTitleOf(def)}</span>` +
+        `<span class="tend-nav-hint">${def.hint}</span></span>`;
+      item.addEventListener('click', () => {
+        closeAllGroups();
+        setView(def.id);
+        groupButtons.get(groupOf(def.id).id)?.focus();
+      });
+      panel.appendChild(item);
+      navItems.set(def.id, item);
+    }
+
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const expanded = button.getAttribute('aria-expanded') === 'true';
+      if (expanded) closeAllGroups();
+      else openGroup(group.id, false);
+    });
+    button.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        openGroup(group.id, true);
+      }
+    });
+
+    wrap.append(button, panel);
+    menu.appendChild(wrap);
+    groupButtons.set(group.id, button);
+    groupPanels.set(group.id, panel);
+  }
+
+  // 顶栏右侧工具：搜索（Cmd/Ctrl+K）与视图跳转。不放评论 / 设置等原型桩。
+  const tools = doc.createElement('div');
+  tools.className = 'tend-tools';
+
+  const SEARCH_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<circle cx="10.8" cy="10.8" r="6.3"/><path d="M15.4 15.4L20.5 20.5"/></svg>';
+  const PALETTE_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<rect x="3.4" y="3.4" width="7" height="7" rx="1.6"/>' +
+    '<rect x="13.6" y="3.4" width="7" height="7" rx="1.6"/>' +
+    '<rect x="3.4" y="13.6" width="7" height="7" rx="1.6"/>' +
+    '<rect x="13.6" y="13.6" width="7" height="7" rx="1.6"/></svg>';
+
+  const searchButton = doc.createElement('button');
+  searchButton.type = 'button';
+  searchButton.className = 'tend-tool-btn';
+  searchButton.setAttribute('data-tend-search-open', '');
+  searchButton.setAttribute('aria-label', '搜索任务（Cmd/Ctrl+K）');
+  searchButton.setAttribute('title', '搜索任务（Cmd/Ctrl+K）');
+  searchButton.innerHTML = SEARCH_ICON;
+
+  const paletteButton = doc.createElement('button');
+  paletteButton.type = 'button';
+  paletteButton.className = 'tend-tool-btn';
+  paletteButton.setAttribute('data-tend-palette-open', '');
+  paletteButton.setAttribute('aria-label', '跳转到视图');
+  paletteButton.setAttribute('title', '跳转到视图');
+  paletteButton.innerHTML = PALETTE_ICON;
+
+  const skinButton = doc.createElement('button');
+  skinButton.type = 'button';
+  skinButton.className = 'tend-skin-btn';
+  tools.append(searchButton, paletteButton, skinButton);
+
+  topnav.append(brand, menu, tools);
+
+  // ---- 标题栏 ----
+  const topbar = doc.createElement('div');
+  topbar.className = 'tend-topbar';
+  const titleBox = doc.createElement('div');
+  titleBox.className = 'tend-ttl';
+  const heading = doc.createElement('h1');
+  heading.className = 'tend-view-title';
+  const subtitle = doc.createElement('span');
+  subtitle.className = 'tend-view-subtitle';
+  titleBox.append(heading, subtitle);
+  topbar.appendChild(titleBox);
+
+  // ---- 全局时钟与 Toast：壳只建一份，视图订阅 ----
+  const clock: TendClock = options.clock ?? createClock({ now, intervalMs: CLOCK_INTERVAL_MS });
+  // Toast / 模态挂在 root 内，但 root 还在挂载点里时才有效；先挂到内容区，
+  // 保证 absolute 定位相对壳而不是相对某个局部容器。
+  const toast: ToastController = createToast({
+    container: root,
+    doc: doc ?? undefined,
+  });
+  (root as HTMLElement & { __tendToast?: ToastController }).__tendToast = toast;
+
+  // ---- 顶栏统计胶囊：数字来自 Repository，点击跳对应视图 ----
+  const stats: StatsChips = mountStatsChips(topbar, {
+    repository: host.repository,
+    now,
+    clock,
+    navigate: (next) => setView(next),
+    toast: (message) => toast.show(message),
+  });
+
+  // ---- 内容区 ----
+  const content = doc.createElement('main');
+  content.className = 'tend-content';
+  content.setAttribute('role', 'main');
+
+  // ---- 打开库汇总（M6-1）：内容区顶部一条，会话级，每个库会话最多一次 ----
+  const attentionOption = options.attention ?? true;
+  let attention: AttentionBanner | null = null;
+  let messagesChip: MessagesChip | null = null;
+  if (attentionOption !== false) {
+    const gate = typeof attentionOption === 'object' ? attentionOption : {};
+    let shown = false;
+    attention = mountAttentionBanner({
+      container: content,
+      repository: host.repository,
+      now,
+      clock,
+      shouldShow: () => (gate.shouldShow ? gate.shouldShow() : !shown),
+      onShown: () => {
+        shown = true;
+        gate.onShown?.();
+      },
+      onDismissed: () => {
+        gate.onDismissed?.();
+      },
+      prepareManualReopen: () => {
+        gate.prepareManualReopen?.();
+      },
+      onFirstAttempt: () => {
+        gate.onFirstAttempt?.();
+      },
+      navigate: (next) => setView(next),
+      openInboxPlanner: (tasks) => {
+        void openPlanner(tasks);
+      },
+    });
+    void attention.refresh();
+  }
+
+  // 「消息」是顶栏第一枚特殊胶囊：即使本次不挂横幅也保持位置与数字，
+  // 数字口径与横幅一致；点击只重开 / 滚动横幅，不走统计胶囊的 toast + 跳转。
+  messagesChip = mountMessagesChip(stats.root, {
+    repository: host.repository,
+    now,
+    clock,
+    onOpen: () => {
+      const result = attention?.reopen();
+      if (result === 'empty') toast.show('暂无新消息');
+    },
+  });
+
+  /**
+   * 打开「安排收件箱」面板；数据与写入都走仓储，这里只补壳级 UI 能力。
+   *
+   * 不能直接用横幅传进来的 `snapshot`：横幅可能是上一轮刷新算出的列表，
+   * 而面板必须以「打开这一刻仓储里的收件箱」为准，否则会出现磁盘还有两行、
+   * 面板却说「已清空」。重新 listTasks 与待办 / 日待办是同一套扫描。
+   */
+  async function openPlanner(snapshot: readonly Task[]): Promise<void> {
+    const inboxPath = host.repository.getInboxPath?.() ?? '';
+    let tasks: readonly Task[] = snapshot;
+    try {
+      if (typeof host.repository.listTasks === 'function') {
+        tasks = selectInboxTasks(await host.repository.listTasks(), inboxPath);
+      }
+    } catch {
+      // 读任务失败时退回横幅快照，至少不把面板卡死；写回仍会照常报冲突。
+      tasks = snapshot;
+    }
+    let projects: Awaited<ReturnType<TendRepository['listProjects']>> = [];
+    try {
+      projects = await host.repository.listProjects();
+    } catch {
+      projects = [];
+    }
+    const withRoot = host.repository as { getRootFolder?: () => string };
+    const rootFolder =
+      typeof withRoot.getRootFolder === 'function' ? withRoot.getRootFolder() : 'Tend';
+    openInboxPlanner(
+      {
+        tasks,
+        projects,
+        rootFolder,
+        dailyTaskFolder: host.settings.dailyTaskFolder,
+        today: todayLocal(now()),
+        // 写回会广播 onChange，当前视图自己会刷新；这里只需把汇总重算一次。
+        onSaved: () => {
+          void attention?.refresh();
+          void messagesChip?.refresh();
+          void stats.refresh();
+        },
+      },
+      {
+        doc,
+        openModal: (modalOptions) => openModal({ ...modalOptions, container: root, doc }),
+        toast: (message) => toast.show(message),
+        repository: host.repository,
+      },
+    );
+  }
+
+  // ---- 底部状态栏 ----
+  const status = doc.createElement('footer');
+  status.className = 'tend-status';
+  const statusBrand = doc.createElement('span');
+  statusBrand.className = 'tend-status-brand';
+  statusBrand.textContent = 'Tend';
+  const statusRight = doc.createElement('div');
+  statusRight.className = 'tend-status-right';
+  const clockEl = doc.createElement('span');
+  clockEl.className = 'tend-clock';
+  clockEl.textContent = formatClock(now());
+  const storage = doc.createElement('span');
+  storage.className = 'tend-storage';
+  storage.textContent = host.getStorageLabel();
+  statusRight.append(clockEl, storage);
+  status.append(statusBrand, statusRight);
+
+  root.append(topnav, topbar, content, status);
+  options.container.appendChild(root);
+
+  // ---- 皮肤：控制器 + 切换按钮 ----
+  let skinMode: SkinMode = host.settings.skinMode;
+  const skinController: SkinController = createSkinController({
+    root,
+    mode: skinMode,
+    doc,
+    onCssChange: subscribeCssChange,
+  });
+
+  const renderSkinButton = (): void => {
+    skinButton.innerHTML =
+      `${SKIN_ICONS[skinMode]}<span class="tend-skin-label">${skinModeLabel(skinMode)}</span>`;
+    skinButton.setAttribute('aria-label', `皮肤：${skinModeLabel(skinMode)}（点击切换）`);
+    skinButton.setAttribute('title', `皮肤：${skinModeLabel(skinMode)}（点击切换）`);
+    skinButton.setAttribute('data-tend-skin-mode', skinMode);
+  };
+  renderSkinButton();
+
+  skinButton.addEventListener('click', () => {
+    const index = SKIN_MODES.indexOf(skinMode);
+    const next = SKIN_MODES[(index + 1) % SKIN_MODES.length];
+    applySkinMode(next);
+    void host.setSkinMode(next);
+  });
+
+  function applySkinMode(next: SkinMode): void {
+    skinMode = next;
+    skinController.setMode(next);
+    renderSkinButton();
+  }
+
+  const unsubscribeHost = host.subscribe((settings) => {
+    if (settings.skinMode !== skinMode) applySkinMode(settings.skinMode);
+  });
+
+  // ---- 视图缓存与切换 ----
+  const sections = new Map<ViewId, HTMLElement>();
+  const disposers = new Map<ViewId, Array<() => void>>();
+  let currentView: ViewId = initialView;
+
+  const cleanupView = (id: ViewId): void => {
+    const callbacks = disposers.get(id);
+    if (!callbacks) return;
+    while (callbacks.length) {
+      const fn = callbacks.pop();
+      try {
+        fn?.();
+      } catch (error) {
+        console.error('Tend: 清理视图失败', error);
+      }
+    }
+    disposers.delete(id);
+  };
+
+  const ensureSection = (id: ViewId): HTMLElement => {
+    const existing = sections.get(id);
+    if (existing) return existing;
+
+    const section = doc.createElement('section');
+    section.className = `tend-view tend-view-${id}`;
+    section.setAttribute('data-tend-view', id);
+    section.hidden = true;
+
+    const callbacks: Array<() => void> = [];
+    disposers.set(id, callbacks);
+    const ctx: ViewContext = {
+      view: id,
+      plugin: host,
+      root: section,
+      onCssChange: subscribeCssChange,
+      navigate: (next) => setView(next),
+      onDispose: (fn) => callbacks.push(fn),
+      clock,
+      toast,
+      openModal: (options) => openModal({ ...options, container: root, doc: doc ?? undefined }),
+      confirm: (options) => confirmDialog({ ...options, container: root, doc: doc ?? undefined }),
+    };
+
+    const renderer = getRenderer(id);
+    if (renderer) {
+      try {
+        renderer(section, ctx);
+      } catch (error) {
+        console.error(`Tend: 渲染视图 ${id} 失败`, error);
+        const message = doc.createElement('p');
+        message.className = 'tend-view-error';
+        message.textContent = '视图加载失败';
+        section.appendChild(message);
+      }
+    } else {
+      const missing = doc.createElement('p');
+      missing.className = 'tend-view-error';
+      missing.textContent = '未注册的视图';
+      section.appendChild(missing);
+    }
+
+    content.appendChild(section);
+    sections.set(id, section);
+    return section;
+  };
+
+  function setView(next: ViewId): void {
+    const id = resolveViewId(next);
+    if (id !== currentView) closePanels();
+    if (id !== currentView && sections.has(currentView)) {
+      // 切走即卸载：取消时钟 / 仓库订阅，移除 section；回来时重新渲染
+      cleanupView(currentView);
+      sections.get(currentView)?.remove();
+      sections.delete(currentView);
+    }
+    if (!sections.has(id)) {
+      const def = VIEWS.find((v) => v.id === id);
+      if (!def) return;
+      ensureSection(id);
+    }
+    sections.forEach((section, key) => {
+      section.hidden = key !== id;
+      section.setAttribute('aria-hidden', key === id ? 'false' : 'true');
+    });
+
+    const def = VIEWS.find((v) => v.id === id);
+    if (def) {
+      heading.textContent = def.title;
+      subtitle.textContent = def.subtitle;
+    }
+    root.setAttribute('data-tend-view', id);
+    navItems.forEach((item, key) => item.classList.toggle('tend-on', key === id));
+    groupButtons.forEach((button, key) => {
+      button.classList.toggle('tend-on', groupOf(id).id === key);
+    });
+    currentView = id;
+    if (host.settings.lastView !== id) void host.setLastView(id);
+  }
+
+  // ---- 搜索 / 跳转面板（F-124–F-127）：壳只建一份，切视图时自动关 ----
+  let searchPanel: PanelHandle | null = null;
+  let palettePanel: PanelHandle | null = null;
+  const closePanels = (): void => {
+    searchPanel?.close();
+    palettePanel?.close();
+    searchPanel = null;
+    palettePanel = null;
+  };
+  const openSearch = (): void => {
+    // 模态是更上层的交互，别让搜索盖在新建表单上
+    if (root.querySelector('.tend-modal')) return;
+    palettePanel?.close();
+    palettePanel = null;
+    searchPanel?.close();
+    const panel = openSearchPanel({
+      container: root,
+      doc: doc ?? undefined,
+      repository: host.repository,
+      onSelect: (task) => {
+        searchPanel = null;
+        requestTaskLocate(task.id);
+        setView('todo');
+        toast.show('已定位到任务');
+      },
+      onClose: () => {
+        if (searchPanel === panel) searchPanel = null;
+      },
+    });
+    searchPanel = panel;
+  };
+  const openPalette = (): void => {
+    if (root.querySelector('.tend-modal')) return;
+    searchPanel?.close();
+    searchPanel = null;
+    palettePanel?.close();
+    const panel = openViewPalette({
+      container: root,
+      doc: doc ?? undefined,
+      onSelect: (next) => {
+        palettePanel = null;
+        setView(next);
+      },
+      onClose: () => {
+        if (palettePanel === panel) palettePanel = null;
+      },
+    });
+    palettePanel = panel;
+  };
+  searchButton.addEventListener('click', openSearch);
+  paletteButton.addEventListener('click', openPalette);
+
+  // ---- 全局交互：点外部收起下拉、Esc 收起 ----
+  const onDocumentClick = (event: MouseEvent): void => {
+    const target = event.target as Node | null;
+    if (target && root.contains(target)) {
+      const inGroup = (target as Element).closest?.('.tend-gwrap');
+      if (inGroup) return;
+    }
+    closeAllGroups();
+  };
+  const onKeydown = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape' && searchPanel === null && palettePanel === null) {
+      closeAllGroups();
+      return;
+    }
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      if (searchPanel) {
+        closePanels();
+        return;
+      }
+      openSearch();
+    }
+  };
+  doc.addEventListener('click', onDocumentClick);
+  doc.addEventListener('keydown', onKeydown);
+
+  // ---- 时钟：状态栏订阅全局 tick ----
+  const unsubscribeClock = clock.subscribe((current) => {
+    clockEl.textContent = formatClock(current);
+  });
+
+  setView(initialView);
+
+  return {
+    get currentView(): ViewId {
+      return currentView;
+    },
+    root,
+    setView,
+    destroy(): void {
+      closePanels();
+      clearTaskLocate();
+      unsubscribeClock();
+      clock.dispose();
+      stats.destroy();
+      messagesChip?.destroy();
+      messagesChip = null;
+      attention?.destroy();
+      attention = null;
+      closeAllModals();
+      toast.destroy();
+      doc.removeEventListener('click', onDocumentClick);
+      doc.removeEventListener('keydown', onKeydown);
+      unsubscribeHost();
+      skinController.destroy();
+      sections.forEach((_section, id) => cleanupView(id));
+      sections.clear();
+      root.remove();
+    },
+  };
+}

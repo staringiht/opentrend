@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tend · 预览</title>
+  <link rel="stylesheet" href="../styles.css" />
+  <style>
+    /* 预览页自己的宿主样式：只作用于本页面，不进入插件样式表 */
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      background: #e8e4da;
+      font: 13px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", sans-serif;
+      display: flex;
+      flex-direction: column;
+    }
+    body.theme-dark { background: #171512; }
+
+    .tend-preview-bar {
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      border-bottom: 1px solid rgba(120, 110, 95, .25);
+      background: rgba(255, 253, 249, .7);
+      color: #4e4940;
+      font-size: 12px;
+      backdrop-filter: blur(6px);
+    }
+    body.theme-dark .tend-preview-bar {
+      background: rgba(38, 35, 31, .8);
+      color: #cfc7b8;
+      border-bottom-color: rgba(255, 255, 255, .12);
+    }
+    .tend-preview-bar strong { font-weight: 600; letter-spacing: .3px; }
+    .tend-preview-bar .sep { opacity: .4; }
+    .tend-preview-bar select,
+    .tend-preview-bar button {
+      font: inherit;
+      color: inherit;
+      background: transparent;
+      border: 1px solid currentColor;
+      border-radius: 6px;
+      padding: 3px 8px;
+      opacity: .8;
+      cursor: pointer;
+    }
+    .tend-preview-bar select:hover,
+    .tend-preview-bar button:hover { opacity: 1; }
+    .tend-preview-bar .hint { margin-left: auto; opacity: .65; }
+
+    .tend-preview-shell {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      justify-content: center;
+      padding: 18px;
+      overflow: hidden;
+    }
+    .tend-preview-frame {
+      width: min(1280px, 100%);
+      height: 100%;
+      min-height: 0;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid rgba(120, 110, 95, .3);
+      box-shadow: 0 2px 16px rgba(31, 29, 26, .08);
+      background: #fbfaf7;
+      display: flex;
+      flex-direction: column;
+    }
+    body.theme-dark .tend-preview-frame {
+      border-color: rgba(255, 255, 255, .14);
+      box-shadow: 0 2px 18px rgba(0, 0, 0, .45);
+      background: #1f1d1a;
+    }
+
+    /* shim 的 leaf 容器需要撑满，才能让 .tend-root 的 height:100% 生效 */
+    #tend-preview-mount,
+    .tend-preview-leaf,
+    .tend-preview-leaf > div {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .tend-preview-leaf > div { overflow: hidden; }
+    .tend-preview-leaf > div > .tend-root { flex: 1; min-height: 0; }
+
+    .tend-preview-notice {
+      position: fixed;
+      left: 50%;
+      bottom: 28px;
+      transform: translateX(-50%);
+      background: #2a2723;
+      color: #f7f2e8;
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 12px;
+      z-index: 99;
+    }
+    /* 预览里「已定位源笔记」的可见反馈：shim 的 setEphemeralState 触发 */
+    .tend-preview-jump {
+      position: fixed;
+      left: 50%;
+      top: 52px;
+      transform: translateX(-50%);
+      max-width: 82vw;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid #0f766e;
+      background: #dff0ee;
+      color: #0b5f59;
+      font-size: 12px;
+      z-index: 98;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 140ms ease-out;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tend-preview-jump.tend-on { opacity: 1; }
+
+    .tend-preview-error {
+      margin: 40px auto;
+      padding: 16px;
+      color: #9a3008;
+      white-space: pre-wrap;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body class="theme-light">
+  <div class="tend-preview-bar">
+    <strong>Tend 预览</strong>
+    <span class="sep">/</span>
+    <label>视图
+      <select data-preview-view aria-label="选择视图"></select>
+    </label>
+    <button type="button" data-preview-theme>预览宿主：浅色</button>
+    <span class="hint">?skin=dark|light&amp;view=&lt;name&gt;</span>
+  </div>
+
+  <div class="tend-preview-shell">
+    <div class="tend-preview-frame">
+      <div id="tend-preview-mount"></div>
+    </div>
+  </div>
+
+  <script src="./preview.js"></script>
+</body>
+</html>
