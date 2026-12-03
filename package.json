@@ -17,7 +17,7 @@
     "tasks",
     "goals"
   ],
-  "license": "UNLICENSED",
+  "license": "SEE LICENSE IN LICENSE",
   "author": "Eason Li",
   "engines": {
     "node": ">=18"
