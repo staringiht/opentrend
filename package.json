@@ -1,7 +1,7 @@
 {
   "name": "tend",
   "version": "0.6.1",
-  "description": "Tend：面向目标与任务的 Obsidian 工作台（第 1 阶段骨架）",
+  "description": "A workspace for goals and tasks.",
   "main": "main.js",
   "private": true,
   "scripts": {
