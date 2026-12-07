@@ -32,6 +32,7 @@ import { todayLocal } from './storage/date';
 import { openInboxPlanner } from './ui/inboxPlanner';
 import { openSearchPanel, openViewPalette, type PanelHandle } from './ui/panel';
 import { clearTaskLocate, requestTaskLocate } from './model/locate';
+import { appendIcon, setIcon } from './ui/dom';
 import type { TodoListId } from './model/smartList';
 
 export interface TendShellOptions {
@@ -115,7 +116,7 @@ export function mountTendShell(options: TendShellOptions): TendShell {
   brand.className = 'tend-brand';
   const logo = doc.createElement('span');
   logo.className = 'tend-logo';
-  logo.innerHTML = LOGO_ICON;
+  setIcon(logo, LOGO_ICON);
   const brandText = doc.createElement('span');
   brandText.className = 'tend-brand-text';
   const brandRow = doc.createElement('span');
@@ -172,7 +173,11 @@ export function mountTendShell(options: TendShellOptions): TendShell {
     button.className = 'tend-gbtn';
     button.setAttribute('aria-haspopup', 'menu');
     button.setAttribute('aria-expanded', 'false');
-    button.innerHTML = `<span class="tend-gbtn-label">${group.title}</span>${CHEVRON_ICON}`;
+    const groupLabel = doc.createElement('span');
+    groupLabel.className = 'tend-gbtn-label';
+    groupLabel.textContent = group.title;
+    button.append(groupLabel);
+    appendIcon(button, CHEVRON_ICON);
 
     const panel = doc.createElement('div');
     panel.className = 'tend-dd';
@@ -188,10 +193,19 @@ export function mountTendShell(options: TendShellOptions): TendShell {
       item.className = 'tend-nav-item';
       item.setAttribute('role', 'menuitem');
       item.setAttribute('data-tend-view', def.id);
-      item.innerHTML =
-        `<span class="tend-nav-ico">${VIEW_ICONS[def.id]}</span>` +
-        `<span class="tend-nav-text"><span class="tend-nav-title">${navTitleOf(def)}</span>` +
-        `<span class="tend-nav-hint">${def.hint}</span></span>`;
+      const navIcon = doc.createElement('span');
+      navIcon.className = 'tend-nav-ico';
+      setIcon(navIcon, VIEW_ICONS[def.id]);
+      const navText = doc.createElement('span');
+      navText.className = 'tend-nav-text';
+      const navTitle = doc.createElement('span');
+      navTitle.className = 'tend-nav-title';
+      navTitle.textContent = navTitleOf(def);
+      const navHint = doc.createElement('span');
+      navHint.className = 'tend-nav-hint';
+      navHint.textContent = def.hint;
+      navText.append(navTitle, navHint);
+      item.append(navIcon, navText);
       item.addEventListener('click', () => {
         closeAllGroups();
         setView(def.id);
@@ -242,7 +256,7 @@ export function mountTendShell(options: TendShellOptions): TendShell {
   searchButton.setAttribute('data-tend-search-open', '');
   searchButton.setAttribute('aria-label', '搜索任务（Cmd/Ctrl+K）');
   searchButton.setAttribute('title', '搜索任务（Cmd/Ctrl+K）');
-  searchButton.innerHTML = SEARCH_ICON;
+  setIcon(searchButton, SEARCH_ICON);
 
   const paletteButton = doc.createElement('button');
   paletteButton.type = 'button';
@@ -250,7 +264,7 @@ export function mountTendShell(options: TendShellOptions): TendShell {
   paletteButton.setAttribute('data-tend-palette-open', '');
   paletteButton.setAttribute('aria-label', '跳转到视图');
   paletteButton.setAttribute('title', '跳转到视图');
-  paletteButton.innerHTML = PALETTE_ICON;
+  setIcon(paletteButton, PALETTE_ICON);
 
   const skinButton = doc.createElement('button');
   skinButton.type = 'button';
@@ -429,8 +443,12 @@ export function mountTendShell(options: TendShellOptions): TendShell {
   });
 
   const renderSkinButton = (): void => {
-    skinButton.innerHTML =
-      `${SKIN_ICONS[skinMode]}<span class="tend-skin-label">${skinModeLabel(skinMode)}</span>`;
+    skinButton.replaceChildren();
+    appendIcon(skinButton, SKIN_ICONS[skinMode]);
+    const skinLabel = doc.createElement('span');
+    skinLabel.className = 'tend-skin-label';
+    skinLabel.textContent = skinModeLabel(skinMode);
+    skinButton.appendChild(skinLabel);
     skinButton.setAttribute('aria-label', `皮肤：${skinModeLabel(skinMode)}（点击切换）`);
     skinButton.setAttribute('title', `皮肤：${skinModeLabel(skinMode)}（点击切换）`);
     skinButton.setAttribute('data-tend-skin-mode', skinMode);

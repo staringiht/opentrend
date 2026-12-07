@@ -23,6 +23,7 @@ import {
 } from '../model/year';
 import { requestMonthFocus } from '../model/monthFocus';
 import { todayLocal } from '../storage/date';
+import { setIcon } from '../ui/dom';
 import type { ViewRenderer } from './types';
 
 const ARROW_ICON =
@@ -197,7 +198,7 @@ export const render: ViewRenderer = (container, ctx) => {
     fill.setAttribute('data-tend-year-ratio', String(card.month));
     fill.style.width = `${card.ratio}%`;
     // 条子跟完成数同口径：完成 0 就是空条，不再补一段「有数据」的短条。
-    if (card.done > 0) fill.style.minWidth = '4px';
+    if (card.done > 0) fill.classList.add('tend-year-barfill-min');
     bar.appendChild(fill);
 
     const detail = doc.createElement('div');
@@ -207,7 +208,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
     const arrow = doc.createElement('span');
     arrow.className = 'tend-year-arrow';
-    arrow.innerHTML = ARROW_ICON;
+    setIcon(arrow, ARROW_ICON);
 
     el.append(headEl, bar, detail, arrow);
 

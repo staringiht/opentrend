@@ -40,6 +40,7 @@ import {
 import { resolveProject } from '../model/todo';
 import { formatDuration } from '../model/day';
 import { todayLocal } from '../storage/date';
+import { setIcon } from '../ui/dom';
 import type { ViewRenderer } from './types';
 
 type CalendarMode = 'month' | 'week' | 'day';
@@ -477,7 +478,7 @@ export const render: ViewRenderer = (container, ctx) => {
       empty.setAttribute('data-tend-calendar-empty', '');
       const emptyIcon = doc.createElement('div');
       emptyIcon.className = 'tend-calendar-emptyico';
-      emptyIcon.innerHTML = CALENDAR_ICON;
+      setIcon(emptyIcon, CALENDAR_ICON);
       const emptyText = doc.createElement('p');
       emptyText.className = 'tend-calendar-emptytext';
       emptyText.textContent = '这一天没有任务、便签或里程碑';

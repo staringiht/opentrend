@@ -32,6 +32,7 @@ import {
 import { takeMonthFocus } from '../model/monthFocus';
 import { formatDuration } from '../model/day';
 import { parseDate, todayLocal } from '../storage/date';
+import { setIcon } from '../ui/dom';
 import type { ViewRenderer } from './types';
 
 const CHECK_ICON =
@@ -412,7 +413,7 @@ export const render: ViewRenderer = (container, ctx) => {
       'aria-label',
       entry.task.status === 'done' ? `取消完成：${entry.task.title}` : `完成：${entry.task.title}`,
     );
-    checkbox.innerHTML = CHECK_ICON;
+    setIcon(checkbox, CHECK_ICON);
     checkbox.addEventListener('click', (event) => {
       event.stopPropagation();
       void toggleTask(entry.task);

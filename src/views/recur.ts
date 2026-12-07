@@ -39,6 +39,7 @@ import type { TendRepository } from '../model/repository';
 import { parseDate, todayLocal } from '../storage/date';
 import { applyWhenDone } from '../storage/recurrence';
 import { createDatePicker, type DatePickerHandle } from '../ui/datePicker';
+import { setIcon, setIconText } from '../ui/dom';
 import type { ViewRenderer } from './types';
 
 /** 循环频率点选项：中文标签 → 现有解析器接受的英文表达式。 */
@@ -133,7 +134,7 @@ export const render: ViewRenderer = (container, ctx) => {
   sideHead.className = 'tend-pjside-head';
   const sideIcon = doc.createElement('span');
   sideIcon.className = 'tend-pjside-ico';
-  sideIcon.innerHTML = RULE_ICON;
+  setIcon(sideIcon, RULE_ICON);
   const sideTitle = doc.createElement('span');
   sideTitle.className = 'tend-pjside-title';
   sideTitle.textContent = '循环任务';
@@ -163,7 +164,7 @@ export const render: ViewRenderer = (container, ctx) => {
     button.setAttribute('data-tend-recur-filter', definition.id);
     const icon = doc.createElement('span');
     icon.className = 'tend-pjfilter-ico';
-    icon.innerHTML = FILTER_ICONS[definition.id];
+    setIcon(icon, FILTER_ICONS[definition.id]);
     const label = doc.createElement('span');
     label.className = 'tend-pjfilter-label';
     label.textContent = definition.label;
@@ -242,7 +243,7 @@ export const render: ViewRenderer = (container, ctx) => {
   const expandButton = doc.createElement('button');
   expandButton.type = 'button';
   expandButton.className = 'tend-pj-expand';
-  expandButton.innerHTML = `${RULE_ICON}<span>循环任务</span>`;
+  setIconText(expandButton, RULE_ICON, '循环任务');
   expandButton.hidden = true;
   expandButton.setAttribute('data-tend-recur-expand', '');
   expandButton.addEventListener('click', () => setSidebar(true));
@@ -466,7 +467,7 @@ export const render: ViewRenderer = (container, ctx) => {
     box.className = 'tend-rempty';
     const icon = doc.createElement('div');
     icon.className = 'tend-rempty-ico';
-    icon.innerHTML = CALENDAR_ICON;
+    setIcon(icon, CALENDAR_ICON);
     const text = doc.createElement('div');
     text.className = 'tend-rempty-text';
     const trulyEmpty = state.rules.length === 0;
@@ -509,7 +510,7 @@ export const render: ViewRenderer = (container, ctx) => {
     }
     const icon = doc.createElement('span');
     icon.className = 'tend-rcard-ico';
-    icon.innerHTML = RULE_ICON;
+    setIcon(icon, RULE_ICON);
     const name = doc.createElement('span');
     name.className = 'tend-rcard-name';
     name.textContent = rule.title?.trim() || '未命名循环任务';
@@ -592,7 +593,7 @@ export const render: ViewRenderer = (container, ctx) => {
     box.setAttribute('data-tend-recur-bulkblank', '');
     const field = doc.createElement('div');
     field.className = 'tend-rblank-ico';
-    field.innerHTML = FOLDER_ICON;
+    setIcon(field, FOLDER_ICON);
     const heading = doc.createElement('h4');
     heading.className = 'tend-rblank-title';
     heading.textContent = '批量操作';
@@ -610,7 +611,7 @@ export const render: ViewRenderer = (container, ctx) => {
     box.setAttribute('data-tend-recur-blank', '');
     const field = doc.createElement('div');
     field.className = 'tend-rblank-ico';
-    field.innerHTML = FOLDER_ICON;
+    setIcon(field, FOLDER_ICON);
     const heading = doc.createElement('h4');
     heading.className = 'tend-rblank-title';
     heading.textContent = '选择一个循环任务开始';
@@ -630,7 +631,7 @@ export const render: ViewRenderer = (container, ctx) => {
     heading.className = 'tend-rdet-title';
     const headIcon = doc.createElement('span');
     headIcon.className = 'tend-rdet-ico';
-    headIcon.innerHTML = RULE_ICON;
+    setIcon(headIcon, RULE_ICON);
     const headText = doc.createElement('span');
     headText.textContent = rule.title?.trim() || '未命名循环任务';
     heading.append(headIcon, headText, buildStatusBadge(rule, day));
@@ -1127,7 +1128,11 @@ function iconButton(
   button.className = className;
   button.setAttribute('title', label);
   button.setAttribute('aria-label', label);
-  button.innerHTML = inner;
+  if (inner.trimStart().startsWith('<svg')) {
+    setIcon(button, inner);
+  } else {
+    button.textContent = inner;
+  }
   return button;
 }
 

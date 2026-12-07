@@ -6,6 +6,7 @@
  * 选中任务后由调用方切到四象限并登记定位请求（见 model/locate.ts）。
  */
 import type { Task } from '../model/types';
+import { setIcon } from './dom';
 import type { TendRepository } from '../model/repository';
 import { VIEWS, type ViewId } from '../router';
 import { quadrantMeta } from '../model/todo';
@@ -130,7 +131,7 @@ export function openSearchPanel(options: SearchPanelOptions): PanelHandle {
   head.className = 'tend-panel-head';
   const icon = doc.createElement('span');
   icon.className = 'tend-panel-ico';
-  icon.innerHTML = SEARCH_ICON;
+  setIcon(icon, SEARCH_ICON);
   const input = doc.createElement('input');
   input.type = 'text';
   input.className = 'tend-panel-input';

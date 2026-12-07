@@ -44,6 +44,7 @@ import {
   reviewFailureMessage,
   reviewOutcomeMessage,
 } from '../review';
+import { setIcon, setIconText } from '../ui/dom';
 import type { ViewRenderer } from './types';
 
 const CHECK_ICON =
@@ -112,8 +113,12 @@ export const render: ViewRenderer = (container, ctx) => {
   const sub = doc.createElement('p');
   sub.className = 'tend-day-sub';
   // 原型用词：关键词加粗，不把 ⏳ / 📅 token 符号写进说明。
-  sub.innerHTML =
-    '按 <b>今日范围</b> + <b>目标日期</b> 聚合；未完成自动顺延（顺延次数 +1）';
+  sub.append('按 ');
+  const todayScope = doc.createElement('b');
+  todayScope.textContent = '今日范围';
+  const targetDate = doc.createElement('b');
+  targetDate.textContent = '目标日期';
+  sub.append(todayScope, ' + ', targetDate, ' 聚合；未完成自动顺延（顺延次数 +1）');
   headText.append(heading, sub);
 
   const actions = doc.createElement('div');
@@ -123,7 +128,7 @@ export const render: ViewRenderer = (container, ctx) => {
   addButton.type = 'button';
   addButton.className = 'tend-day-btn';
   addButton.setAttribute('data-tend-day-add', '');
-  addButton.innerHTML = `${PLUS_ICON}<span>任务</span>`;
+  setIconText(addButton, PLUS_ICON, '任务');
   addButton.setAttribute('title', '去四象限添加任务');
   addButton.addEventListener('click', () => addTask());
 
@@ -133,7 +138,7 @@ export const render: ViewRenderer = (container, ctx) => {
   focusButton.setAttribute('data-tend-day-focus', '');
   const focusIcon = doc.createElement('span');
   focusIcon.className = 'tend-day-btnico';
-  focusIcon.innerHTML = BOLT_ICON;
+  setIcon(focusIcon, BOLT_ICON);
   const focusLabel = doc.createElement('span');
   focusLabel.textContent = '专注';
   focusButton.append(focusIcon, focusLabel);
@@ -276,11 +281,13 @@ export const render: ViewRenderer = (container, ctx) => {
   empty.hidden = true;
   const emptyIcon = doc.createElement('div');
   emptyIcon.className = 'tend-day-emptyico';
-  emptyIcon.innerHTML =
+  setIcon(
+    emptyIcon,
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" ' +
-    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-    '<rect x="3.4" y="4.6" width="17.2" height="15.4" rx="3.2"/><path d="M3.4 9.4h17.2"/>' +
-    '<path d="M8.6 13.4h6.8M8.6 16.4h4.2"/></svg>';
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<rect x="3.4" y="4.6" width="17.2" height="15.4" rx="3.2"/><path d="M3.4 9.4h17.2"/>' +
+      '<path d="M8.6 13.4h6.8M8.6 16.4h4.2"/></svg>',
+  );
   const emptyText = doc.createElement('p');
   emptyText.className = 'tend-day-emptytext';
   emptyText.textContent = '今天没有任务，去四象限挑一件';
@@ -509,7 +516,7 @@ export const render: ViewRenderer = (container, ctx) => {
       'aria-label',
       task.status === 'done' ? `取消完成：${task.title}` : `完成：${task.title}`,
     );
-    checkbox.innerHTML = CHECK_ICON;
+    setIcon(checkbox, CHECK_ICON);
     checkbox.addEventListener('click', (event) => {
       event.stopPropagation();
       void toggleTask(task);
@@ -588,7 +595,7 @@ export const render: ViewRenderer = (container, ctx) => {
     focus.type = 'button';
     focus.className = 'tend-day-focus';
     focus.setAttribute('data-tend-day-task-focus', task.id);
-    focus.innerHTML = BOLT_ICON;
+    setIcon(focus, BOLT_ICON);
     const running = isTimerFor(task.id);
     focus.classList.toggle('tend-on', running);
     focus.setAttribute('aria-pressed', running ? 'true' : 'false');

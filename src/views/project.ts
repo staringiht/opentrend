@@ -74,6 +74,7 @@ import { formatEstimateLabel } from '../model/todo';
 import type { TendRepository } from '../model/repository';
 import { isDateString, todayLocal } from '../storage/date';
 import { createDatePicker, type DatePickerHandle } from '../ui/datePicker';
+import { appendIcon, setIcon, setIconText } from '../ui/dom';
 import type { ViewContext, ViewRenderer } from './types';
 
 /** 三个 Tab（F-79）。 */
@@ -252,7 +253,7 @@ export const render: ViewRenderer = (container, ctx) => {
   sideHead.className = 'tend-pjside-head';
   const sideIcon = doc.createElement('span');
   sideIcon.className = 'tend-pjside-ico';
-  sideIcon.innerHTML = PROJECT_ICON;
+  setIcon(sideIcon, PROJECT_ICON);
   const sideTitle = doc.createElement('span');
   sideTitle.className = 'tend-pjside-title';
   sideTitle.textContent = '项目管理';
@@ -279,7 +280,7 @@ export const render: ViewRenderer = (container, ctx) => {
     button.setAttribute('data-tend-filter', definition.id);
     const icon = doc.createElement('span');
     icon.className = 'tend-pjfilter-ico';
-    icon.innerHTML = FILTER_ICONS[definition.id];
+    setIcon(icon, FILTER_ICONS[definition.id]);
     const label = doc.createElement('span');
     label.className = 'tend-pjfilter-label';
     label.textContent = definition.label;
@@ -325,7 +326,12 @@ export const render: ViewRenderer = (container, ctx) => {
     button.className = 'tend-ptab';
     button.setAttribute('role', 'tab');
     button.setAttribute('data-tend-tab', tab.id);
-    button.innerHTML = `<span class="tend-ptab-ico">${TAB_ICONS[tab.id]}</span><span>${tab.label}</span>`;
+    const tabIcon = doc.createElement('span');
+    tabIcon.className = 'tend-ptab-ico';
+    setIcon(tabIcon, TAB_ICONS[tab.id]);
+    const tabLabel = doc.createElement('span');
+    tabLabel.textContent = tab.label;
+    button.append(tabIcon, tabLabel);
     button.addEventListener('click', () => {
       state.tab = tab.id;
       paint();
@@ -468,7 +474,7 @@ export const render: ViewRenderer = (container, ctx) => {
     top.className = 'tend-pjcard-top';
     const icon = doc.createElement('span');
     icon.className = 'tend-pjcard-icon';
-    icon.innerHTML = PROJECT_ICON;
+    setIcon(icon, PROJECT_ICON);
     const name = doc.createElement('span');
     name.className = 'tend-pjcard-name';
     name.textContent = project.name;
@@ -480,7 +486,7 @@ export const render: ViewRenderer = (container, ctx) => {
     del.setAttribute('data-tend-project-delete', project.id);
     del.setAttribute('title', '删除项目');
     del.setAttribute('aria-label', `删除项目：${project.name}`);
-    del.innerHTML = TRASH_ICON;
+    setIcon(del, TRASH_ICON);
     del.addEventListener('click', (event) => {
       event.stopPropagation();
       void confirmDelete(project);
@@ -588,7 +594,7 @@ export const render: ViewRenderer = (container, ctx) => {
     const icon = doc.createElement('span');
     icon.className = 'tend-pjhead-icon';
     icon.style.setProperty('--tend-pj-color', projectColor(project));
-    icon.innerHTML = PROJECT_ICON;
+    setIcon(icon, PROJECT_ICON);
     const info = doc.createElement('div');
     info.className = 'tend-pjhead-info';
     const heading = doc.createElement('h3');
@@ -670,7 +676,7 @@ export const render: ViewRenderer = (container, ctx) => {
     if (state.taskTableOpen) toggle.classList.add('tend-open');
     const toggleChevron = doc.createElement('span');
     toggleChevron.className = 'tend-ptable-toggle-chev';
-    toggleChevron.innerHTML = CHEVRON_ICON;
+    setIcon(toggleChevron, CHEVRON_ICON);
     const toggleLabel = doc.createElement('span');
     toggleLabel.className = 'tend-ptable-toggle-label';
     toggleLabel.textContent = '任务表';
@@ -723,7 +729,7 @@ export const render: ViewRenderer = (container, ctx) => {
       'aria-label',
       task.status === 'done' ? `取消完成：${task.title}` : `完成：${task.title}`,
     );
-    label.innerHTML = CHECK_ICON;
+    setIcon(label, CHECK_ICON);
     label.addEventListener('click', () => void toggleTask(task));
     const title = doc.createElement('span');
     title.className = 'tend-ptask-title';
@@ -821,7 +827,7 @@ export const render: ViewRenderer = (container, ctx) => {
     jump.className = 'tend-pjgtool';
     jump.setAttribute('data-tend-goal-jump-gantt', '');
     jump.setAttribute('title', '到任务视图查看甘特');
-    jump.innerHTML = `<span class="tend-pjgtool-ico">${CALENDAR_ICON}</span><span>甘特</span>`;
+    setIconText(jump, CALENDAR_ICON, '甘特', 'tend-pjgtool-ico');
     jump.addEventListener('click', () => {
       state.tab = 'tasks';
       paint();
@@ -839,7 +845,12 @@ export const render: ViewRenderer = (container, ctx) => {
     sort.setAttribute('data-tend-goal-sort', '');
     sort.setAttribute('title', '按目标层级排序：里程碑 → 年 → 季 → 月 → 周');
     sort.setAttribute('aria-pressed', state.goalSort === 'level' ? 'true' : 'false');
-    sort.innerHTML = `<span class="tend-pjgtool-ico">${SORT_ICON}</span><span>${state.goalSort === 'level' ? '已按层级' : '排序'}</span>`;
+    setIconText(
+      sort,
+      SORT_ICON,
+      state.goalSort === 'level' ? '已按层级' : '排序',
+      'tend-pjgtool-ico',
+    );
     if (state.goalSort === 'level') sort.classList.add('tend-on');
     sort.addEventListener('click', () => {
       state.goalSort = state.goalSort === 'level' ? 'manual' : 'level';
@@ -879,7 +890,7 @@ export const render: ViewRenderer = (container, ctx) => {
     today.className = 'tend-pjgtool tend-pjgtool-today';
     today.setAttribute('data-tend-goal-today', '');
     today.setAttribute('title', '回到今天');
-    today.innerHTML = `<span class="tend-pjgtool-ico">${CALENDAR_ICON}</span><span>今天</span>`;
+    setIconText(today, CALENDAR_ICON, '今天', 'tend-pjgtool-ico');
     today.addEventListener('click', () => {
       state.viewDate = null;
       toast(`已回到今天 ${formatGoalDate(todayLocal(now()))}`);
@@ -895,9 +906,10 @@ export const render: ViewRenderer = (container, ctx) => {
     button.type = 'button';
     button.className = 'tend-pjgtool tend-pjgtool-zoom';
     // 原型是放大镜图标（镜片里 − / +），不是文字减号/加号。
-    button.innerHTML = `<span class="tend-pjgtool-ico">${
-      label === '+' ? ZOOM_IN_ICON : ZOOM_OUT_ICON
-    }</span>`;
+    const zoomIcon = doc.createElement('span');
+    zoomIcon.className = 'tend-pjgtool-ico';
+    setIcon(zoomIcon, label === '+' ? ZOOM_IN_ICON : ZOOM_OUT_ICON);
+    button.appendChild(zoomIcon);
     button.setAttribute('title', title);
     button.setAttribute('aria-label', title);
     button.setAttribute('data-tend-goal-zoom-step', label === '+' ? 'in' : 'out');
@@ -946,7 +958,7 @@ export const render: ViewRenderer = (container, ctx) => {
       label.className = 'tend-pjglab';
       if (meta.id === 'week') label.classList.add('tend-pjglab-band');
       label.setAttribute('data-tend-layer-label', meta.id);
-      label.style.gridColumn = '1';
+      label.classList.add('tend-pjg-col-1');
       label.style.gridRow = String(rowIndex + 1);
       label.style.height = `${laneHeights[rowIndex]}px`;
       // 原型五层标签是纯文字、无圆点；对齐方式官方 OBT 图无法判定，保持现状不改。
@@ -960,7 +972,7 @@ export const render: ViewRenderer = (container, ctx) => {
       if (meta.id === 'week') lane.classList.add('tend-pjgrow-band');
       lane.setAttribute('data-tend-layer', meta.id);
       lane.style.setProperty('--tend-layer-color', meta.color);
-      lane.style.gridColumn = '2';
+      lane.classList.add('tend-pjg-col-2');
       lane.style.gridRow = String(rowIndex + 1);
       lane.style.height = `${laneHeights[rowIndex]}px`;
 
@@ -1008,14 +1020,12 @@ export const render: ViewRenderer = (container, ctx) => {
     const hoursPad = doc.createElement('div');
     hoursPad.className = 'tend-pjghours-label';
     hoursPad.setAttribute('aria-hidden', 'true');
-    hoursPad.style.gridColumn = '1';
-    hoursPad.style.gridRow = '6';
+    hoursPad.classList.add('tend-pjg-col-1', 'tend-pjg-row-6');
 
     // 3. 周轴（F-86）
     const daybar = doc.createElement('div');
     daybar.className = 'tend-pjdaybar';
-    daybar.style.gridColumn = '2';
-    daybar.style.gridRow = '6';
+    daybar.classList.add('tend-pjg-col-2', 'tend-pjg-row-6');
     days.forEach((day, index) => {
       const cell = doc.createElement('button');
       cell.type = 'button';
@@ -1045,14 +1055,12 @@ export const render: ViewRenderer = (container, ctx) => {
     const taskLabel = doc.createElement('div');
     taskLabel.className = 'tend-pjghours-label tend-pjgtask-label';
     taskLabel.textContent = '任务';
-    taskLabel.style.gridColumn = '1';
-    taskLabel.style.gridRow = '7';
+    taskLabel.classList.add('tend-pjg-col-1', 'tend-pjg-row-7');
 
     const taskRow = doc.createElement('div');
     taskRow.className = 'tend-pjtaskrow';
     taskRow.setAttribute('data-tend-taskrow', '');
-    taskRow.style.gridColumn = '2';
-    taskRow.style.gridRow = '7';
+    taskRow.classList.add('tend-pjg-col-2', 'tend-pjg-row-7');
     days.forEach((day, index) => {
       const cell = doc.createElement('div');
       cell.className = 'tend-pjtaskcell';
@@ -1097,8 +1105,7 @@ export const render: ViewRenderer = (container, ctx) => {
     hours.setAttribute('data-tend-hour-axis', '');
     hours.setAttribute('data-tend-hour-height', String(GANTT_HOUR_HEIGHT));
     hours.setAttribute('data-tend-hour-count', '24');
-    hours.style.gridColumn = '1';
-    hours.style.gridRow = '8';
+    hours.classList.add('tend-pjg-col-1', 'tend-pjg-row-8');
     hours.style.height = `${gridHeight}px`;
     hours.style.setProperty('--tend-gantt-hours', `${gridHeight}px`);
     // 0..24 共 7 个刻度（0/4/8/12/16/20/24），24:00 明确落在轴末端。
@@ -1118,8 +1125,7 @@ export const render: ViewRenderer = (container, ctx) => {
     grid.setAttribute('data-tend-hourgrid', '');
     grid.setAttribute('data-tend-hour-height', String(GANTT_HOUR_HEIGHT));
     grid.setAttribute('data-tend-hour-count', '24');
-    grid.style.gridColumn = '2';
-    grid.style.gridRow = '8';
+    grid.classList.add('tend-pjg-col-2', 'tend-pjg-row-8');
     grid.style.height = `${gridHeight}px`;
     grid.style.setProperty('--tend-gantt-hours', `${gridHeight}px`);
     days.forEach((day, index) => {
@@ -1147,8 +1153,6 @@ export const render: ViewRenderer = (container, ctx) => {
       pointer.className = 'tend-pjnow';
       pointer.setAttribute('data-tend-now', '');
       pointer.style.left = `${(((todayIndex + 0.5) / 7) * 100).toFixed(3)}%`;
-      pointer.style.top = '0';
-      pointer.style.bottom = '0';
       const capsule = doc.createElement('span');
       capsule.className = 'tend-pjnow-capsule';
       capsule.textContent = `${pad2(nowDate.getHours())}:${pad2(nowDate.getMinutes())}`;
@@ -1321,7 +1325,7 @@ export const render: ViewRenderer = (container, ctx) => {
     fab.setAttribute('title', state.ganttCollapsed ? '展开甘特' : '收起甘特');
     fab.setAttribute('aria-label', state.ganttCollapsed ? '展开甘特' : '收起甘特');
     fab.setAttribute('aria-expanded', state.ganttCollapsed ? 'false' : 'true');
-    fab.innerHTML = CHEVRON_ICON;
+    setIcon(fab, CHEVRON_ICON);
     fab.classList.toggle('tend-collapsed', state.ganttCollapsed);
     fab.addEventListener('click', () => {
       state.ganttCollapsed = !state.ganttCollapsed;
@@ -1367,7 +1371,7 @@ export const render: ViewRenderer = (container, ctx) => {
     sum.textContent = `${averageProgress(levelGoals)}%`;
     const chev = doc.createElement('span');
     chev.className = 'tend-pjgchev';
-    chev.innerHTML = open ? CHEV_DOWN_ICON : CHEV_RIGHT_ICON;
+    setIcon(chev, open ? CHEV_DOWN_ICON : CHEV_RIGHT_ICON);
     const add = doc.createElement('button');
     add.type = 'button';
     add.className = 'tend-pjgadd';
@@ -1443,7 +1447,7 @@ export const render: ViewRenderer = (container, ctx) => {
     tick.setAttribute('role', 'checkbox');
     tick.setAttribute('aria-checked', goal.status === 'done' ? 'true' : 'false');
     tick.setAttribute('aria-label', goal.status === 'done' ? `取消完成：${goal.title}` : `完成：${goal.title}`);
-    tick.innerHTML = CHECK_ICON;
+    setIcon(tick, CHECK_ICON);
     tick.style.setProperty('--tend-tick-color', color);
     tick.addEventListener('click', () => void toggleGoal(goal));
     const name = doc.createElement('button');
@@ -1476,7 +1480,7 @@ export const render: ViewRenderer = (container, ctx) => {
     del.setAttribute('data-tend-goal-delete', goal.id);
     del.setAttribute('title', '删除目标');
     del.setAttribute('aria-label', `删除目标：${goal.title}`);
-    del.innerHTML = TRASH_ICON;
+    setIcon(del, TRASH_ICON);
     del.addEventListener('click', () => void confirmDeleteGoal(goal));
 
     const progress = doc.createElement('div');
@@ -1764,7 +1768,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
     const icon = doc.createElement('span');
     icon.className = 'tend-pjinfo-icon';
-    icon.innerHTML = PROJECT_ICON;
+    setIcon(icon, PROJECT_ICON);
 
     const titleBox = doc.createElement('div');
     titleBox.className = 'tend-pjinfo-titlebox';
@@ -1799,9 +1803,15 @@ export const render: ViewRenderer = (container, ctx) => {
     statusButton.setAttribute('data-tend-status', project.status);
     statusButton.setAttribute('title', '点击切换状态：进行中 → 已归档 → 已关闭');
     statusButton.setAttribute('aria-label', `项目状态：${projectStatusLabel(project.status)}（点击切换）`);
-    statusButton.innerHTML =
-      `<span class="tend-pjstatus-dot"></span><span class="tend-pjstatus-label">${projectStatusLabel(project.status)}</span>` +
-      '<span class="tend-pjstatus-car">▾</span>';
+    const statusDot = doc.createElement('span');
+    statusDot.className = 'tend-pjstatus-dot';
+    const statusLabel = doc.createElement('span');
+    statusLabel.className = 'tend-pjstatus-label';
+    statusLabel.textContent = projectStatusLabel(project.status);
+    const statusCar = doc.createElement('span');
+    statusCar.className = 'tend-pjstatus-car';
+    statusCar.textContent = '▾';
+    statusButton.append(statusDot, statusLabel, statusCar);
     statusButton.addEventListener('click', () => void cycleStatus(project));
 
     const elapsedText = doc.createElement('span');
@@ -1880,7 +1890,13 @@ export const render: ViewRenderer = (container, ctx) => {
     schedule.className = 'tend-pjpanel tend-pjschedule';
     const scheduleHead = doc.createElement('div');
     scheduleHead.className = 'tend-pjsech';
-    scheduleHead.innerHTML = `${INFO_ICON}<span>排期</span><span class="tend-pjopt">可选</span>`;
+    appendIcon(scheduleHead, INFO_ICON);
+    const scheduleTitle = doc.createElement('span');
+    scheduleTitle.textContent = '排期';
+    const scheduleOpt = doc.createElement('span');
+    scheduleOpt.className = 'tend-pjopt';
+    scheduleOpt.textContent = '可选';
+    scheduleHead.append(scheduleTitle, scheduleOpt);
     const fields = doc.createElement('div');
     fields.className = 'tend-pjfrow';
     fields.append(
@@ -1897,7 +1913,14 @@ export const render: ViewRenderer = (container, ctx) => {
     goalCard.className = 'tend-pjpanel tend-pjgoalcard';
     const goalHead = doc.createElement('div');
     goalHead.className = 'tend-pjsech';
-    goalHead.innerHTML = `${INFO_ICON}<span>项目目标</span><span class="tend-pjopt" data-tend-goal-count>${(project.goal ?? '').length} 字</span>`;
+    appendIcon(goalHead, INFO_ICON);
+    const goalTitle = doc.createElement('span');
+    goalTitle.textContent = '项目目标';
+    const goalCountBadge = doc.createElement('span');
+    goalCountBadge.className = 'tend-pjopt';
+    goalCountBadge.setAttribute('data-tend-goal-count', '');
+    goalCountBadge.textContent = `${(project.goal ?? '').length} 字`;
+    goalHead.append(goalTitle, goalCountBadge);
     const goalInput = doc.createElement('textarea');
     goalInput.className = 'tend-pjgoal';
     goalInput.setAttribute('data-tend-goal', '');
@@ -1916,8 +1939,11 @@ export const render: ViewRenderer = (container, ctx) => {
     footer.className = 'tend-pjfoot';
     const createdItem = doc.createElement('div');
     createdItem.className = 'tend-pjfoot-item';
-    createdItem.innerHTML =
-      `<b>创建时间</b><span>${created ? formatCreatedAt(project.createdAt) : '未知'}</span>`;
+    const createdLabel = doc.createElement('b');
+    createdLabel.textContent = '创建时间';
+    const createdValue = doc.createElement('span');
+    createdValue.textContent = created ? formatCreatedAt(project.createdAt) : '未知';
+    createdItem.append(createdLabel, createdValue);
     const idItem = doc.createElement('div');
     idItem.className = 'tend-pjfoot-item';
     const idLabel = doc.createElement('b');
@@ -1935,11 +1961,22 @@ export const render: ViewRenderer = (container, ctx) => {
   function buildProgressStat(stats: ReturnType<typeof projectTaskStats>): HTMLElement {
     const box = doc.createElement('div');
     box.className = 'tend-pjstat';
-    box.innerHTML =
-      '<div class="tend-pjstat-head">任务进度</div>' +
-      `<div class="tend-pjstat-big">${stats.done}<i>/ ${stats.total}</i></div>` +
-      '<div class="tend-pjstat-bar"><i></i></div>' +
-      `<div class="tend-pjstat-foot">完成 ${stats.done} · 未完成 ${stats.open}</div>`;
+    const head = doc.createElement('div');
+    head.className = 'tend-pjstat-head';
+    head.textContent = '任务进度';
+    const big = doc.createElement('div');
+    big.className = 'tend-pjstat-big';
+    big.textContent = String(stats.done);
+    const total = doc.createElement('i');
+    total.textContent = `/ ${stats.total}`;
+    big.appendChild(total);
+    const bar = doc.createElement('div');
+    bar.className = 'tend-pjstat-bar';
+    bar.appendChild(doc.createElement('i'));
+    const foot = doc.createElement('div');
+    foot.className = 'tend-pjstat-foot';
+    foot.textContent = `完成 ${stats.done} · 未完成 ${stats.open}`;
+    box.append(head, big, bar, foot);
     const fill = box.querySelector<HTMLElement>('.tend-pjstat-bar i');
     if (fill) fill.style.width = `${stats.percent}%`;
     return box;
@@ -1949,14 +1986,43 @@ export const render: ViewRenderer = (container, ctx) => {
     const hours = plannedHours(tasks);
     const box = doc.createElement('div');
     box.className = 'tend-pjstat';
-    box.innerHTML =
-      '<div class="tend-pjstat-head">时长（小时）</div>' +
-      '<div class="tend-pjhours">' +
-      `<div class="tend-pjhrow"><span class="nm">规划</span><span class="tb"><i style="width:${hours > 0 ? 100 : 0}%"></i></span><span class="vl">${formatHours(hours)}h</span></div>` +
-      '<div class="tend-pjhrow"><span class="nm">实际</span><span class="tb real"><i style="width:0%"></i></span><span class="vl">0h</span></div>' +
-      '</div>' +
-      '<div class="tend-pjstat-foot">规划来自任务估时；仓库暂无实际工时记录</div>';
+    const head = doc.createElement('div');
+    head.className = 'tend-pjstat-head';
+    head.textContent = '时长（小时）';
+    const rows = doc.createElement('div');
+    rows.className = 'tend-pjhours';
+    rows.append(
+      buildHoursRow('规划', hours > 0 ? 100 : 0, `${formatHours(hours)}h`),
+      buildHoursRow('实际', 0, '0h', true),
+    );
+    const foot = doc.createElement('div');
+    foot.className = 'tend-pjstat-foot';
+    foot.textContent = '规划来自任务估时；仓库暂无实际工时记录';
+    box.append(head, rows, foot);
     return box;
+  }
+
+  function buildHoursRow(
+    name: string,
+    width: number,
+    value: string,
+    real = false,
+  ): HTMLElement {
+    const row = doc.createElement('div');
+    row.className = 'tend-pjhrow';
+    const nm = doc.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = name;
+    const tb = doc.createElement('span');
+    tb.className = real ? 'tb real' : 'tb';
+    const fill = doc.createElement('i');
+    fill.style.width = `${width}%`;
+    tb.appendChild(fill);
+    const vl = doc.createElement('span');
+    vl.className = 'vl';
+    vl.textContent = value;
+    row.append(nm, tb, vl);
+    return row;
   }
 
   function buildSpanStat(project: Project, today: string): HTMLElement {
@@ -2062,7 +2128,13 @@ export const render: ViewRenderer = (container, ctx) => {
     panel.setAttribute('data-tend-review', project.id);
     const head = doc.createElement('div');
     head.className = 'tend-pjsech';
-    head.innerHTML = `${INFO_ICON}<span>定期回顾</span><span class="tend-pjopt">可选</span>`;
+    appendIcon(head, INFO_ICON);
+    const reviewTitle = doc.createElement('span');
+    reviewTitle.textContent = '定期回顾';
+    const reviewOpt = doc.createElement('span');
+    reviewOpt.className = 'tend-pjopt';
+    reviewOpt.textContent = '可选';
+    head.append(reviewTitle, reviewOpt);
     const fields = doc.createElement('div');
     fields.className = 'tend-pjfrow tend-pjreviewrow';
 
@@ -2635,7 +2707,11 @@ function iconButton(doc: Document, className: string, label: string, inner: stri
   button.className = className;
   button.setAttribute('title', label);
   button.setAttribute('aria-label', label);
-  button.innerHTML = inner;
+  if (inner.trimStart().startsWith('<svg')) {
+    setIcon(button, inner);
+  } else {
+    button.textContent = inner;
+  }
   return button;
 }
 

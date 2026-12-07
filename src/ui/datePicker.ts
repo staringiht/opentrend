@@ -22,6 +22,7 @@ import {
   todayLocal,
   weekdayOf,
 } from '../storage/date';
+import { setIcon } from './dom';
 
 /** 日期值的来源，便于调用方区分键入 / 点选 / 清空。 */
 export type DatePickerChangeSource = 'pick' | 'clear' | 'type';
@@ -127,7 +128,7 @@ export function createDatePicker(options: DatePickerOptions): DatePickerHandle {
   toggle.setAttribute('data-tend-dp-toggle', '');
   toggle.setAttribute('aria-label', `打开${options.label}日历`);
   toggle.setAttribute('aria-expanded', 'false');
-  toggle.innerHTML = CALENDAR_ICON;
+  setIcon(toggle, CALENDAR_ICON);
 
   let clearButton: HTMLButtonElement | null = null;
   if (options.clearable) {
@@ -162,7 +163,7 @@ export function createDatePicker(options: DatePickerOptions): DatePickerHandle {
   prevButton.className = 'tend-dp-nav';
   prevButton.setAttribute('data-tend-dp-prev', '');
   prevButton.setAttribute('aria-label', '上一个月');
-  prevButton.innerHTML = CHEVRON_LEFT;
+  setIcon(prevButton, CHEVRON_LEFT);
 
   const title = doc.createElement('span');
   title.className = 'tend-dp-title';
@@ -174,7 +175,7 @@ export function createDatePicker(options: DatePickerOptions): DatePickerHandle {
   nextButton.className = 'tend-dp-nav';
   nextButton.setAttribute('data-tend-dp-next', '');
   nextButton.setAttribute('aria-label', '下一个月');
-  nextButton.innerHTML = CHEVRON_RIGHT;
+  setIcon(nextButton, CHEVRON_RIGHT);
 
   head.append(prevButton, title, nextButton);
 

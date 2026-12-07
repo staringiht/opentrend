@@ -29,7 +29,7 @@ export class DonateModal extends Modal {
   }
 
   onOpen(): void {
-    this.setTitle(DONATE_TITLE);
+    this.titleEl.textContent = DONATE_TITLE;
     const { contentEl, modalEl } = this;
     modalEl.addClass('tend-donate-window');
     contentEl.empty();

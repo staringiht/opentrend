@@ -6,17 +6,33 @@
  * 所以 API 行为以「够壳跑起来」为准，不模拟 vault / metadataCache / 编辑器。
  */
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
+/** 预览 shim 总是按最新 API 工作；正式插件里由 Obsidian 真实实现。 */
+export function requireApiVersion(_version: string): boolean {
+  return true;
+}
+
+interface DomElementOptions {
+  text?: string;
+  cls?: string;
+  attr?: Record<string, unknown>;
+}
+
+/** Obsidian 给 HTMLElement 挂的便捷方法；只在预览页补到原型上。 */
+type ObsidianDomElement = Omit<HTMLElement, 'createEl' | 'createDiv' | 'createSpan'> & {
+  createEl(tag: string, options?: DomElementOptions): HTMLElement;
+  createDiv(options?: DomElementOptions): HTMLElement;
+  createSpan(options?: DomElementOptions): HTMLElement;
+};
 
 /**
- * Obsidian 给 HTMLElement / DocumentFragment 挂了一批便捷方法，
+ * Obsidian 给 HTMLElement 挂了一批便捷方法，
  * 插件代码（含 main.ts 的 contentEl.empty()）依赖它们。
  * 预览环境需要在 shim 加载时补上，且只影响本页。
  */
 export function installDomExtensions(): void {
   if (typeof HTMLElement === 'undefined') return;
-  const proto = HTMLElement.prototype as any;
-  if (proto.empty) return;
+  const proto = HTMLElement.prototype as unknown as ObsidianDomElement;
+  if ((proto as unknown as { empty?: unknown }).empty !== undefined) return;
 
   proto.empty = function empty(): void {
     while (this.firstChild) this.removeChild(this.firstChild);
@@ -40,7 +56,7 @@ export function installDomExtensions(): void {
   proto.setAttr = function setAttr(name: string, value: string): void {
     this.setAttribute(name, value);
   };
-  proto.createEl = function createEl(tag: string, options?: any): HTMLElement {
+  proto.createEl = function createEl(tag: string, options?: DomElementOptions): HTMLElement {
     const el = document.createElement(tag);
     if (options?.text) el.textContent = options.text;
     if (options?.cls) el.className = options.cls;
@@ -52,10 +68,10 @@ export function installDomExtensions(): void {
     this.appendChild(el);
     return el;
   };
-  proto.createDiv = function createDiv(options?: any): HTMLElement {
+  proto.createDiv = function createDiv(options?: DomElementOptions): HTMLElement {
     return this.createEl('div', options);
   };
-  proto.createSpan = function createSpan(options?: any): HTMLElement {
+  proto.createSpan = function createSpan(options?: DomElementOptions): HTMLElement {
     return this.createEl('span', options);
   };
   proto.detach = function detach(): void {
@@ -66,7 +82,7 @@ export function installDomExtensions(): void {
 installDomExtensions();
 
 
-type Listener = (...args: any[]) => any;
+type Listener = (...args: never[]) => unknown;
 
 /** 极简事件总线，模拟 Obsidian 的 Events。 */
 export class Events {
@@ -86,8 +102,10 @@ export class Events {
     this.off(ref.name, ref.callback);
   }
 
-  trigger(name: string, ...args: any[]): void {
-    for (const callback of this.handlers.get(name) ?? []) callback(...args);
+  trigger(name: string, ...args: unknown[]): void {
+    for (const callback of this.handlers.get(name) ?? []) {
+      (callback as (...values: unknown[]) => unknown)(...args);
+    }
   }
 }
 
@@ -162,7 +180,7 @@ export class Workspace extends Events {
 
   getLeavesOfType(type: string): WorkspaceLeaf[] {
     return this.leaves.filter(
-      (leaf) => leaf.view?.getViewType() === type || leaf.getViewState().type === type,
+      (leaf) => leaf.view?.getViewType?.() === type || leaf.getViewState().type === type,
     );
   }
 
@@ -215,13 +233,22 @@ export class App {
   }
 }
 
+/** 预览里 leaf 持有的最小视图形状；真实 ItemView 结构性满足它。 */
+interface ShimView {
+  containerEl?: HTMLElement;
+  file?: { path: string };
+  onOpen?(): void | Promise<void>;
+  onClose?(): void | Promise<void>;
+  getViewType?(): string;
+}
+
 /** 模拟 WorkspaceLeaf。 */
 export class WorkspaceLeaf {
-  view: any = null;
+  view: ShimView | null = null;
   /** 最近一次 setViewState 收到的类型；恢复中的 leaf 可能已有类型但 view 还没构造完。 */
   private viewStateType: string | null = null;
   /** 最近一次 setEphemeralState 的状态；预览里用它做「定位到行」的可见反馈。 */
-  ephemeralState: any = null;
+  ephemeralState: { line?: number } | null = null;
 
   /** 真实 Obsidian 的 leaf 也有 containerEl；预览页用它把视图挂到宿主里。 */
   get containerEl(): HTMLElement | undefined {
@@ -239,7 +266,7 @@ export class WorkspaceLeaf {
 
   openedPath: string | null = null;
 
-  setEphemeralState(state: any): void {
+  setEphemeralState(state: { line?: number } | null): void {
     this.ephemeralState = state;
     // 预览没有编辑器：用一个可见的小浮条显示「源笔记 + 第 N 行」，
     // 证明点条目真的定位到了源笔记，而不是只弹一句提示。
@@ -284,7 +311,7 @@ export class WorkspaceLeaf {
   }
 }
 
-const viewFactories = new Map<string, (leaf: WorkspaceLeaf) => any>();
+const viewFactories = new Map<string, (leaf: WorkspaceLeaf) => ShimView>();
 
 /** 模拟 View / ItemView。 */
 export abstract class ItemView {
@@ -319,7 +346,7 @@ export abstract class ItemView {
     /* 子类覆写 */
   }
 
-  addAction(_icon: string, _title: string, _callback: (evt: MouseEvent) => any): HTMLElement {
+  addAction(_icon: string, _title: string, _callback: (evt: MouseEvent) => unknown): HTMLElement {
     const button = document.createElement('button');
     this.containerEl.appendChild(button);
     return button;
@@ -332,7 +359,7 @@ export class Plugin extends Events {
   manifest = { id: 'tend', name: 'Tend', version: '0.0.0' };
   private data: unknown = null;
   /** 已注册命令；预览 / 测试用于确认命令面板条目。 */
-  readonly commands: Array<{ id: string; name: string; callback: () => any }> = [];
+  readonly commands: Array<{ id: string; name: string; callback: () => unknown }> = [];
 
   constructor(app?: App, manifest?: { id: string; name: string; version: string }) {
     super();
@@ -340,15 +367,15 @@ export class Plugin extends Events {
     if (manifest) this.manifest = manifest;
   }
 
-  registerView(type: string, factory: (leaf: WorkspaceLeaf) => any): void {
+  registerView(type: string, factory: (leaf: WorkspaceLeaf) => ShimView): void {
     viewFactories.set(type, factory);
   }
 
-  addRibbonIcon(_icon: string, _title: string, _callback: (evt: MouseEvent) => any): HTMLElement {
+  addRibbonIcon(_icon: string, _title: string, _callback: (evt: MouseEvent) => unknown): HTMLElement {
     return document.createElement('div');
   }
 
-  addCommand(command: { id: string; name: string; callback: () => any }): void {
+  addCommand(command: { id: string; name: string; callback: () => unknown }): void {
     this.commands.push(command);
   }
 
@@ -368,7 +395,7 @@ export class Plugin extends Events {
     /* 空实现 */
   }
 
-  register(_cleanup: () => any): void {
+  register(_cleanup: () => unknown): void {
     /* 空实现 */
   }
 }
@@ -410,6 +437,30 @@ export class Notice {
   }
 }
 
+/** 预览用 Setting 控件的最小链式形状。 */
+interface ShimDropdown {
+  addOption(value: string, label: string): ShimDropdown;
+  setValue(value: string): ShimDropdown;
+  onChange(handler: (value: string) => unknown): ShimDropdown;
+}
+
+interface ShimText {
+  setValue(value: string): ShimText;
+  setPlaceholder(value: string): ShimText;
+  onChange(handler: (value: string) => unknown): ShimText;
+}
+
+interface ShimToggle {
+  setValue(value: boolean): ShimToggle;
+  onChange(handler: (value: boolean) => unknown): ShimToggle;
+}
+
+interface ShimButton {
+  setButtonText(label: string): ShimButton;
+  setCta(): ShimButton;
+  onClick(handler: () => unknown): ShimButton;
+}
+
 /** 模拟 Setting：链式 API，够设置页用。 */
 export class Setting {
   settingEl: HTMLElement;
@@ -445,7 +496,7 @@ export class Setting {
     return this;
   }
 
-  addDropdown(callback: (dropdown: any) => any): this {
+  addDropdown(callback: (dropdown: ShimDropdown) => unknown): this {
     const select = document.createElement('select');
     const dropdown = {
       addOption(value: string, label: string) {
@@ -459,7 +510,7 @@ export class Setting {
         select.value = value;
         return dropdown;
       },
-      onChange(handler: (value: string) => any) {
+      onChange(handler: (value: string) => unknown) {
         select.addEventListener('change', () => handler(select.value));
         return dropdown;
       },
@@ -469,7 +520,7 @@ export class Setting {
     return this;
   }
 
-  addText(callback: (text: any) => any): this {
+  addText(callback: (text: ShimText) => unknown): this {
     const input = document.createElement('input');
     const text = {
       setValue(value: string) {
@@ -480,7 +531,7 @@ export class Setting {
         input.placeholder = value;
         return text;
       },
-      onChange(handler: (value: string) => any) {
+      onChange(handler: (value: string) => unknown) {
         input.addEventListener('input', () => handler(input.value));
         return text;
       },
@@ -490,7 +541,7 @@ export class Setting {
     return this;
   }
 
-  addToggle(callback: (toggle: any) => any): this {
+  addToggle(callback: (toggle: ShimToggle) => unknown): this {
     const input = document.createElement('input');
     input.type = 'checkbox';
     const toggle = {
@@ -498,7 +549,7 @@ export class Setting {
         input.checked = value;
         return toggle;
       },
-      onChange(handler: (value: boolean) => any) {
+      onChange(handler: (value: boolean) => unknown) {
         input.addEventListener('change', () => handler(input.checked));
         return toggle;
       },
@@ -508,7 +559,7 @@ export class Setting {
     return this;
   }
 
-  addButton(callback: (button: any) => any): this {
+  addButton(callback: (button: ShimButton) => unknown): this {
     const el = document.createElement('button');
     const button = {
       setButtonText(label: string) {
@@ -519,7 +570,7 @@ export class Setting {
         el.classList.add('mod-cta');
         return button;
       },
-      onClick(handler: () => any) {
+      onClick(handler: () => unknown) {
         el.addEventListener('click', handler);
         return button;
       },

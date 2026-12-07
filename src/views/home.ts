@@ -7,6 +7,7 @@
  * 数据边界：便签与任务全部走 `TendRepository`，订阅 onChange 刷新；
  * 时间由壳的全局时钟驱动，视图卸载时取消订阅。
  */
+import { setIcon, setIconText } from '../ui/dom';
 import type { ViewRenderer } from './types';
 import type { Note, Task } from '../model/types';
 import {
@@ -97,7 +98,10 @@ export const render: ViewRenderer = (container, ctx) => {
 
   const tlHead = doc.createElement('h2');
   tlHead.className = 'tend-tl-head';
-  tlHead.innerHTML = '<i></i><span>便签时间线</span>';
+  const tlHeadDot = doc.createElement('i');
+  const tlHeadLabel = doc.createElement('span');
+  tlHeadLabel.textContent = '便签时间线';
+  tlHead.append(tlHeadDot, tlHeadLabel);
 
   const canvas = doc.createElement('div');
   canvas.className = 'tend-tl-canvas';
@@ -141,7 +145,7 @@ export const render: ViewRenderer = (container, ctx) => {
   empty.hidden = true;
   const emptyIcon = doc.createElement('div');
   emptyIcon.className = 'tend-tl-empty-icon';
-  emptyIcon.innerHTML = PENCIL_ICON;
+  setIcon(emptyIcon, PENCIL_ICON);
   const emptyTitle = doc.createElement('div');
   emptyTitle.className = 'tend-tl-empty-title';
   emptyTitle.textContent = '双击任意位置创建便签';
@@ -481,7 +485,7 @@ export const render: ViewRenderer = (container, ctx) => {
       const deleteButton = doc.createElement('button');
       deleteButton.type = 'button';
       deleteButton.className = 'tend-modal-btn tend-modal-btn-danger tend-modal-btn-start';
-      deleteButton.innerHTML = `${TRASH_ICON}<span>删除</span>`;
+      setIconText(deleteButton, TRASH_ICON, '删除');
       deleteButton.addEventListener('click', () => {
         handle.close();
         void removeNote(note);

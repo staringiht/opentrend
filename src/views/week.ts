@@ -27,6 +27,7 @@ import {
 } from '../model/week';
 import { formatDuration } from '../model/day';
 import { todayLocal } from '../storage/date';
+import { setIcon } from '../ui/dom';
 import {
   openWeeklyReviewNote,
   reviewFailureMessage,
@@ -270,7 +271,7 @@ export const render: ViewRenderer = (container, ctx) => {
       add.setAttribute('aria-label', `在 ${column.weekday} ${column.shortDate} 添加任务`);
       add.setAttribute('title', `在 ${column.weekday} ${column.shortDate} 添加任务`);
       // 原型底栏只有一枚「＋」，不带「添加」二字。
-      add.innerHTML = PLUS_ICON;
+      setIcon(add, PLUS_ICON);
       add.addEventListener('click', () => {
         state.addingDate = column.date;
         paint();
@@ -347,7 +348,7 @@ export const render: ViewRenderer = (container, ctx) => {
       'aria-label',
       task.status === 'done' ? `取消完成：${task.title}` : `完成：${task.title}`,
     );
-    checkbox.innerHTML = CHECK_ICON;
+    setIcon(checkbox, CHECK_ICON);
     checkbox.addEventListener('click', (event) => {
       event.stopPropagation();
       void toggleTask(task);

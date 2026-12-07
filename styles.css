@@ -3542,6 +3542,27 @@
 .tend-root .tend-pjgantt[hidden] {
   display: none;
 }
+/* 甘特网格定位：静态 grid 行列用类名，动态行高 / 列宽仍走内联变量。 */
+.tend-root .tend-pjg-col-1 {
+  grid-column: 1;
+}
+
+.tend-root .tend-pjg-col-2 {
+  grid-column: 2;
+}
+
+.tend-root .tend-pjg-row-6 {
+  grid-row: 6;
+}
+
+.tend-root .tend-pjg-row-7 {
+  grid-row: 7;
+}
+
+.tend-root .tend-pjg-row-8 {
+  grid-row: 8;
+}
+
 .tend-root .tend-pjglab {
   display: flex;
   align-items: center;
@@ -6320,9 +6341,14 @@
   display: block;
   height: 100%;
   min-width: 0;
+  /* 完成数 > 0 时留 4px 可见起点；原先由内联 style.minWidth 写死。 */
   border-radius: 4px;
   background: linear-gradient(90deg, var(--tend-accent-soft), var(--tend-accent));
   transition: width 120ms ease-out;
+}
+
+.tend-root .tend-year-barfill.tend-year-barfill-min {
+  min-width: 4px;
 }
 
 .tend-root .tend-year-detail {

@@ -40,6 +40,7 @@ import {
 } from '../model/smartList';
 import { todayLocal } from '../storage/date';
 import { openTaskEditor } from '../ui/taskEditor';
+import { setIcon, setIconText } from '../ui/dom';
 import type { ViewRenderer } from './types';
 
 const CHECK_ICON =
@@ -257,7 +258,7 @@ export const render: ViewRenderer = (container, ctx) => {
   unassignedAdd.type = 'button';
   unassignedAdd.className = 'tend-todo-qadd';
   unassignedAdd.setAttribute('data-tend-add', UNASSIGNED_TARGET);
-  unassignedAdd.innerHTML = `${PLUS_ICON}<span>添加</span>`;
+  setIconText(unassignedAdd, PLUS_ICON, '添加');
   unassignedAdd.addEventListener('click', () => {
     state.pending = null;
     renderTarget();
@@ -268,14 +269,14 @@ export const render: ViewRenderer = (container, ctx) => {
   unassignedScan.type = 'button';
   unassignedScan.className = 'tend-todo-qadd';
   unassignedScan.setAttribute('data-tend-scan', '');
-  unassignedScan.innerHTML = `${SCAN_ICON}<span>扫描</span>`;
+  setIconText(unassignedScan, SCAN_ICON, '扫描');
   unassignedScan.addEventListener('click', () => void scanAll());
 
   const unassignedDeleteDone = doc.createElement('button');
   unassignedDeleteDone.type = 'button';
   unassignedDeleteDone.className = 'tend-todo-qadd';
   unassignedDeleteDone.setAttribute('data-tend-delete-done', '');
-  unassignedDeleteDone.innerHTML = `${DELETE_ICON}<span>删除已完成</span>`;
+  setIconText(unassignedDeleteDone, DELETE_ICON, '删除已完成');
   unassignedDeleteDone.disabled = true;
   unassignedDeleteDone.addEventListener('click', () => void deleteCompletedUnassigned());
 
@@ -325,7 +326,7 @@ export const render: ViewRenderer = (container, ctx) => {
     add.type = 'button';
     add.className = 'tend-todo-qadd';
     add.setAttribute('data-tend-add', meta.id);
-    add.innerHTML = `${PLUS_ICON}<span>添加</span>`;
+    setIconText(add, PLUS_ICON, '添加');
     add.addEventListener('click', () => {
       state.pending = meta.id;
       renderTarget();
@@ -554,7 +555,7 @@ export const render: ViewRenderer = (container, ctx) => {
     checkbox.setAttribute('role', 'checkbox');
     checkbox.setAttribute('aria-checked', task.status === 'done' ? 'true' : 'false');
     checkbox.setAttribute('aria-label', task.status === 'done' ? `取消完成：${task.title}` : `完成：${task.title}`);
-    checkbox.innerHTML = CHECK_ICON;
+    setIcon(checkbox, CHECK_ICON);
     checkbox.addEventListener('click', (event) => {
       event.stopPropagation();
       void toggleTask(task);
@@ -664,7 +665,7 @@ export const render: ViewRenderer = (container, ctx) => {
     const remove = doc.createElement('button');
     remove.type = 'button';
     remove.className = 'tend-todo-delete';
-    remove.innerHTML = DELETE_ICON;
+    setIcon(remove, DELETE_ICON);
     remove.setAttribute('aria-label', `删除任务：${titleText}`);
     remove.setAttribute('title', '删除任务');
     remove.addEventListener('click', (event) => {
@@ -677,7 +678,7 @@ export const render: ViewRenderer = (container, ctx) => {
     const edit = doc.createElement('button');
     edit.type = 'button';
     edit.className = 'tend-todo-edit';
-    edit.innerHTML = EDIT_ICON;
+    setIcon(edit, EDIT_ICON);
     edit.setAttribute('aria-label', `编辑任务：${titleText}`);
     edit.setAttribute('title', '编辑任务标题 / 描述 / 关联笔记 / 计划日 / 截止日 / 估时 / 项目 / 象限');
     edit.addEventListener('click', (event) => {

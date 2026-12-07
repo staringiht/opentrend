@@ -10,16 +10,15 @@
  *   ?view=<name>       初始视图，取值见 src/router.ts（home/todo/day/week/month/year/
  *                      calendar/life/project/recur）。
  */
-import type { Plugin as PluginType } from 'obsidian';
+import type { App, PluginManifest } from 'obsidian';
 import TendPlugin from '../main';
 import { VIEW_TYPE } from '../src/constants';
-import { resolveViewId, VIEWS } from '../src/router';
-import type { SkinMode } from '../src/settings';
+import { resolveViewId, VIEWS, type ViewId } from '../src/router';
 import { buildPreviewFiles } from './previewVault';
 
 interface PreviewState {
   skin: 'dark' | 'light';
-  view: string;
+  view: ViewId;
 }
 
 function readParams(): PreviewState {
@@ -43,14 +42,14 @@ async function boot(): Promise<void> {
   if (!mount) throw new Error('缺少 #tend-preview-mount');
 
   // 动态 import，确保 body class 先就位（follow 模式第一次解析才正确）
-  const shim = await import('obsidian');
-  (shim as any).installDomExtensions?.();
+  const shim = (await import('obsidian')) as unknown as typeof import('./obsidian-shim');
+  shim.installDomExtensions();
   // ?day=empty 只用于预览空态（F-43）：去掉今天相关任务，其余数据保持不变。
   const params = new URLSearchParams(window.location.search);
-  const app = new (shim as any).App(
+  const app = new shim.App(
     params.get('day') === 'empty' ? buildPreviewFiles(new Date(), { emptyDay: true }) : undefined,
   );
-  const manifest = {
+  const manifest: PluginManifest = {
     id: 'tend',
     name: 'Tend',
     version: '0.6.7',
@@ -58,26 +57,20 @@ async function boot(): Promise<void> {
     description: 'Tend preview',
     author: 'Tend',
     authorUrl: '',
-    fundingUrl: '',
     isDesktopOnly: false,
   };
-  const plugin = new TendPlugin(app as any, manifest as any) as TendPlugin & PluginType;
+  const plugin = new TendPlugin(app as unknown as App, manifest);
 
+  // 预览固定 follow + 本次 URL 指定的初始视图：先写入 shim 的 data，
+  // 再走真实 onload 的 loadData，避免直接读写 Obsidian 1.13+ 的 Plugin.settings。
+  await plugin.saveData({ skinMode: 'follow', lastView: state.view });
   await plugin.onload();
-
-  // 预览固定 follow + 本次 URL 指定的初始视图
-  plugin.settings = {
-    ...plugin.settings,
-    skinMode: 'follow' as SkinMode,
-    lastView: state.view as any,
-  };
-  await plugin.saveData(plugin.settings);
 
   await plugin.activateView();
 
   const leaves = app.workspace.getLeavesOfType(VIEW_TYPE);
   const leaf = leaves[0];
-  if (!leaf) throw new Error('视图未创建');
+  if (!leaf?.containerEl) throw new Error('视图未创建');
   mount.appendChild(leaf.containerEl);
 
   // 预览页自己的小工具条：只在预览里出现，不属于插件 UI
@@ -97,7 +90,9 @@ async function boot(): Promise<void> {
         select.appendChild(option);
       }
       select.addEventListener('change', () => {
-        const shell = (plugin as any).shell as { setView: (id: string) => void } | null;
+        const shell = (plugin as unknown as {
+          shell: { setView: (id: string) => void } | null;
+        }).shell;
         shell?.setView(select.value);
       });
     }

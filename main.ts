@@ -316,7 +316,6 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     this.storageEl = null;
     this.listeners.clear();
     this.store?.dispose();
-    this.app.workspace.detachLeavesOfType(VIEW_TYPE);
   }
 
   // ---- TendPluginHost ----

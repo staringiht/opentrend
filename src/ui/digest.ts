@@ -14,6 +14,7 @@
  */
 import type { Task } from '../model/types';
 import type { TendRepository } from '../model/repository';
+import { setIcon } from './dom';
 import {
   buildVaultDigest,
   formatDigestText,
@@ -172,9 +173,11 @@ export function mountAttentionBanner(options: AttentionBannerOptions): Attention
   close.className = 'tend-attention-x';
   close.setAttribute('aria-label', '关闭本次汇总');
   close.setAttribute('title', '关闭（本次会话不再显示）');
-  close.innerHTML =
+  setIcon(
+    close,
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
-    'stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+      'stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  );
   close.addEventListener('click', () => {
     dismissed = true;
     visible = false;

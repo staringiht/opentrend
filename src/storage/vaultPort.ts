@@ -5,9 +5,10 @@
  * 而 vitest 里没有 Obsidian 运行时。`ObsidianVaultPort` 是真实适配器，
  * 测试里用 `MemoryVaultPort`（tests/helpers/memoryVault.ts）走同一套接口。
  *
- * 说明：本文件只 import 类型，不 import `obsidian` 运行时代码，
- * 所以测试环境加载它不会触发 `app` 未定义的错误。
+ * 说明：除 `requireApiVersion` 这个纯函数外，本文件只 import 类型；
+ * 测试环境用 `dev/obsidian-shim.ts` 顶替 `obsidian`，不会触发 `app` 未定义的错误。
  */
+import { requireApiVersion } from 'obsidian';
 import type { App, CachedMetadata, EventRef, TAbstractFile, TFile } from 'obsidian';
 
 /** 文件清单条目：只需要路径和修改时间。 */
@@ -336,7 +337,13 @@ export class ObsidianVaultPort implements VaultPort {
   async trash(path: string): Promise<void> {
     const file = this.getAbstractFile(path);
     if (!file) return;
-    await this.app.fileManager.trashFile(file);
+    // `FileManager.trashFile` 从 1.6.6 起才可用；minAppVersion 仍是 1.5.0。
+    // 旧版回退到 Vault.trash，至少仍走回收站而不是永久删除。
+    if (requireApiVersion('1.6.6')) {
+      await this.app.fileManager.trashFile(file);
+    } else {
+      await this.app.vault.trash(file, true);
+    }
   }
 
   private getAbstractFile(path: string): TAbstractFile | null {

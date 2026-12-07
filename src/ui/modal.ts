@@ -5,6 +5,7 @@
  * 节点挂在传入的宿主（通常是 `.tend-root`）里，样式因此完全走 `--tend-*` 变量，
  * 深浅皮肤自动适配，也不会污染 Obsidian 全局。
  */
+import { setIcon } from './dom';
 
 export interface ModalButton {
   /** 按钮文字。 */
@@ -114,9 +115,11 @@ export function openModal(options: ModalOptions): ModalHandle {
     closeButton.type = 'button';
     closeButton.className = 'tend-modal-x';
     closeButton.setAttribute('aria-label', '关闭');
-    closeButton.innerHTML =
+    setIcon(
+      closeButton,
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
-      'stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+        'stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    );
     closeButton.addEventListener('click', () => closeModal());
     header.appendChild(closeButton);
     card.appendChild(header);

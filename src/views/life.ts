@@ -28,6 +28,7 @@ import {
 } from '../model/life';
 import { resolveProject } from '../model/todo';
 import { todayLocal } from '../storage/date';
+import { setIcon } from '../ui/dom';
 import type { ViewRenderer } from './types';
 
 const LIFE_ICON =
@@ -72,7 +73,7 @@ export const render: ViewRenderer = (container, ctx) => {
   heading.className = 'tend-life-title';
   const icon = doc.createElement('span');
   icon.className = 'tend-life-titleico';
-  icon.innerHTML = LIFE_ICON;
+  setIcon(icon, LIFE_ICON);
   // 原型内页头：「人生热力图」+ <span>起点 · 第 N 年</span>。
   const headingName = doc.createElement('span');
   headingName.className = 'tend-life-name';

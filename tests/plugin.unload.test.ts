@@ -7,12 +7,12 @@
  * `onload → 操作 → onunload`，断言：
  * - 卸载后不再有订阅回调（外部改文件不会惊动已禁用插件）；
  * - 卸载后所有写接口抛 StorageDisposedError，vault 内容一个字节都不变；
- * - 卸载本身不写任何笔记（它只 detach 视图、释放壳、释放存储层）。
+ * - 卸载本身不写任何笔记（它只释放壳、释放存储层，不 detach 用户视图）。
  *
  * 明确不代表真实 Obsidian 的「禁用插件」验收：真实宿主里还要考虑
  * 延迟视图、其它插件同时写、系统回收站行为等，需父代理实机执行。
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App, installDomExtensions } from '../dev/obsidian-shim';
 import { buildPreviewFiles } from '../dev/previewVault';
 import TendPlugin from '../main';
@@ -117,15 +117,17 @@ describe('插件卸载：取消订阅、零写入、不改用户笔记', () => {
     for (const [path, content] of before) expect(after.get(path)).toBe(content);
   });
 
-  it('卸载后视图叶子被 detach：不残留 Tend 视图', async () => {
+  it('onunload 不 detach 视图叶子：保留用户摆放位置', async () => {
     const app = new App(buildPreviewFiles(FIXED_NOW));
     plugin = new TendPlugin(app as never, manifest as never);
     await plugin.onload();
     await plugin.activateView();
     expect(app.workspace.getLeavesOfType(VIEW_TYPE)).toHaveLength(1);
+    const detach = vi.spyOn(app.workspace, 'detachLeavesOfType');
 
     plugin.onunload();
-    expect(app.workspace.getLeavesOfType(VIEW_TYPE)).toHaveLength(0);
+    expect(detach).not.toHaveBeenCalled();
+    expect(app.workspace.getLeavesOfType(VIEW_TYPE)).toHaveLength(1);
   });
 
   it('卸载后外部改文件不会惊动已禁用插件（订阅已取消）', async () => {
