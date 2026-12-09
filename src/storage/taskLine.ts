@@ -30,7 +30,9 @@ export type TaskTokenKind =
   | 'quadrant'
   | 'project'
   | 'priority'
-  | 'recurrence';
+  | 'recurrence'
+  | 'description'
+  | 'linkedNote';
 
 /** 行内 token：保留绝对区间，更新时只替换 value 区间。 */
 export interface TaskToken {
@@ -84,6 +86,10 @@ export interface ParsedTaskFields {
   projectId?: string;
   priority?: TaskPriority;
   recurrence?: string;
+  /** 任务描述（行内 `📝「…」`，源文件里仍是一行，换行以 `\n` 转义）。 */
+  description?: string;
+  /** 关联笔记的 wikilink 目标（不含外层 `[[ ]]`）。 */
+  linkedNote?: string;
   /** 任务结果（`#结果/顺利` 等）。 */
   result?: TaskResult;
   tags: string[];
@@ -134,6 +140,8 @@ export interface TaskLinePatch {
   projectId?: string | null;
   priority?: TaskPriority | null;
   recurrence?: string | null;
+  description?: string | null;
+  linkedNote?: string | null;
   result?: TaskResult | null;
   tags?: string[];
   blockId?: string | null;
@@ -155,6 +163,8 @@ export interface TaskLineSpec {
   projectId?: string;
   priority?: TaskPriority;
   recurrence?: string;
+  description?: string;
+  linkedNote?: string;
   tags?: string[];
   result?: TaskResult;
   blockId?: string;
@@ -171,7 +181,56 @@ const DATE_TOKEN_DEFS: ReadonlyArray<{ kind: TaskTokenKind; emoji: string }> = [
   { kind: 'created', emoji: '➕' },
 ];
 
-const ESTIMATE_RE = /⏱\uFE0F?\s*(\d+(?:\.\d+)?)\s*(m|min|mins|h|hr|hrs|hour|hours|d|day|days)\b/i;
+const ESTIMATE_RE = /⏱\uFE0F?\s*(\d+(?:\.\d+)?)(?:\s*(m|min|mins|h|hr|hrs|hour|hours|d|day|days))?\b/i;
+
+/**
+ * 任务描述 token：`📝「…」`。
+ *
+ * 必须找完整、成对的有界 token；标题里随手写的 `📝` 或未闭合的 `📝「` 仍是标题。
+ * 内容里用 `\n` / `\\` / `\」` 转义，保证整条描述永远留在同一物理行。
+ */
+const DESCRIPTION_OPEN = '📝「';
+const DESCRIPTION_CLOSE = '」';
+const LINKED_NOTE_RE = /📄\uFE0F?\s*\[\[([^\]\n]*)\]\]/g;
+
+/** 描述里的转义还原（`\n`、`\\`、`\」`；其它反斜杠原样保留）。 */
+export function decodeDescription(value: string): string {
+  let out = '';
+  for (let i = 0; i < value.length; i++) {
+    const char = value[i];
+    if (char !== '\\') {
+      out += char;
+      continue;
+    }
+    const next = value[i + 1];
+    if (next === 'n') {
+      out += '\n';
+      i++;
+    } else if (next === '\\') {
+      out += '\\';
+      i++;
+    } else if (next === DESCRIPTION_CLOSE) {
+      out += DESCRIPTION_CLOSE;
+      i++;
+    } else {
+      out += char;
+    }
+  }
+  return out;
+}
+
+/** 描述写入源文件前的转义（换行、反斜杠、右书名号）。 */
+export function encodeDescription(value: string): string {
+  const normalized = value.replace(/\r\n?/g, '\n');
+  let out = '';
+  for (const char of normalized) {
+    if (char === '\\') out += '\\\\';
+    else if (char === '\n') out += '\\n';
+    else if (char === DESCRIPTION_CLOSE) out += `\\${DESCRIPTION_CLOSE}`;
+    else out += char;
+  }
+  return out;
+}
 const PRIORITY_EMOJI: Record<string, TaskPriority> = {
   '⏫': 'highest',
   '🔼': 'high',
@@ -200,9 +259,9 @@ function escapeRegExp(value: string): string {
  * 保持长度不变，因此后续正则的 index 可以直接当整行偏移使用。
  * 注意：emoji 等非 BMP 字符在 JS 字符串里是 2 个 UTF-16 码元，按 code unit 替换才不变长。
  */
-function maskNonText(raw: string): string {
+function maskNonText(raw: string, extraRanges: Array<[number, number]> = []): string {
   const masked = raw.split('');
-  const ranges: Array<[number, number]> = [];
+  const ranges: Array<[number, number]> = [...extraRanges];
   const patterns: RegExp[] = [
     /`[^`\n]*`/g,
     /\[\[[^\]\n]*\]\]/g,
@@ -234,6 +293,103 @@ function normalizeMinutes(minutes: number): number {
   return Math.max(0, Math.round(minutes));
 }
 
+/** 行内被遮罩的原始区间（描述 / 关联笔记）。 */
+interface ProtectedSpan {
+  start: number;
+  end: number;
+  valueStart: number;
+  valueEnd: number;
+  value: string;
+}
+
+function overlapsAny(start: number, end: number, spans: readonly ProtectedSpan[]): boolean {
+  return spans.some((span) => start < span.end && end > span.start);
+}
+
+/**
+ * 找完整的 `📝「…」` token。
+ *
+ * 只认闭合的右书名号；未闭合的 `📝「` 留在标题里。内容内部的反斜杠转义右书名号
+ * 不会被当成分隔符。
+ */
+function findDescriptionSpans(
+  raw: string,
+  from: number,
+  to: number,
+): ProtectedSpan[] {
+  const spans: ProtectedSpan[] = [];
+  let cursor = raw.indexOf(DESCRIPTION_OPEN, from);
+  while (cursor >= 0 && cursor < to) {
+    const valueStart = cursor + DESCRIPTION_OPEN.length;
+    let index = valueStart;
+    let close = -1;
+    while (index < to) {
+      const char = raw[index];
+      if (char === '\\') {
+        index += 2;
+        continue;
+      }
+      if (char === DESCRIPTION_CLOSE) {
+        close = index;
+        break;
+      }
+      index++;
+    }
+    if (close < 0) break;
+    spans.push({
+      start: cursor,
+      end: close + 1,
+      valueStart,
+      valueEnd: close,
+      value: decodeDescription(raw.slice(valueStart, close)),
+    });
+    cursor = raw.indexOf(DESCRIPTION_OPEN, close + 1);
+  }
+  return spans;
+}
+
+/** 找 `📄 [[目标]]` token；描述正文里的同名文本不算。 */
+function findLinkedNoteSpans(
+  raw: string,
+  from: number,
+  to: number,
+  descriptions: readonly ProtectedSpan[],
+): ProtectedSpan[] {
+  const spans: ProtectedSpan[] = [];
+  LINKED_NOTE_RE.lastIndex = 0;
+  for (const found of raw.matchAll(LINKED_NOTE_RE)) {
+    if (found.index === undefined) continue;
+    const tokenStart = found.index;
+    if (tokenStart < from || tokenStart >= to) continue;
+    const tokenEnd = tokenStart + found[0].length;
+    if (tokenEnd > to) continue;
+    if (overlapsAny(tokenStart, tokenEnd, descriptions)) continue;
+    const inner = found[1] ?? '';
+    const target = inner.trim();
+    if (!target) continue;
+    const leading = inner.length - inner.trimStart().length;
+    const valueStart = tokenStart + found[0].indexOf('[[') + 2 + leading;
+    spans.push({
+      start: tokenStart,
+      end: tokenEnd,
+      valueStart,
+      valueEnd: valueStart + target.length,
+      value: target,
+    });
+  }
+  return spans;
+}
+
+/** 关联笔记 wikilink 目标：去掉外层 `[[ ]]`、换行与多余空白。 */
+export function sanitizeLinkedNote(value: string): string {
+  return value
+    .replace(/^\s*\[\[/, '')
+    .replace(/\]\]\s*$/, '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/\[|\]/g, '')
+    .trim();
+}
+
 /** 估时格式化：尽量沿用原单位，避免把 `1h` 改成 `60m`。 */
 export function formatEstimate(minutes: number, preferredUnit?: string): string {
   const value = normalizeMinutes(minutes);
@@ -248,9 +404,9 @@ function estimateUnitFromRaw(raw: string): string {
   return match?.[2]?.toLowerCase() ?? 'm';
 }
 
-/** 估时单位换算成分钟。 */
-export function estimateToMinutes(amount: number, unit: string): number {
-  const normalized = unit.toLowerCase();
+/** 估时单位换算成分钟；无单位按分钟处理。 */
+export function estimateToMinutes(amount: number, unit?: string): number {
+  const normalized = (unit ?? 'm').toLowerCase();
   if (normalized.startsWith('d')) return Math.round(amount * 60 * 24);
   if (normalized.startsWith('h')) return Math.round(amount * 60);
   return Math.round(amount);
@@ -274,6 +430,11 @@ export function formatTaskLine(spec: TaskLineSpec): string {
   }
   if (spec.quadrant) parts.push(`#${spec.quadrant}`);
   if (spec.projectId) parts.push(`#项目/${spec.projectId}`);
+  if (spec.description && spec.description.trim()) {
+    parts.push(`📝「${encodeDescription(spec.description)}」`);
+  }
+  const linkedNote = spec.linkedNote ? sanitizeLinkedNote(spec.linkedNote) : '';
+  if (linkedNote) parts.push(`📄 [[${linkedNote}]]`);
   if (spec.dueDate) parts.push(`📅 ${spec.dueDate}`);
   if (spec.scheduledDate) parts.push(`⏳ ${spec.scheduledDate}`);
   if (spec.startDate) parts.push(`🛫 ${spec.startDate}`);
@@ -328,7 +489,15 @@ export function parseTaskLine(raw: string): ParsedTaskLine {
   const bodyStart = bracketStart + 3 + bodySpace.length;
   const status: TaskStatus = statusChar === 'x' || statusChar === 'X' ? 'done' : 'open';
 
-  const masked = maskNonText(raw);
+  // 描述 / 关联笔记必须在遮罩 `[[…]]` 之前识别：否则关联笔记路径会被遮掉。
+  // 找到后连同链接、代码、HTML 一起遮罩，描述正文里的任务语法就不会再被解析。
+  const descriptionSpans = findDescriptionSpans(raw, bodyStart, raw.length);
+  const linkedNoteSpans = findLinkedNoteSpans(raw, bodyStart, raw.length, descriptionSpans);
+  const protectedSpans = [...descriptionSpans, ...linkedNoteSpans];
+  const masked = maskNonText(
+    raw,
+    protectedSpans.map((span) => [span.start, span.end] as [number, number]),
+  );
 
   // ---- 块引用：先扣掉，后面的 token 不再越界 ----
   let blockId: TaskBlockIdSpan | undefined;
@@ -349,23 +518,27 @@ export function parseTaskLine(raw: string): ParsedTaskLine {
   }
 
   const scanEnd = blockId ? blockId.start : raw.length;
+  const protectedSorted = [...protectedSpans].sort((a, b) => a.start - b.start);
 
   // ---- 循环规则：从 🔁 吞到下一个 🔁 / 行尾（块引用之前），避免把规则文字当成标题 ----
   // 允许出现多个 🔁（脏数据）：每段各自成一个 token，互不吞并。
+  // 描述 / 关联笔记是独立 token：循环规则不能把它们吞进规则文字里。
   const recurrenceTokens: TaskToken[] = [];
   {
     const markers: number[] = [];
     {
       let cursor = raw.indexOf('🔁', bodyStart);
       while (cursor >= 0 && cursor < scanEnd) {
-        markers.push(cursor);
+        if (!overlapsAny(cursor, cursor + 2, protectedSpans)) markers.push(cursor);
         cursor = raw.indexOf('🔁', cursor + 2);
       }
     }
     for (let i = 0; i < markers.length; i++) {
       const tokenStart = markers[i];
       const nextMarker = i + 1 < markers.length ? markers[i + 1] : scanEnd;
-      const slice = raw.slice(tokenStart, nextMarker);
+      const nextProtected = protectedSorted.find((span) => span.start > tokenStart);
+      const segmentEnd = Math.min(nextMarker, nextProtected?.start ?? scanEnd, scanEnd);
+      const slice = raw.slice(tokenStart, segmentEnd);
       const match = /^🔁\uFE0F?\s*([\s\S]*)$/.exec(slice);
       if (!match) continue;
       const expression = (match[1] ?? '').replace(/\s+$/, '');
@@ -386,6 +559,30 @@ export function parseTaskLine(raw: string): ParsedTaskLine {
   const recurrenceToken = recurrenceTokens[0];
 
   const tokens: TaskToken[] = [...recurrenceTokens];
+  for (const span of descriptionSpans) {
+    if (span.start < bodyStart || span.end > scanEnd) continue;
+    tokens.push({
+      kind: 'description',
+      start: span.start,
+      end: span.end,
+      raw: raw.slice(span.start, span.end),
+      value: span.value,
+      valueStart: span.valueStart,
+      valueEnd: span.valueEnd,
+    });
+  }
+  for (const span of linkedNoteSpans) {
+    if (span.start < bodyStart || span.end > scanEnd) continue;
+    tokens.push({
+      kind: 'linkedNote',
+      start: span.start,
+      end: span.end,
+      raw: raw.slice(span.start, span.end),
+      value: span.value,
+      valueStart: span.valueStart,
+      valueEnd: span.valueEnd,
+    });
+  }
 
   /** token 是否与循环规则区间重叠（循环规则优先，其它 token 不能切进去）。 */
   const insideRecurrence = (start: number, end: number): boolean =>
@@ -398,7 +595,7 @@ export function parseTaskLine(raw: string): ParsedTaskLine {
     const re = new RegExp(`${escapeRegExp(def.emoji)}\\uFE0F?\\s*(\\d{4}-\\d{2}-\\d{2})`, 'g');
     re.lastIndex = 0;
     let found: RegExpExecArray | null;
-    while ((found = re.exec(raw)) !== null) {
+    while ((found = re.exec(masked)) !== null) {
       const tokenStart = found.index;
       if (tokenStart < bodyStart || tokenStart >= tokenRegionEnd) continue;
       const value = found[1] ?? '';
@@ -418,11 +615,11 @@ export function parseTaskLine(raw: string): ParsedTaskLine {
   }
 
   // ---- 估时 ----
-  for (const found of raw.matchAll(new RegExp(ESTIMATE_RE.source, 'gi'))) {
+  for (const found of masked.matchAll(new RegExp(ESTIMATE_RE.source, 'gi'))) {
     if (found.index === undefined) continue;
     const tokenStart = found.index;
     if (tokenStart < bodyStart || tokenStart >= tokenRegionEnd) continue;
-    const valueStart = tokenStart + found[0].length - (found[1] + found[2]).length;
+    const valueStart = tokenStart + found[0].indexOf(found[1]);
     const valueEnd = tokenStart + found[0].length;
     if (valueEnd > tokenRegionEnd || insideRecurrence(tokenStart, valueEnd)) continue;
     const minutes = estimateToMinutes(Number(found[1]), found[2]);
@@ -438,7 +635,7 @@ export function parseTaskLine(raw: string): ParsedTaskLine {
   }
 
   // ---- 优先级（允许重复，全部记录） ----
-  for (const found of raw.matchAll(PRIORITY_RE)) {
+  for (const found of masked.matchAll(PRIORITY_RE)) {
     if (found.index === undefined) continue;
     const tokenStart = found.index;
     if (tokenStart < bodyStart || tokenStart >= tokenRegionEnd) continue;
@@ -569,6 +766,10 @@ export function parseTaskLine(raw: string): ParsedTaskLine {
   if (project) fields.projectId = project.value;
   const priority = take('priority');
   if (priority) fields.priority = priority.value as TaskPriority;
+  const description = take('description');
+  if (description && description.value.trim() !== '') fields.description = description.value;
+  const linkedNote = take('linkedNote');
+  if (linkedNote) fields.linkedNote = linkedNote.value;
   if (recurrenceToken) fields.recurrence = recurrenceToken.value;
 
   return {
@@ -857,6 +1058,54 @@ function setCreatedAt(raw: string, value: string | null | undefined): string {
   return setDateField(raw, 'created', '➕', value);
 }
 
+function removeTokens(
+  raw: string,
+  parsed: ParsedTaskLine,
+  tokens: readonly TaskToken[],
+): string {
+  if (!tokens.length) return raw;
+  return applyEdits(
+    raw,
+    tokens.map((token) => ({ ...tokenRemovalRange(parsed, token), text: '' })),
+  );
+}
+
+/**
+ * 任务描述：替换 / 插入 / 删除 `📝「…」`。
+ * 空白描述按空值处理（删除 token），绝不留下 `📝「」` 或只剩 emoji。
+ */
+function setDescription(raw: string, description: string | null | undefined): string {
+  if (description === undefined) return raw;
+  const parsed = parseTaskLine(raw);
+  const tokens = tokensOfKind(parsed, 'description');
+  const text = description === null ? '' : description.replace(/\r\n?/g, '\n');
+  if (text.trim() === '') return removeTokens(raw, parsed, tokens);
+  const encoded = encodeDescription(text);
+  if (!tokens.length) return insertToken(raw, parsed, `📝「${encoded}」`);
+  const [first, ...rest] = tokens;
+  const edits = [
+    { start: first!.valueStart, end: first!.valueEnd, text: encoded },
+    ...rest.map((token) => ({ ...tokenRemovalRange(parsed, token), text: '' })),
+  ];
+  return applyEdits(raw, edits);
+}
+
+/** 关联笔记：替换 / 插入 / 删除 `📄 [[目标]]`；本版只维护一个。 */
+function setLinkedNote(raw: string, linkedNote: string | null | undefined): string {
+  if (linkedNote === undefined) return raw;
+  const parsed = parseTaskLine(raw);
+  const tokens = tokensOfKind(parsed, 'linkedNote');
+  const target = linkedNote === null ? '' : sanitizeLinkedNote(linkedNote);
+  if (!target) return removeTokens(raw, parsed, tokens);
+  if (!tokens.length) return insertToken(raw, parsed, `📄 [[${target}]]`);
+  const [first, ...rest] = tokens;
+  const edits = [
+    { start: first!.valueStart, end: first!.valueEnd, text: target },
+    ...rest.map((token) => ({ ...tokenRemovalRange(parsed, token), text: '' })),
+  ];
+  return applyEdits(raw, edits);
+}
+
 function setBlockId(raw: string, blockId: string | null | undefined): string {
   if (blockId === undefined) return raw;
   const parsed = parseTaskLine(raw);
@@ -937,6 +1186,8 @@ export function applyTaskPatch(parsedOrRaw: ParsedTaskLine | string, patch: Task
   raw = setProject(raw, patch.projectId);
   raw = setPriority(raw, patch.priority);
   raw = setRecurrence(raw, patch.recurrence);
+  raw = setDescription(raw, patch.description);
+  raw = setLinkedNote(raw, patch.linkedNote);
   raw = setResult(raw, patch.result);
   if (patch.tags !== undefined) raw = setTags(raw, patch.tags);
   raw = setBlockId(raw, patch.blockId);

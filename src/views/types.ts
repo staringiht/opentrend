@@ -35,6 +35,11 @@ export interface ViewContext {
   openModal(options: Omit<ModalOptions, 'container'>): ModalHandle;
   /** 二次确认框；用于删除等不可逆操作。 */
   confirm(options: Omit<ConfirmOptions, 'container'>): Promise<boolean>;
+  /**
+   * 登记当前视图的回顾锚点：日待办传显示日，周待办传该周周一。
+   * 壳在切走视图时清理；命令据此按「正在显示的那一天 / 那一周」生成回顾。
+   */
+  setReviewAnchor?(kind: 'day' | 'week', value: string): void;
 }
 
 /** 每个视图模块导出的渲染函数签名。 */

@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_MOTTO,
+  DEFAULT_PALETTE,
   DEFAULT_ROOT_FOLDER,
   DEFAULT_SKIN_MODE,
+  PALETTES,
   createDefaultSettings,
+  isPalette,
   isSkinMode,
   isTimerStatus,
   mergeSettings,
   normalizeDailyTaskFolder,
   normalizeLifetimeStartDate,
+  normalizePalette,
   normalizeRootFolder,
+  paletteLabel,
   serializeSettings,
 } from '../src/settings';
 
@@ -18,9 +23,14 @@ describe('settings: 默认值与合并', () => {
     const settings = mergeSettings(null);
     expect(settings).toEqual({
       skinMode: 'follow',
+      palette: 'official',
       lastView: 'home',
       rootFolder: 'Tend',
       dailyTaskFolder: '',
+      todoList: 'quadrants',
+      scanInclude: [],
+      scanExclude: [],
+      newTaskLanding: 'inbox',
       tasksCompat: true,
       timerStatus: 'idle',
       timerAccumulatedSeconds: 0,
@@ -30,6 +40,7 @@ describe('settings: 默认值与合并', () => {
     });
     expect(createDefaultSettings()).toEqual(settings);
     expect(DEFAULT_SKIN_MODE).toBe('follow');
+    expect(DEFAULT_PALETTE).toBe('official');
     expect(DEFAULT_ROOT_FOLDER).toBe('Tend');
   });
 
@@ -143,8 +154,13 @@ describe('settings: 默认值与合并', () => {
     expect(Object.keys(serialized).sort()).toEqual(
       [
         'lastView',
+        'palette',
         'rootFolder',
         'dailyTaskFolder',
+        'todoList',
+        'scanInclude',
+        'scanExclude',
+        'newTaskLanding',
         'skinMode',
         'tasksCompat',
         'timerAccumulatedSeconds',
@@ -180,5 +196,48 @@ describe('settings: 默认值与合并', () => {
     expect(isSkinMode('system')).toBe(false);
     for (const status of ['idle', 'running', 'paused']) expect(isTimerStatus(status)).toBe(true);
     expect(isTimerStatus('stopped')).toBe(false);
+  });
+});
+
+describe('settings: 配色皮肤', () => {
+  it('四个合法 slug、默认官方 B、标签固定', () => {
+    expect(PALETTES).toEqual(['official', 'huaqing', 'qingshan', 'daizi']);
+    expect(PALETTES.map((slug) => paletteLabel(slug))).toEqual([
+      '官方 B',
+      '花青',
+      '青杉',
+      '黛紫',
+    ]);
+    expect(createDefaultSettings().palette).toBe('official');
+    for (const slug of PALETTES) {
+      expect(isPalette(slug)).toBe(true);
+      expect(normalizePalette(slug)).toBe(slug);
+    }
+    expect(isPalette('ivy')).toBe(false);
+    expect(normalizePalette('ivy')).toBe('official');
+  });
+
+  it('缺失 / 非法 / 非字符串回落到官方 B，显式 official 保留', () => {
+    expect(mergeSettings({}).palette).toBe('official');
+    expect(mergeSettings({ palette: 'bogus' }).palette).toBe('official');
+    expect(mergeSettings({ palette: 42 }).palette).toBe('official');
+    expect(mergeSettings({ palette: null }).palette).toBe('official');
+    expect(mergeSettings({ palette: 'official' }).palette).toBe('official');
+    expect(mergeSettings({ palette: 'huaqing' }).palette).toBe('huaqing');
+    expect(mergeSettings({ palette: 'qingshan' }).palette).toBe('qingshan');
+    expect(mergeSettings({ palette: 'daizi' }).palette).toBe('daizi');
+  });
+
+  it('serializeSettings / mergeSettings 往返保留 slug', () => {
+    for (const slug of PALETTES) {
+      const serialized = serializeSettings({ ...createDefaultSettings(), palette: slug });
+      expect(serialized.palette).toBe(slug);
+      expect(mergeSettings(JSON.parse(JSON.stringify(serialized))).palette).toBe(slug);
+    }
+    const dirty = serializeSettings({
+      ...createDefaultSettings(),
+      palette: 'ivy' as never,
+    });
+    expect(dirty.palette).toBe('official');
   });
 });

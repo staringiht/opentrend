@@ -12,6 +12,7 @@
  *   every 3 months
  *   every quarter
  *   every year / every year on 11-20 / every year on November 20
+ *   every day when done / every week on Tuesday when done
  *
  * 约定：
  * - 日期均按 `YYYY-MM-DD` 做 UTC 日历日算术，不含时间与时区。
@@ -19,6 +20,7 @@
  * - `nextOccurrence(…, after)` 默认严格晚于 after；inclusive=true 时允许等于。
  */
 import { addDays, daysInMonth, formatDate, parseDate, weekdayOf } from './date';
+import { parseTaskLine, updateTaskLine } from './taskLine';
 
 export type RecurrenceUnit = 'day' | 'week' | 'month' | 'quarter' | 'year';
 
@@ -36,6 +38,8 @@ export interface RecurrenceSpec {
   month?: number;
   /** 每年几号；unit=year 时使用。 */
   day?: number;
+  /** 是否带 Tasks 的 `when done`：下一次从完成日算，而不是从计划日补齐。 */
+  whenDone: boolean;
 }
 
 export interface RecurrenceAnchor {
@@ -98,12 +102,32 @@ const MONTH_NAMES: Record<string, number> = {
   december: 12,
 };
 
-function cleanExpression(expression: string): string {
-  return expression
+interface CleanedExpression {
+  /** 去掉 `when done` 后的频率部分。 */
+  source: string;
+  /** 原表达式是否带 Tasks 的 `when done` 后缀。 */
+  whenDone: boolean;
+}
+
+function splitWhenDone(expression: string): CleanedExpression {
+  const cleaned = expression
     .trim()
     .replace(/^🔁\uFE0F?\s*/, '')
     .replace(/\s+/g, ' ')
-    .replace(/[。；;]+$/, '');
+    .replace(/[。；;]+$/, '')
+    .trim();
+  const match = /\s+when\s+done$/i.exec(cleaned);
+  if (!match) return { source: cleaned, whenDone: false };
+  return { source: cleaned.slice(0, match.index).trim(), whenDone: true };
+}
+
+/**
+ * 把用户可选的「按完成日计算」落成 Tasks 兼容的 `when done` 后缀。
+ * 不发明私有 token；不开时原样返回频率部分。
+ */
+export function applyWhenDone(expression: string, whenDone: boolean): string {
+  const { source } = splitWhenDone(expression);
+  return whenDone ? `${source} when done` : source;
 }
 
 function parseOrdinal(token: string): number | null {
@@ -138,7 +162,8 @@ export function parseRecurrenceExpression(
   expression: string,
   anchor: RecurrenceAnchor | string,
 ): RecurrenceSpec | null {
-  const source = cleanExpression(expression);
+  const cleaned = splitWhenDone(expression);
+  const source = cleaned.source;
   if (!source) return null;
   const anchorDate = typeof anchor === 'string' ? anchor : anchor.startDate;
   const anchorParts = parseDate(anchorDate);
@@ -169,7 +194,12 @@ export function parseRecurrenceExpression(
   else if (word === 'year' || word === 'years' || word === 'yearly' || word === 'annually') unit = 'year';
   else return null;
 
-  const spec: RecurrenceSpec = { expression: source, unit, interval };
+  const spec: RecurrenceSpec = {
+    expression: source,
+    unit,
+    interval,
+    whenDone: cleaned.whenDone,
+  };
 
   if (unit === 'week') {
     const weekdays = rest ? parseWeekdays(rest) : undefined;
@@ -347,6 +377,10 @@ export interface RecurrenceTemplate {
   estimatedMinutes?: number;
   /** 完整表达式（写进实例行的 🔁 与块引用锚点）。 */
   expression: string;
+  /** 规则开始日 `YYYY-MM-DD`，when done 首次生成时用作下限。 */
+  startDate?: string;
+  /** 规则结束日 `YYYY-MM-DD`（含）；生成与跳过都不得越过它。 */
+  endDate?: string;
 }
 
 function safeBlockFragment(value: string): string {
@@ -360,6 +394,106 @@ function safeBlockFragment(value: string): string {
 export function instanceBlockId(ruleId: string, date: string): string {
   const stamp = date.replace(/-/g, '');
   return `tend-${safeBlockFragment(ruleId) || 'rule'}-${stamp}`;
+}
+
+function instanceBlockPrefix(ruleId: string): string {
+  return `^${instanceBlockId(ruleId, '')}`;
+}
+
+function instanceLineMatches(
+  line: string,
+  ruleId: string,
+  expression?: string,
+  title?: string,
+): boolean {
+  if (!line.includes(instanceBlockPrefix(ruleId))) return false;
+  // 块引用片段会丢掉中文，同一目录下的中文规则可能撞前缀；表达式与标题是
+  // 实例行自带的第二重证据，避免把别的规则当成自己的实例。
+  if (expression && !line.includes(`🔁 ${expression.trim()}`)) return false;
+  if (title && !line.includes(title.trim())) return false;
+  return true;
+}
+
+/** 是否已有该规则的未完成实例行。 */
+export function hasOpenInstance(
+  lines: readonly string[],
+  ruleId: string,
+  expression?: string,
+  title?: string,
+): boolean {
+  return lines.some(
+    (line) =>
+      /^\s*[-*+]\s+\[ \]/.test(line) &&
+      instanceLineMatches(line, ruleId, expression, title),
+  );
+}
+
+/** 该规则实例行里最近一次完成日（取 `✅ YYYY-MM-DD`）；没有完成过返回 null。 */
+export function latestCompletionDate(
+  lines: readonly string[],
+  ruleId: string,
+  expression?: string,
+  title?: string,
+): string | null {
+  let latest: string | null = null;
+  for (const line of lines) {
+    if (!/^\s*[-*+]\s+\[[xX]\]/.test(line)) continue;
+    if (!instanceLineMatches(line, ruleId, expression, title)) continue;
+    const match = /✅\s*(\d{4}-\d{2}-\d{2})/.exec(line);
+    if (!match || !parseDate(match[1])) continue;
+    if (!latest || match[1] > latest) latest = match[1];
+  }
+  return latest;
+}
+
+/** 从文件内容里去掉该规则某一天的未完成实例行；已完成实例与其他行原样保留。 */
+export function removeOpenInstanceLine(
+  content: string,
+  ruleId: string,
+  date: string,
+  expression?: string,
+  title?: string,
+): { content: string; removed: boolean } {
+  const lines = content.split(/\r?\n/);
+  const blockId = instanceBlockId(ruleId, date);
+  const index = lines.findIndex(
+    (line) =>
+      /^\s*[-*+]\s+\[ \]/.test(line) &&
+      line.includes(`^${blockId}`) &&
+      instanceLineMatches(line, ruleId, expression, title),
+  );
+  if (index < 0) return { content, removed: false };
+  lines.splice(index, 1);
+  return { content: lines.join('\n'), removed: true };
+}
+
+/**
+ * 把该规则未完成实例行上的 `🔁` 改成新表达式。已完成实例与其他行原样保留。
+ * 只替换循环标记，不改日期、标题或完成状态。
+ */
+export function syncOpenInstanceExpression(
+  content: string,
+  ruleId: string,
+  fromExpression: string,
+  toExpression: string,
+  title?: string,
+): { content: string; updated: number } {
+  const from = fromExpression.trim();
+  const to = toExpression.trim();
+  if (!from || from === to) return { content, updated: 0 };
+  const lines = content.split(/\r?\n/);
+  let updated = 0;
+  const next = lines.map((line) => {
+    if (!/^\s*[-*+]\s+\[ \]/.test(line)) return line;
+    if (!line.includes(instanceBlockPrefix(ruleId))) return line;
+    if (title && !line.includes(title.trim())) return line;
+    const current = parseTaskLine(line).fields.recurrence?.trim();
+    if (current !== from) return line;
+    const patched = updateTaskLine(line, { recurrence: to });
+    if (patched !== line) updated += 1;
+    return patched;
+  });
+  return { content: next.join('\n'), updated };
 }
 
 /** 生成一条实例任务行（带 🔁，便于 Tasks 识别；带块引用，便于幂等检测）。 */
@@ -380,9 +514,19 @@ export function renderInstanceLine(template: RecurrenceTemplate, date: string): 
 }
 
 /** 从已有实例行里判断某规则某天是否已生成。 */
-export function hasInstance(lines: readonly string[], ruleId: string, date: string): boolean {
+export function hasInstance(
+  lines: readonly string[],
+  ruleId: string,
+  date: string,
+  expression?: string,
+  title?: string,
+): boolean {
   const blockId = instanceBlockId(ruleId, date);
-  return lines.some((line) => line.includes(`^${blockId}`) || line.includes(`^${blockId} `));
+  return lines.some(
+    (line) =>
+      (line.includes(`^${blockId}`) || line.includes(`^${blockId} `)) &&
+      instanceLineMatches(line, ruleId, expression, title),
+  );
 }
 
 /** 生成计划：要追加的行、覆盖的触发日、新的 nextDue。 */
@@ -417,9 +561,19 @@ export function planRecurrenceInstances(
   const spec = parseRecurrenceExpression(template.expression, from);
   if (!spec) return empty;
   if (!parseDate(from) || !parseDate(today)) return empty;
+  const endDate =
+    template.endDate && parseDate(template.endDate) ? template.endDate : undefined;
+
+  if (spec.whenDone) {
+    return planWhenDone(template, existingLines, from, today, endDate);
+  }
+
   if (from > today) return empty;
-  const occurrences = occurrencesBetween(spec, from, today, max).filter(
-    (date) => !hasInstance(existingLines, template.id, date),
+  // 结束日当天允许生成；只把截止日截到 endDate，不影响没有结束日的旧行为。
+  const through = endDate && endDate < today ? endDate : today;
+  if (from > through) return empty;
+  const occurrences = occurrencesBetween(spec, from, through, max).filter(
+    (date) => !hasInstance(existingLines, template.id, date, template.expression, template.title),
   );
   if (!occurrences.length) {
     return { appendLines: [], occurrences: [], nextDue: from };
@@ -432,6 +586,63 @@ export function planRecurrenceInstances(
     occurrences,
     nextDue: next ?? last,
     lastGenerated: last,
+  };
+}
+
+/**
+ * `when done` 规则：最多一条未完成实例。
+ *
+ * - 已有未完成实例：不再为错过的过去日期补一串；
+ * - 没有未完成实例但有完成记录：最近完成日 + 间隔，只生成一条；
+ * - 从未完成过：一条，日期取「开始日 / 当前锚点」与今天中较晚的那个。
+ *
+ * 计算间隔时用完成日重新解析表达式，让 `every week` 这类默认星期的规则
+ * 从完成那天起算（周三完成 → 下周三），显式 `on Tuesday` 仍按 Tuesday。
+ */
+function planWhenDone(
+  template: RecurrenceTemplate,
+  existingLines: readonly string[],
+  from: string,
+  today: string,
+  endDate: string | undefined,
+): RecurrencePlan {
+  const empty: RecurrencePlan = { appendLines: [], occurrences: [], nextDue: from };
+  if (hasOpenInstance(existingLines, template.id, template.expression, template.title)) {
+    return empty;
+  }
+
+  const completed = latestCompletionDate(
+    existingLines,
+    template.id,
+    template.expression,
+    template.title,
+  );
+  let candidate: string | null;
+  if (completed) {
+    const completionSpec = parseRecurrenceExpression(template.expression, completed);
+    if (!completionSpec) return empty;
+    candidate = nextOccurrence(completionSpec, completed, false);
+    // 跳过本次会把 nextDue 推过被跳过的日期；完成日算出的候选不能倒回到那里。
+    if (candidate && from > candidate) candidate = from;
+  } else {
+    candidate = from > today ? from : today;
+  }
+  if (!candidate || !parseDate(candidate)) return empty;
+  if (endDate && candidate > endDate) {
+    // 不写实例，但把「下一次已越过结束日」记回 nextDue，详情才能显示已结束。
+    return { appendLines: [], occurrences: [], nextDue: candidate };
+  }
+  if (hasInstance(existingLines, template.id, candidate, template.expression, template.title)) {
+    return empty;
+  }
+  if (hasOpenInstance(existingLines, template.id, template.expression, template.title)) {
+    return empty;
+  }
+  return {
+    appendLines: [renderInstanceLine(template, candidate)],
+    occurrences: [candidate],
+    nextDue: candidate,
+    lastGenerated: candidate,
   };
 }
 

@@ -94,6 +94,10 @@ export interface Task {
   priority?: TaskPriority;
   /** 循环规则的原始自然语言表达式（`🔁 every ...`）。 */
   recurrence?: string;
+  /** 任务描述（行内 `📝「…」`；源文件里仍是一行）。 */
+  description?: string;
+  /** 关联笔记的 wikilink 目标（不含外层 `[[ ]]`）；本版只关联 1 篇。 */
+  linkedNote?: string;
   /** 结果记录。 */
   result?: TaskResult;
   /** 除保留标签外的其他标签。 */
@@ -155,7 +159,16 @@ export interface Project {
   starred?: boolean;
   createdAt?: string;
   updatedAt?: string;
+  /** 定期回顾间隔数量（正整数，最小 1）；未设置时为 undefined。 */
+  reviewEvery?: number;
+  /** 定期回顾间隔单位；磁盘上用英文，界面上只出现中文。 */
+  reviewUnit?: ProjectReviewUnit;
+  /** 下次回顾日 `YYYY-MM-DD`。 */
+  nextReview?: string;
 }
+
+/** 项目定期回顾的间隔单位。 */
+export type ProjectReviewUnit = 'day' | 'week' | 'month';
 
 /**
  * 循环规则（对应 `Tend/循环/*.md` 的 frontmatter）。
@@ -192,6 +205,8 @@ export interface RecurrenceRule {
   startDate?: string;
   /** 结束日 `YYYY-MM-DD`。 */
   endDate?: string;
+  /** 表达式是否带 Tasks 的 `when done`（派生，不单独落盘）。 */
+  whenDone?: boolean;
   status: RecurrenceStatus;
   /** 下次触发日 `YYYY-MM-DD`（派生，可缓存）。 */
   nextRun?: string;

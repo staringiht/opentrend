@@ -26,6 +26,7 @@ import { StorageDisposedError } from './lifecycle';
 import { scanTaskLines } from './scan';
 import type { VaultPort, VaultUnsubscribe } from './vaultPort';
 import { isMarkdownPath, normalizePath as normalizeVaultPath } from './vaultPort';
+import { isPathInScanScope, normalizeScanRules } from './scanScope';
 
 /** 冲突原因。 */
 export type TaskConflictReason =
@@ -135,6 +136,10 @@ export interface VaultIndexOptions {
    * 一律回退内容扫描；非空行号表才直接采信。
    */
   metadataSettled?: () => boolean;
+  /** 扫描包含路径；空数组表示全库。 */
+  scanInclude?: readonly string[];
+  /** 扫描排除路径；始终从结果里去掉。 */
+  scanExclude?: readonly string[];
 }
 
 /** 根据解析结果生成稳定的任务 id。 */
@@ -162,6 +167,8 @@ export function toTask(path: string, line: number, parsed: ParsedTaskLine, mtime
     projectId: fields.projectId,
     priority: fields.priority,
     recurrence: fields.recurrence,
+    description: fields.description,
+    linkedNote: fields.linkedNote,
     result: fields.result,
     tags: fields.tags,
     createdAt: fields.createdAt,
@@ -280,6 +287,8 @@ export class VaultIndex {
   private readonly now: () => Date;
   private readonly undoLimit: number;
   private readonly onScanProgress?: () => void;
+  private scanInclude: string[];
+  private scanExclude: string[];
 
   readonly rootFolder: string;
 
@@ -334,6 +343,19 @@ export class VaultIndex {
     this.now = options.now ?? (() => new Date());
     this.undoLimit = Math.max(1, options.undoLimit ?? 20);
     this.onScanProgress = options.onScanProgress;
+    this.scanInclude = normalizeScanRules(options.scanInclude ?? []);
+    this.scanExclude = normalizeScanRules(options.scanExclude ?? []);
+  }
+
+  /** 更新扫描规则。调用方（仓储设置变更）负责随后 rebuild。 */
+  setScanRules(include: readonly string[], exclude: readonly string[]): void {
+    this.scanInclude = normalizeScanRules(include);
+    this.scanExclude = normalizeScanRules(exclude);
+  }
+
+  /** 文件是否在索引范围内。 */
+  private isScanned(path: string): boolean {
+    return isPathInScanScope(path, this.scanInclude, this.scanExclude);
   }
 
   /**
@@ -355,13 +377,13 @@ export class VaultIndex {
       // 走完 Tend 根，保证子目录里的任务也进入这一轮建索引。
       const files = new Map<string, { path: string; mtime: number }>();
       for (const file of this.port.listMarkdownFiles()) {
-        if (isMarkdownPath(file.path)) files.set(file.path, file);
+        if (isMarkdownPath(file.path) && this.isScanned(file.path)) files.set(file.path, file);
       }
       if (typeof this.port.listMarkdownFilesInFolder === 'function') {
         try {
           const listed = await this.port.listMarkdownFilesInFolder(this.rootFolder);
           for (const file of listed) {
-            if (isMarkdownPath(file.path)) files.set(file.path, file);
+            if (isMarkdownPath(file.path) && this.isScanned(file.path)) files.set(file.path, file);
           }
         } catch {
           // 目录列举失败时保留快照结果；调用方仍能按已有列表工作。
@@ -522,6 +544,13 @@ export class VaultIndex {
    * 必须据此判定这一轮扫描不完整。
    */
   private async indexFile(path: string): Promise<boolean> {
+    // 排除 / 不在包含范围内：立刻清掉这个文件的索引，且不从磁盘读任务行。
+    // 返回 true 表示「这个文件已被规则有意跳过」，不算扫描不完整。
+    if (!this.isScanned(path)) {
+      this.dropFile(path);
+      this.onScanProgress?.();
+      return true;
+    }
     try {
       const read = await this.readForIndex(path);
       if (!read) return false;
@@ -916,9 +945,13 @@ export class VaultIndex {
     const moved = this.rememberBaseline(
       toTask(target, targetLine, parseTaskLine(nextLine), this.fileMtime(target)),
     );
-    this.tasks.set(moved.id, moved);
-    if (!this.idsByPath.has(target)) this.idsByPath.set(target, new Set());
-    this.idsByPath.get(target)!.add(moved.id);
+    // 目标文件被扫描规则排除时，任务已经写进磁盘，但不能进入索引（否则会
+    // 从「排除范围」漏回列表与写回候选）。等规则放开后由 rebuild 收录。
+    if (this.isScanned(target)) {
+      this.tasks.set(moved.id, moved);
+      if (!this.idsByPath.has(target)) this.idsByPath.set(target, new Set());
+      this.idsByPath.get(target)!.add(moved.id);
+    }
 
     this.pushUndo({
       taskId: moved.id,
@@ -936,7 +969,7 @@ export class VaultIndex {
     });
 
     this.onChange?.({ type: 'delete', taskId: id });
-    this.onChange?.({ type: 'create', taskId: moved.id });
+    if (this.isScanned(target)) this.onChange?.({ type: 'create', taskId: moved.id });
     return moved;
   }
 
@@ -1032,11 +1065,14 @@ export class VaultIndex {
         : countLines(nextContent) - 1;
       const parsed = parseTaskLine(line);
       const task = toTask(filePath, resolved, parsed, this.fileMtime(filePath));
-      this.tasks.set(task.id, task);
-      this.rememberBaseline(task);
-      if (!this.idsByPath.has(filePath)) this.idsByPath.set(filePath, new Set());
-      this.idsByPath.get(filePath)?.add(task.id);
-      this.onChange?.({ type: 'create', taskId: task.id });
+      // 目标文件被排除时只落盘、不进索引；它不应出现在任何任务列表里。
+      if (this.isScanned(filePath)) {
+        this.tasks.set(task.id, task);
+        this.rememberBaseline(task);
+        if (!this.idsByPath.has(filePath)) this.idsByPath.set(filePath, new Set());
+        this.idsByPath.get(filePath)?.add(task.id);
+        this.onChange?.({ type: 'create', taskId: task.id });
+      }
       return task;
     });
   }

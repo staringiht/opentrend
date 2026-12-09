@@ -82,6 +82,7 @@ describe('状态与筛选（F-73 / F-100）', () => {
       active: 2,
       archived: 1,
       closed: 1,
+      review: 0,
     });
   });
 

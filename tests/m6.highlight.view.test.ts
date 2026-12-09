@@ -38,7 +38,7 @@ function createHost(): TendPluginHost {
   const host = {
     settings: { ...createDefaultSettings() },
     repository: null as never,
-    getVersion: () => '0.6.1',
+    getVersion: () => '0.6.7',
     getStorageLabel: () => '存储：Tend',
     async setSkinMode() {},
     async setLastView() {},

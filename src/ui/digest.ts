@@ -47,6 +47,8 @@ export interface AttentionBannerOptions {
   onFirstAttempt?(): void;
   /** 点击汇总里的数字跳到对应视图。 */
   navigate?(view: 'day' | 'todo'): void;
+  /** 逾期 / 收件箱直接打开待办清单里对应的固定列表。 */
+  openTodoList?(list: 'overdue' | 'inbox'): void;
   /** 打开「安排收件箱」面板。 */
   openInboxPlanner?(tasks: readonly Task[]): void;
   toast?(message: string): void;
@@ -228,7 +230,15 @@ export function mountAttentionBanner(options: AttentionBannerOptions): Attention
     number.textContent = String(value);
     chip.append(name, number);
     chip.addEventListener('click', () => {
-      options.navigate?.(tone === 'inbox' ? 'todo' : 'day');
+      if (tone === 'due') {
+        options.navigate?.('day');
+        return;
+      }
+      if (options.openTodoList) {
+        options.openTodoList(tone === 'inbox' ? 'inbox' : 'overdue');
+        return;
+      }
+      options.navigate?.('todo');
     });
     return chip;
   };

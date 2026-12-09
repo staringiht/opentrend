@@ -17,7 +17,7 @@ installDomExtensions();
 const manifest = {
   id: 'tend',
   name: 'Tend',
-  version: '0.6.1',
+  version: '0.6.7',
   minAppVersion: '1.5.0',
   description: 'Tend preview',
   author: 'Tend',

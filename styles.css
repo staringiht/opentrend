@@ -736,6 +736,9 @@
 .tend-root .tend-modal-card {
   width: 100%;
   max-width: 560px;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
   background: var(--tend-panel);
   color: var(--tend-ink);
   border: 1px solid var(--tend-line);
@@ -744,6 +747,19 @@
   overflow: hidden;
   outline: none;
   animation: tend-modal-in 0.16s ease;
+}
+
+/*
+ * 结束日期等短弹层：月历在字段下方随内容流展开。
+ * 0.6.5 起卡片是 overflow:hidden 的 flex 列、内容区 overflow:auto 且 min-height:0，
+ * 用来让较高的编辑任务弹层在底栏上方滚动。短弹层里同样规则会把当月网格裁掉。
+ * 只放开这类短弹层的裁切，不改全局模态骨架，也不改官方 B token。
+ */
+.tend-root .tend-modal-card.tend-modal-card-calendar {
+  overflow: visible;
+}
+.tend-root .tend-modal-card.tend-modal-card-calendar .tend-modal-body {
+  overflow: visible;
 }
 
 @keyframes tend-modal-in {
@@ -763,6 +779,7 @@
   gap: 8px;
   padding: 13px 16px;
   border-bottom: 1px solid var(--tend-line-soft);
+  flex: none;
 }
 
 .tend-root .tend-modal-title {
@@ -806,7 +823,8 @@
 
 .tend-root .tend-modal-body {
   padding: 16px;
-  max-height: 64vh;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
 }
 
@@ -817,6 +835,7 @@
   padding: 12px 16px;
   border-top: 1px solid var(--tend-line-soft);
   background: var(--tend-panel2);
+  flex: none;
 }
 
 .tend-root .tend-modal-btn {
@@ -974,6 +993,114 @@
 
 .tend-root .tend-task-editor .tend-task-project-custom[hidden] {
   display: none;
+}
+
+/* 关联笔记选择器：复用 .tend-input 的外观，不新做一套选择器皮肤。 */
+.tend-root .tend-note-picker {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tend-root .tend-note-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tend-root .tend-note-picker-row .tend-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.tend-root .tend-note-open,
+.tend-root .tend-note-clear {
+  flex: none;
+  height: 34px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tend-root .tend-note-open:hover,
+.tend-root .tend-note-clear:hover {
+  color: var(--tend-ink);
+  border-color: var(--tend-accent);
+}
+
+.tend-root .tend-note-open[hidden],
+.tend-root .tend-note-clear[hidden],
+.tend-root .tend-note-selected[hidden],
+.tend-root .tend-note-options[hidden] {
+  display: none;
+}
+
+.tend-root .tend-note-selected {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--tend-faint);
+  font: inherit;
+  font-size: 10.5px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.tend-root .tend-note-selected:hover {
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-note-options {
+  position: absolute;
+  top: 38px;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  max-height: 168px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 6px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  box-shadow: var(--tend-shadow-pop);
+}
+
+.tend-root .tend-note-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--tend-ink);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tend-root .tend-note-option:hover,
+.tend-root .tend-note-option:focus-visible {
+  background: var(--tend-accent-soft);
+}
+
+.tend-root .tend-note-option-path {
+  font-size: 10.5px;
+  color: var(--tend-faint);
+  overflow-wrap: anywhere;
 }
 
 .tend-root .tend-swatches {
@@ -1535,6 +1662,10 @@
   flex-wrap: wrap;
 }
 
+.tend-root .tend-todo-datehint {
+  color: var(--tend-ink-3);
+}
+
 .tend-root .tend-todo-hintitem {
   display: inline-flex;
   align-items: center;
@@ -1690,6 +1821,13 @@
   margin-top: auto;
 }
 
+/* 待分配页脚并排「添加 / 扫描 / 删除已完成」；四象限页脚保持单按钮。 */
+.tend-root .tend-todo-unassigned .tend-todo-qfoot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .tend-root .tend-todo-qadd {
   display: inline-flex;
   align-items: center;
@@ -1714,6 +1852,17 @@
   color: var(--tend-ink);
   border-color: var(--tend-line);
   background: var(--tend-panel2);
+}
+
+.tend-root .tend-todo-qadd:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.tend-root .tend-todo-qadd:disabled:hover {
+  color: var(--tend-ink-3);
+  border-color: var(--tend-line2);
+  background: transparent;
 }
 
 .tend-root .tend-todo-qadd:focus-visible {
@@ -1804,6 +1953,7 @@
 
 .tend-root .tend-todo-pills {
   display: flex;
+  align-items: center;
   gap: 6px;
   flex-wrap: wrap;
   margin-top: 2px;
@@ -1847,6 +1997,46 @@
   background: transparent;
   border: 1px dashed var(--tend-line2);
   color: var(--tend-faint);
+}
+
+/* 描述 / 关联笔记角标：与现有 span.tend-todo-pill 同一套盒模型。
+   去掉 macOS / Obsidian 默认按钮外观，避免被撑得比「计划日」「项目」更高或更矮。 */
+.tend-root button.tend-todo-pill {
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0;
+  min-height: 0;
+  min-width: 0;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  border: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 1.55;
+  cursor: pointer;
+}
+
+.tend-root button.tend-todo-pill:hover {
+  color: var(--tend-ink);
+}
+
+.tend-root button.tend-todo-pill:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-todo-pill-desc {
+  background: var(--tend-panel2);
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-todo-pill-note {
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
 }
 
 
@@ -2711,6 +2901,12 @@
   flex: 1;
   min-width: 0;
 }
+.tend-root .tend-pjinfo-namerow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
 .tend-root .tend-pjinfo-name {
   margin: 2px 0 8px;
   font-family: var(--tend-serif);
@@ -2718,6 +2914,8 @@
   font-weight: 600;
   letter-spacing: 0.2px;
   color: var(--tend-ink);
+  cursor: text;
+  border-radius: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2773,6 +2971,27 @@
 .tend-root .tend-pjstatus-car {
   font-size: 9px;
   opacity: 0.7;
+}
+.tend-root .tend-pjinfo-name:hover,
+.tend-root .tend-pjinfo-name:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  outline: none;
+}
+.tend-root .tend-pjrename {
+  flex: none;
+  border: 1px solid var(--tend-line-soft);
+  border-radius: 6px;
+  background: var(--tend-panel);
+  color: var(--tend-ink-3);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11.5px;
+  padding: 3px 8px;
+}
+.tend-root .tend-pjrename:hover {
+  color: var(--tend-ink);
+  border-color: var(--tend-line);
 }
 .tend-root .tend-pjmore {
   position: absolute;
@@ -4451,6 +4670,7 @@
 }
 .tend-root .tend-ractions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 2px;
 }
@@ -4472,12 +4692,61 @@
   color: var(--tend-accent-ink);
   border-color: var(--tend-accent);
 }
+.tend-root .tend-rbtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.tend-root .tend-rbtn:disabled:hover {
+  color: var(--tend-ink-2);
+  border-color: var(--tend-line);
+}
 
 .tend-root .tend-rform-hint {
   margin: 2px 0 0;
   font-size: 11.5px;
   line-height: 1.7;
   color: var(--tend-ink-3);
+}
+
+/* 新建循环规则：开始 / 结束日期与「下次按完成日计算」开关 */
+.tend-root .tend-rform-row3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.tend-root .tend-rswitch {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  border: 1px solid var(--tend-line-soft);
+  border-radius: var(--tend-r);
+  padding: 10px 12px;
+  background: var(--tend-panel2);
+  cursor: pointer;
+}
+.tend-root .tend-rswitch input {
+  margin: 2px 0 0;
+  accent-color: var(--tend-accent);
+  flex: none;
+}
+.tend-root .tend-rswitch-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.tend-root .tend-rswitch-text b {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--tend-ink);
+}
+.tend-root .tend-rswitch-text small {
+  font-size: 11px;
+  line-height: 1.65;
+  color: var(--tend-ink-3);
+}
+@media (max-width: 720px) {
+  .tend-root .tend-rform-row3 {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* 批量操作（F-110 `☰`）：批量条 + 可多选卡片 */
@@ -6833,6 +7102,494 @@
   --tend-life-4: #c2410c;
 }
 
+/* ---------- 配色皮肤（0.6.4 Curry 定稿） ----------
+ * 官方 B 保持上面的默认值不变；三套新配色只覆盖 --tend-* 变量。
+ * 这些块放在人生热力图变量之后，确保能覆盖后段 .tend-root 的 --tend-life-*。
+ */
+
+/* 花青（huaqing）：蓝灰纸 + 深蓝强调 */
+.tend-root[data-tend-palette="huaqing"] {
+  --tend-bg: #eef3f8;
+  --tend-paper: #eef3f8;
+  --tend-panel: #f7fafc;
+  --tend-panel2: #e2eaf2;
+  --tend-card: #d8e3ee;
+  --tend-line: #c5d0db;
+  --tend-line2: #b0bdc9;
+  --tend-line-soft: #dde5ed;
+  --tend-ink: #171c22;
+  --tend-ink-2: #3a4450;
+  --tend-ink-3: #556170;
+  --tend-faint: #84909c;
+  --tend-accent: #1f5a86;
+  --tend-accent-ink: #16466a;
+  --tend-accent-soft: #d5e4f0;
+  --tend-accent-line: #adc5d8;
+  --tend-olive: #5c6d38;
+  --tend-olive-ink: #48572c;
+  --tend-olive-soft: #e4eadc;
+  --tend-amber: #9a6208;
+  --tend-amber-soft: #f3ead6;
+  --tend-shadow-pop: 0 12px 32px rgba(23, 28, 34, 0.10);
+  --tend-shadow: 0 1px 2px rgba(23, 28, 34, 0.04);
+  --tend-scrim: rgba(23, 28, 34, 0.34);
+  --tend-toast-bg: #232830;
+  --tend-toast-fg: #eef3f8;
+  --tend-greet-grad: radial-gradient(120% 95% at 100% 0%, #d5e4f0 0%, #e2eaf2 32%, #e4eadc 72%, #eef3f8 100%);
+  --tend-greet-card: rgba(247, 250, 252, 0.72);
+  --tend-daycol-fallback: rgba(31, 90, 134, 0.08);
+  --tend-sticky-bg: #f3eedc;
+  --tend-sticky-line: #e0d6b8;
+  --tend-sticky-accent: #a5842e;
+  --tend-sticky-ink: #433c28;
+  --tend-sticky-meta: #72663d;
+  --tend-sticky-sand: #f3eedc;
+  --tend-sticky-sand-line: #e0d6b8;
+  --tend-sticky-sand-accent: #a5842e;
+  --tend-sticky-amber: #f6e6cf;
+  --tend-sticky-amber-line: #e8d0ad;
+  --tend-sticky-amber-accent: #b06b16;
+  --tend-sticky-olive: #e4eadc;
+  --tend-sticky-olive-line: #d0d8c4;
+  --tend-sticky-olive-accent: #5c6d38;
+  --tend-sticky-rose: #f3e2df;
+  --tend-sticky-rose-line: #e4c9c4;
+  --tend-sticky-rose-accent: #a05548;
+  --tend-sticky-blue: #d9e6f0;
+  --tend-sticky-blue-line: #b9cce0;
+  --tend-sticky-blue-accent: #1f5a86;
+  --tend-q1-bg: #d5e4f0;
+  --tend-q1-line: #adc5d8;
+  --tend-q2-bg: #e4eadc;
+  --tend-q2-line: #d0d8c4;
+  --tend-q3-bg: #f3ead6;
+  --tend-q3-line: #e5d6b4;
+  --tend-q4-bg: #e2eaf2;
+  --tend-q4-line: #c5d0db;
+  --tend-life-0: #e4ebf2;
+  --tend-life-1: #c5d8e8;
+  --tend-life-2: #7fa8c4;
+  --tend-life-3: #3d7aa3;
+  --tend-life-4: #1f5a86;
+  --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
+  --tend-nowline: var(--tend-accent);
+  --tend-r: 8px;
+  --tend-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif;
+  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-hero-height: 54px;
+  --tend-status-height: 34px;
+  --tend-life-cell: 11px;
+  --tend-life-gap: 3px;
+  --tend-cal-task: var(--tend-accent);
+  --tend-cal-task-soft: var(--tend-accent-soft);
+  --tend-cal-note: var(--tend-amber);
+  --tend-cal-note-soft: var(--tend-amber-soft);
+  --tend-cal-mile: var(--tend-olive);
+  --tend-cal-mile-soft: var(--tend-olive-soft);
+}
+
+.tend-root[data-tend-palette="huaqing"].tend-skin-dark {
+  --tend-bg: #141920;
+  --tend-paper: #141920;
+  --tend-panel: #1b2128;
+  --tend-panel2: #212830;
+  --tend-card: #262e38;
+  --tend-line: #343e4a;
+  --tend-line2: #465262;
+  --tend-line-soft: #2a313a;
+  --tend-ink: #e8eef4;
+  --tend-ink-2: #b8c3ce;
+  --tend-ink-3: #8e99a6;
+  --tend-faint: #76818c;
+  --tend-accent: #7eadd0;
+  --tend-accent-ink: #7eadd0;
+  --tend-accent-soft: #1a2d3c;
+  --tend-accent-line: #2c4960;
+  --tend-olive: #a8b77a;
+  --tend-olive-ink: #b9c68c;
+  --tend-olive-soft: #2a3020;
+  --tend-amber: #d9a441;
+  --tend-amber-soft: #332a1b;
+  --tend-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.38);
+  --tend-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --tend-scrim: rgba(0, 0, 0, 0.5);
+  --tend-toast-bg: #e8eef4;
+  --tend-toast-fg: #141920;
+  --tend-greet-grad: radial-gradient(120% 95% at 100% 0%, #1a2d3c 0%, #1c2630 32%, #2a3020 72%, #1b2128 100%);
+  --tend-greet-card: rgba(27, 33, 40, 0.72);
+  --tend-daycol-fallback: rgba(126, 173, 208, 0.08);
+  --tend-sticky-bg: #2f2b1c;
+  --tend-sticky-line: #4a4328;
+  --tend-sticky-accent: #c9a44a;
+  --tend-sticky-ink: #e8dfc8;
+  --tend-sticky-meta: #c9b784;
+  --tend-sticky-sand: #2f2b1c;
+  --tend-sticky-sand-line: #4a4328;
+  --tend-sticky-sand-accent: #c9a44a;
+  --tend-sticky-amber: #3a2d1a;
+  --tend-sticky-amber-line: #52401f;
+  --tend-sticky-amber-accent: #d9a441;
+  --tend-sticky-olive: #2a3020;
+  --tend-sticky-olive-line: #3e4630;
+  --tend-sticky-olive-accent: #a8b77a;
+  --tend-sticky-rose: #3a2624;
+  --tend-sticky-rose-line: #523330;
+  --tend-sticky-rose-accent: #d08980;
+  --tend-sticky-blue: #1a2d3c;
+  --tend-sticky-blue-line: #2c4960;
+  --tend-sticky-blue-accent: #7eadd0;
+  --tend-q1-bg: #1a2d3c;
+  --tend-q1-line: #2c4960;
+  --tend-q2-bg: #2a3020;
+  --tend-q2-line: #3e4630;
+  --tend-q3-bg: #332a1c;
+  --tend-q3-line: #4a3d26;
+  --tend-q4-bg: #212830;
+  --tend-q4-line: #343e4a;
+  --tend-life-0: #212830;
+  --tend-life-1: #1a2d3c;
+  --tend-life-2: #2c4960;
+  --tend-life-3: #3d7aa3;
+  --tend-life-4: #7eadd0;
+  --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
+  --tend-nowline: var(--tend-accent);
+  --tend-r: 8px;
+  --tend-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif;
+  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-hero-height: 54px;
+  --tend-status-height: 34px;
+  --tend-life-cell: 11px;
+  --tend-life-gap: 3px;
+  --tend-cal-task: var(--tend-accent);
+  --tend-cal-task-soft: var(--tend-accent-soft);
+  --tend-cal-note: var(--tend-amber);
+  --tend-cal-note-soft: var(--tend-amber-soft);
+  --tend-cal-mile: var(--tend-olive);
+  --tend-cal-mile-soft: var(--tend-olive-soft);
+}
+
+/* 青杉（qingshan）：青瓷纸 + 青绿强调（橄榄保持偏黄绿） */
+.tend-root[data-tend-palette="qingshan"] {
+  --tend-bg: #eef5f1;
+  --tend-paper: #eef5f1;
+  --tend-panel: #f6faf8;
+  --tend-panel2: #deeae4;
+  --tend-card: #d3e3db;
+  --tend-line: #c0d0c8;
+  --tend-line2: #a8bbb2;
+  --tend-line-soft: #e0ebe6;
+  --tend-ink: #161c19;
+  --tend-ink-2: #3a4640;
+  --tend-ink-3: #556159;
+  --tend-faint: #819089;
+  --tend-accent: #14665c;
+  --tend-accent-ink: #0e4f47;
+  --tend-accent-soft: #d4ebe6;
+  --tend-accent-line: #a9d0c8;
+  --tend-olive: #6a7038;
+  --tend-olive-ink: #53582c;
+  --tend-olive-soft: #e8ebda;
+  --tend-amber: #9a6208;
+  --tend-amber-soft: #f3ead6;
+  --tend-shadow-pop: 0 12px 32px rgba(22, 28, 25, 0.10);
+  --tend-shadow: 0 1px 2px rgba(22, 28, 25, 0.04);
+  --tend-scrim: rgba(22, 28, 25, 0.34);
+  --tend-toast-bg: #1f2824;
+  --tend-toast-fg: #eef5f1;
+  --tend-greet-grad: radial-gradient(120% 95% at 100% 0%, #d4ebe6 0%, #deeae4 32%, #e8ebda 72%, #eef5f1 100%);
+  --tend-greet-card: rgba(246, 250, 248, 0.72);
+  --tend-daycol-fallback: rgba(20, 102, 92, 0.08);
+  --tend-sticky-bg: #f3eedc;
+  --tend-sticky-line: #e0d6b8;
+  --tend-sticky-accent: #a5842e;
+  --tend-sticky-ink: #433c28;
+  --tend-sticky-meta: #72663d;
+  --tend-sticky-sand: #f3eedc;
+  --tend-sticky-sand-line: #e0d6b8;
+  --tend-sticky-sand-accent: #a5842e;
+  --tend-sticky-amber: #f6e6cf;
+  --tend-sticky-amber-line: #e8d0ad;
+  --tend-sticky-amber-accent: #b06b16;
+  --tend-sticky-olive: #e8ebda;
+  --tend-sticky-olive-line: #d2d8c0;
+  --tend-sticky-olive-accent: #6a7038;
+  --tend-sticky-rose: #f3e2df;
+  --tend-sticky-rose-line: #e4c9c4;
+  --tend-sticky-rose-accent: #a05548;
+  --tend-sticky-blue: #dde6ec;
+  --tend-sticky-blue-line: #c4d2dc;
+  --tend-sticky-blue-accent: #3e6580;
+  --tend-q1-bg: #d4ebe6;
+  --tend-q1-line: #a9d0c8;
+  --tend-q2-bg: #e8ebda;
+  --tend-q2-line: #d2d8c0;
+  --tend-q3-bg: #f3ead6;
+  --tend-q3-line: #e5d6b4;
+  --tend-q4-bg: #deeae4;
+  --tend-q4-line: #c0d0c8;
+  --tend-life-0: #e4eee9;
+  --tend-life-1: #c4ddd7;
+  --tend-life-2: #7db3ab;
+  --tend-life-3: #3d8a80;
+  --tend-life-4: #14665c;
+  --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
+  --tend-nowline: var(--tend-accent);
+  --tend-r: 8px;
+  --tend-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif;
+  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-hero-height: 54px;
+  --tend-status-height: 34px;
+  --tend-life-cell: 11px;
+  --tend-life-gap: 3px;
+  --tend-cal-task: var(--tend-accent);
+  --tend-cal-task-soft: var(--tend-accent-soft);
+  --tend-cal-note: var(--tend-amber);
+  --tend-cal-note-soft: var(--tend-amber-soft);
+  --tend-cal-mile: var(--tend-olive);
+  --tend-cal-mile-soft: var(--tend-olive-soft);
+}
+
+.tend-root[data-tend-palette="qingshan"].tend-skin-dark {
+  --tend-bg: #131916;
+  --tend-paper: #131916;
+  --tend-panel: #1a221e;
+  --tend-panel2: #202824;
+  --tend-card: #252e29;
+  --tend-line: #333e38;
+  --tend-line2: #45524b;
+  --tend-line-soft: #28312c;
+  --tend-ink: #e7f1eb;
+  --tend-ink-2: #b7c6be;
+  --tend-ink-3: #8e9d95;
+  --tend-faint: #74827b;
+  --tend-accent: #6fbfb4;
+  --tend-accent-ink: #6fbfb4;
+  --tend-accent-soft: #17332e;
+  --tend-accent-line: #2a524c;
+  --tend-olive: #b3b86e;
+  --tend-olive-ink: #c4c882;
+  --tend-olive-soft: #2c3020;
+  --tend-amber: #d9a441;
+  --tend-amber-soft: #332a1b;
+  --tend-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.38);
+  --tend-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --tend-scrim: rgba(0, 0, 0, 0.5);
+  --tend-toast-bg: #e7f1eb;
+  --tend-toast-fg: #131916;
+  --tend-greet-grad: radial-gradient(120% 95% at 100% 0%, #17332e 0%, #1a2621 32%, #2c3020 72%, #1a221e 100%);
+  --tend-greet-card: rgba(26, 34, 30, 0.72);
+  --tend-daycol-fallback: rgba(111, 191, 180, 0.08);
+  --tend-sticky-bg: #2f2b1c;
+  --tend-sticky-line: #4a4328;
+  --tend-sticky-accent: #c9a44a;
+  --tend-sticky-ink: #e8dfc8;
+  --tend-sticky-meta: #c9b784;
+  --tend-sticky-sand: #2f2b1c;
+  --tend-sticky-sand-line: #4a4328;
+  --tend-sticky-sand-accent: #c9a44a;
+  --tend-sticky-amber: #3a2d1a;
+  --tend-sticky-amber-line: #52401f;
+  --tend-sticky-amber-accent: #d9a441;
+  --tend-sticky-olive: #2c3020;
+  --tend-sticky-olive-line: #3e4630;
+  --tend-sticky-olive-accent: #b3b86e;
+  --tend-sticky-rose: #3a2624;
+  --tend-sticky-rose-line: #523330;
+  --tend-sticky-rose-accent: #d08980;
+  --tend-sticky-blue: #1e2c34;
+  --tend-sticky-blue-line: #334854;
+  --tend-sticky-blue-accent: #8fb3cf;
+  --tend-q1-bg: #17332e;
+  --tend-q1-line: #2a524c;
+  --tend-q2-bg: #2c3020;
+  --tend-q2-line: #3e4630;
+  --tend-q3-bg: #332a1c;
+  --tend-q3-line: #4a3d26;
+  --tend-q4-bg: #202824;
+  --tend-q4-line: #333e38;
+  --tend-life-0: #202824;
+  --tend-life-1: #17332e;
+  --tend-life-2: #2a524c;
+  --tend-life-3: #3d8a80;
+  --tend-life-4: #6fbfb4;
+  --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
+  --tend-nowline: var(--tend-accent);
+  --tend-r: 8px;
+  --tend-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif;
+  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-hero-height: 54px;
+  --tend-status-height: 34px;
+  --tend-life-cell: 11px;
+  --tend-life-gap: 3px;
+  --tend-cal-task: var(--tend-accent);
+  --tend-cal-task-soft: var(--tend-accent-soft);
+  --tend-cal-note: var(--tend-amber);
+  --tend-cal-note-soft: var(--tend-amber-soft);
+  --tend-cal-mile: var(--tend-olive);
+  --tend-cal-mile-soft: var(--tend-olive-soft);
+}
+
+/* 黛紫（daizi）：紫灰纸 + 黛紫强调 */
+.tend-root[data-tend-palette="daizi"] {
+  --tend-bg: #f2f0f6;
+  --tend-paper: #f2f0f6;
+  --tend-panel: #f8f7fb;
+  --tend-panel2: #e7e3f0;
+  --tend-card: #ddd7eb;
+  --tend-line: #ccc5d8;
+  --tend-line2: #b7afc6;
+  --tend-line-soft: #e8e4f0;
+  --tend-ink: #1b1822;
+  --tend-ink-2: #433e4e;
+  --tend-ink-3: #5e5868;
+  --tend-faint: #8a8494;
+  --tend-accent: #5a4580;
+  --tend-accent-ink: #46356c;
+  --tend-accent-soft: #e4def0;
+  --tend-accent-line: #c7bddc;
+  --tend-olive: #5c6d38;
+  --tend-olive-ink: #48572c;
+  --tend-olive-soft: #e4eadc;
+  --tend-amber: #9a6208;
+  --tend-amber-soft: #f3ead6;
+  --tend-shadow-pop: 0 12px 32px rgba(27, 24, 34, 0.10);
+  --tend-shadow: 0 1px 2px rgba(27, 24, 34, 0.04);
+  --tend-scrim: rgba(27, 24, 34, 0.34);
+  --tend-toast-bg: #26232c;
+  --tend-toast-fg: #f2f0f6;
+  --tend-greet-grad: radial-gradient(120% 95% at 100% 0%, #e4def0 0%, #e7e3f0 32%, #e4eadc 72%, #f2f0f6 100%);
+  --tend-greet-card: rgba(248, 247, 251, 0.72);
+  --tend-daycol-fallback: rgba(90, 69, 128, 0.08);
+  --tend-sticky-bg: #f3eedc;
+  --tend-sticky-line: #e0d6b8;
+  --tend-sticky-accent: #a5842e;
+  --tend-sticky-ink: #433c28;
+  --tend-sticky-meta: #72663d;
+  --tend-sticky-sand: #f3eedc;
+  --tend-sticky-sand-line: #e0d6b8;
+  --tend-sticky-sand-accent: #a5842e;
+  --tend-sticky-amber: #f6e6cf;
+  --tend-sticky-amber-line: #e8d0ad;
+  --tend-sticky-amber-accent: #b06b16;
+  --tend-sticky-olive: #e4eadc;
+  --tend-sticky-olive-line: #d0d8c4;
+  --tend-sticky-olive-accent: #5c6d38;
+  --tend-sticky-rose: #f3e0de;
+  --tend-sticky-rose-line: #e4c6c3;
+  --tend-sticky-rose-accent: #a05548;
+  --tend-sticky-blue: #dde4ee;
+  --tend-sticky-blue-line: #c4d0de;
+  --tend-sticky-blue-accent: #3e6580;
+  --tend-q1-bg: #e4def0;
+  --tend-q1-line: #c7bddc;
+  --tend-q2-bg: #e4eadc;
+  --tend-q2-line: #d0d8c4;
+  --tend-q3-bg: #f3ead6;
+  --tend-q3-line: #e5d6b4;
+  --tend-q4-bg: #e7e3f0;
+  --tend-q4-line: #ccc5d8;
+  --tend-life-0: #eae6f2;
+  --tend-life-1: #d4cce4;
+  --tend-life-2: #a899c4;
+  --tend-life-3: #7a68a0;
+  --tend-life-4: #5a4580;
+  --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
+  --tend-nowline: var(--tend-accent);
+  --tend-r: 8px;
+  --tend-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif;
+  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-hero-height: 54px;
+  --tend-status-height: 34px;
+  --tend-life-cell: 11px;
+  --tend-life-gap: 3px;
+  --tend-cal-task: var(--tend-accent);
+  --tend-cal-task-soft: var(--tend-accent-soft);
+  --tend-cal-note: var(--tend-amber);
+  --tend-cal-note-soft: var(--tend-amber-soft);
+  --tend-cal-mile: var(--tend-olive);
+  --tend-cal-mile-soft: var(--tend-olive-soft);
+}
+
+.tend-root[data-tend-palette="daizi"].tend-skin-dark {
+  --tend-bg: #17141d;
+  --tend-paper: #17141d;
+  --tend-panel: #1f1b27;
+  --tend-panel2: #26222e;
+  --tend-card: #2c2735;
+  --tend-line: #3c3646;
+  --tend-line2: #4f475c;
+  --tend-line-soft: #2e2a38;
+  --tend-ink: #f0ebf6;
+  --tend-ink-2: #c8c0d4;
+  --tend-ink-3: #9e96ae;
+  --tend-faint: #827a90;
+  --tend-accent: #b5a4d6;
+  --tend-accent-ink: #b5a4d6;
+  --tend-accent-soft: #2a2340;
+  --tend-accent-line: #43366a;
+  --tend-olive: #a8b77a;
+  --tend-olive-ink: #b9c68c;
+  --tend-olive-soft: #2a3020;
+  --tend-amber: #d9a441;
+  --tend-amber-soft: #332a1b;
+  --tend-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.38);
+  --tend-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --tend-scrim: rgba(0, 0, 0, 0.5);
+  --tend-toast-bg: #f0ebf6;
+  --tend-toast-fg: #17141d;
+  --tend-greet-grad: radial-gradient(120% 95% at 100% 0%, #2a2340 0%, #221e2c 32%, #2a3020 72%, #1f1b27 100%);
+  --tend-greet-card: rgba(31, 27, 39, 0.72);
+  --tend-daycol-fallback: rgba(181, 164, 214, 0.08);
+  --tend-sticky-bg: #2f2b1c;
+  --tend-sticky-line: #4a4328;
+  --tend-sticky-accent: #c9a44a;
+  --tend-sticky-ink: #e8dfc8;
+  --tend-sticky-meta: #c9b784;
+  --tend-sticky-sand: #2f2b1c;
+  --tend-sticky-sand-line: #4a4328;
+  --tend-sticky-sand-accent: #c9a44a;
+  --tend-sticky-amber: #3a2d1a;
+  --tend-sticky-amber-line: #52401f;
+  --tend-sticky-amber-accent: #d9a441;
+  --tend-sticky-olive: #2a3020;
+  --tend-sticky-olive-line: #3e4630;
+  --tend-sticky-olive-accent: #a8b77a;
+  --tend-sticky-rose: #3a2624;
+  --tend-sticky-rose-line: #523330;
+  --tend-sticky-rose-accent: #d08980;
+  --tend-sticky-blue: #1e2c34;
+  --tend-sticky-blue-line: #334854;
+  --tend-sticky-blue-accent: #8fb3cf;
+  --tend-q1-bg: #2a2340;
+  --tend-q1-line: #43366a;
+  --tend-q2-bg: #2a3020;
+  --tend-q2-line: #3e4630;
+  --tend-q3-bg: #332a1c;
+  --tend-q3-line: #4a3d26;
+  --tend-q4-bg: #26222e;
+  --tend-q4-line: #3c3646;
+  --tend-life-0: #26222e;
+  --tend-life-1: #2a2340;
+  --tend-life-2: #43366a;
+  --tend-life-3: #7a68a0;
+  --tend-life-4: #b5a4d6;
+  --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
+  --tend-nowline: var(--tend-accent);
+  --tend-r: 8px;
+  --tend-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif;
+  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-hero-height: 54px;
+  --tend-status-height: 34px;
+  --tend-life-cell: 11px;
+  --tend-life-gap: 3px;
+  --tend-cal-task: var(--tend-accent);
+  --tend-cal-task-soft: var(--tend-accent-soft);
+  --tend-cal-note: var(--tend-amber);
+  --tend-cal-note-soft: var(--tend-amber-soft);
+  --tend-cal-mile: var(--tend-olive);
+  --tend-cal-mile-soft: var(--tend-olive-soft);
+}
+
 .tend-root .tend-life {
   display: flex;
   flex-direction: column;
@@ -7900,4 +8657,192 @@
 .tend-donate-qr-label {
   font-size: 13px;
   color: var(--text-normal, #1f1d1a);
+}
+
+/* ---- 本轮 待办清单固定智能列表 ---- */
+.tend-root .tend-todo-grid[hidden] {
+  display: none;
+}
+.tend-root .tend-todo-lists {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 0 2px;
+}
+.tend-root .tend-todo-listtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--tend-line);
+  border-radius: 999px;
+  background: var(--tend-card);
+  color: var(--tend-muted);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.tend-root .tend-todo-listtab:hover {
+  color: var(--tend-text);
+  border-color: var(--tend-line-strong, var(--tend-line));
+}
+.tend-root .tend-todo-listtab.tend-on {
+  color: var(--tend-accent);
+  border-color: var(--tend-accent);
+  background: var(--tend-accent-soft, var(--tend-card));
+  box-shadow: inset 0 0 0 1px var(--tend-accent);
+}
+.tend-root .tend-todo-listcount {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.75;
+}
+.tend-root .tend-todo-smart {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tend-root .tend-todo-smart[hidden] {
+  display: none;
+}
+.tend-root .tend-todo-smarthead {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0 2px;
+}
+.tend-root .tend-todo-smarttitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--tend-text);
+}
+.tend-root .tend-todo-smartcount {
+  font-size: 12px;
+  color: var(--tend-muted);
+}
+.tend-root .tend-todo-smartactions {
+  margin-left: auto;
+}
+.tend-root .tend-todo-smartplan {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--tend-accent);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--tend-accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+.tend-root .tend-todo-smartlist {
+  min-height: 80px;
+  padding: 10px;
+  border: 1px solid var(--tend-line);
+  border-radius: 12px;
+  background: var(--tend-card);
+}
+.tend-root .tend-todo-emptyhint {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--tend-muted);
+}
+
+/* ---- 本轮 设置：扫描路径列表 ---- */
+.tend-settings .tend-scanpaths {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 280px;
+}
+.tend-settings .tend-scanpath-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tend-settings .tend-scanpath-empty {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.tend-settings .tend-scanpath-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-secondary);
+}
+.tend-settings .tend-scanpath-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.tend-settings .tend-scanpath-del {
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.tend-settings .tend-scanpath-add {
+  display: flex;
+  gap: 6px;
+}
+.tend-settings .tend-scanpath-input {
+  flex: 1;
+  min-width: 160px;
+}
+.tend-settings .tend-scanpath-btn {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  cursor: pointer;
+}
+
+/* ---- 本轮 项目定期回顾 ---- */
+.tend-root .tend-pjreviewrow {
+  align-items: flex-end;
+}
+.tend-root .tend-pjreview-interval {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tend-root .tend-pjreview-custom {
+  width: 72px;
+}
+.tend-root .tend-pjreview-custom[hidden] {
+  display: none;
+}
+.tend-root .tend-pjreview-actions {
+  display: flex;
+  align-items: center;
+  padding-bottom: 2px;
+}
+.tend-root .tend-pjreview-done,
+.tend-root .tend-pjcard-review {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--tend-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--tend-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.tend-root .tend-pjcard-review {
+  align-self: flex-start;
+  margin-top: 6px;
+  border-color: var(--tend-accent);
+  color: var(--tend-accent);
+}
+.tend-root .tend-pjreview-done:hover,
+.tend-root .tend-pjcard-review:hover {
+  border-color: var(--tend-accent);
+  color: var(--tend-accent);
 }

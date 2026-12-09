@@ -729,6 +729,42 @@ describe('循环规则隔离：独立 md、删除/生成都不碰无关笔记', 
     expect(port.peek(INSTANCES)).toBe(content);
   });
 
+  it('when done 完成写回只追加下一次并更新规则，不碰无关任务行', async () => {
+    const RULE_WHEN_DONE = 'Tend/循环/每周复盘.md';
+    const other = '# 日记\n\n- [ ] 无关任务 #Q1\n\n正文段落。\n';
+    const note = [
+      '---',
+      'tend: recurrence',
+      'title: 每周复盘',
+      'rule: every week when done',
+      'status: active',
+      'start: 2026-03-02',
+      'nextDue: 2026-03-02',
+      'custom: 保留我',
+      '---',
+      '',
+      '每周复盘备注',
+      '',
+    ].join('\n');
+    const { port, repo } = await setup({ [RULE_WHEN_DONE]: note, [OTHER]: other });
+    expect((await repo.generateRecurrenceInstances('2026-03-02')).generated).toBe(1);
+
+    const task = (await repo.listTasks()).find((item) => item.filePath === INSTANCES)!;
+    await repo.updateTask(task.id, { status: 'done' }, task.raw);
+
+    // 无关笔记逐字节不变
+    expect(port.peek(OTHER)).toBe(other);
+    const instances = port.peek(INSTANCES)!;
+    expect(instances).toContain('- [x] 每周复盘');
+    expect(instances).toContain('✅ 2026-03-04');
+    expect(instances.match(/^- \[ \]/gm)).toHaveLength(1);
+    expect(instances).toContain('📅 2026-03-11');
+    const ruleNote = port.peek(RULE_WHEN_DONE)!;
+    expect(ruleNote).toContain('nextDue: 2026-03-11');
+    expect(ruleNote).toContain('custom: 保留我');
+    expect(ruleNote).toContain('每周复盘备注');
+  });
+
   it('并发触发两次生成：实例不重复、generatedCount 不翻倍（连点命令）', async () => {
     const { port, repo } = await setup({ [RULE]: ruleFile('active') });
     // 模拟 onload 补生成与命令同一 tick 并发触发

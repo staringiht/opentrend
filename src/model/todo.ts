@@ -7,6 +7,7 @@
  */
 import type { Project, Quadrant, Task } from './types';
 import { QUADRANTS } from './types';
+import { extractQuickDates } from './naturalDate';
 
 /** 一个象限的展示元数据，文案与配色类名都照搬原型。 */
 export interface QuadrantMeta {
@@ -41,6 +42,10 @@ export interface QuickTaskDraft {
   projectId?: string;
   /** 项目中文名，用于提示与 pill 展示。 */
   projectName?: string;
+  /** 自然语言日期解析出的计划日（`YYYY-MM-DD`，写回 `⏳`）。 */
+  scheduledDate?: string;
+  /** 自然语言日期解析出的截止日（`YYYY-MM-DD`，写回 `📅`）。 */
+  dueDate?: string;
 }
 
 export type QuickTaskParseResult =
@@ -56,6 +61,8 @@ export interface ParseQuickTaskOptions {
    * 省略 = 回退到 `DEFAULT_QUADRANT`；显式 `null` = 默认不写象限（待分配）。
    */
   defaultQuadrant?: Quadrant | null;
+  /** 「今天」，默认为用户本地日历日；测试注入固定日期。 */
+  today?: string;
 }
 
 function escapeRegExp(value: string): string {
@@ -180,6 +187,11 @@ export function parseQuickTask(
     if (extra) return { ok: false, message: `一次只能关联一个项目，多余的「#${extra}」无法解析` };
   }
 
+  // ---- 自然语言日期：既有快捷语法处理完后再识别，最后剩下的才是标题 ----
+  const dates = extractQuickDates(work, options.today);
+  if (!dates.ok) return { ok: false, message: dates.message ?? '日期无法识别' };
+  work = dates.text ?? '';
+
   const title = work.replace(/\s+/g, ' ').trim();
   if (!title) return { ok: false, message: '请先输入任务标题' };
 
@@ -188,6 +200,8 @@ export function parseQuickTask(
     estimatedMinutes,
     projectId: project?.slug,
     projectName: project?.name,
+    scheduledDate: dates.scheduledDate,
+    dueDate: dates.dueDate,
   };
   // 显式待分配时不带 quadrant 字段，交给 createTask 不写 #Qn。
   if (quadrant) task.quadrant = quadrant;

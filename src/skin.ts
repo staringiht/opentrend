@@ -8,7 +8,7 @@
  * 结果以 `tend-skin-light` / `tend-skin-dark` 两个类挂在视图根节点上，
  * 真正的颜色由 styles.css 里 `.tend-root.tend-skin-dark { --tend-*: ... }` 提供。
  */
-import type { SkinMode } from './settings';
+import { normalizePalette, type Palette, type SkinMode } from './settings';
 
 export type ResolvedSkin = 'light' | 'dark';
 
@@ -47,6 +47,21 @@ export function applySkin(root: HTMLElement, skin: ResolvedSkin): void {
 }
 
 /**
+ * 把配色写到视图根节点上。
+ *
+ * 官方 B 是默认值，不写 `data-tend-palette`，保证未设置时仍然只命中
+ * `.tend-root` / `.tend-root.tend-skin-dark` 里已有的 B 变量。
+ */
+export function applyPalette(root: HTMLElement, palette: Palette): void {
+  const next = normalizePalette(palette);
+  if (next === 'official') {
+    root.removeAttribute('data-tend-palette');
+    return;
+  }
+  root.setAttribute('data-tend-palette', next);
+}
+
+/**
  * 皮肤控制器：负责在 follow 模式下响应 Obsidian 的 css-change。
  * 返回解绑函数。
  */
@@ -55,6 +70,8 @@ export interface SkinController {
   refresh(): void;
   /** 设置变化后调用（可切换强制模式）。 */
   setMode(mode: SkinMode): void;
+  /** 设置变化后调用（可切换配色）。 */
+  setPalette(palette: Palette): void;
   /** 解绑 css-change 监听。 */
   destroy(): void;
 }
@@ -62,6 +79,8 @@ export interface SkinController {
 export interface SkinControllerOptions {
   root: HTMLElement;
   mode: SkinMode;
+  /** 初始配色；缺省官方 B。 */
+  palette?: Palette;
   doc: Document;
   /** 订阅 Obsidian 的 css-change；由调用方注册，返回解绑函数。 */
   onCssChange: (listener: () => void) => () => void;
@@ -70,12 +89,14 @@ export interface SkinControllerOptions {
 export function createSkinController(options: SkinControllerOptions): SkinController {
   const { root, doc, onCssChange } = options;
   let mode = options.mode;
+  let palette = normalizePalette(options.palette);
   let disposed = false;
   let unsubscribe: (() => void) | null = null;
 
   const refresh = (): void => {
     if (disposed) return;
     applySkin(root, resolveSkin(mode, bodyThemeSource(doc)));
+    applyPalette(root, palette);
   };
 
   // 始终订阅：follow 时用它实时跟随；强制模式时重算也无副作用。
@@ -87,6 +108,11 @@ export function createSkinController(options: SkinControllerOptions): SkinContro
     setMode(next: SkinMode): void {
       mode = next;
       refresh();
+    },
+    setPalette(next: Palette): void {
+      palette = normalizePalette(next);
+      if (disposed) return;
+      applyPalette(root, palette);
     },
     destroy(): void {
       disposed = true;

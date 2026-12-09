@@ -20,6 +20,7 @@ import { isInboxTask, resolveInboxLanding, type InboxLanding } from '../model/in
 import { createDatePicker } from './datePicker';
 import type { ModalHandle, ModalOptions } from './modal';
 import { todayLocal } from '../storage/date';
+import { parseNaturalDateInput } from '../model/naturalDate';
 
 export interface InboxPlannerDeps {
   doc: Document;
@@ -119,6 +120,8 @@ export function openInboxPlanner(
       today,
       clearable: true,
       inputClass: 'tend-input tend-inbox-plan-date',
+      placeholder: 'YYYY-MM-DD 或 明天',
+      inputMode: 'text',
       inputAttributes: { 'data-tend-inbox-date': task.id },
     });
     picker.element.classList.add('tend-inbox-plan-picker');
@@ -214,16 +217,34 @@ export function openInboxPlanner(
             showError('先勾选要安排的条目。');
             return false;
           }
-          const invalid = picked.find((row) => row.date && !/^\d{4}-\d{2}-\d{2}$/.test(row.date));
-          if (invalid) {
-            showError(`日期格式应为 YYYY-MM-DD：${invalid.task.title || '（无标题任务）'}`);
-            return false;
+          // 日期框接受与快速添加同一套自然语言；但这里只补计划日（⏳）。
+          // 空值仍沿用既有口径：安排到「今天」。
+          const resolved = new Map<Row, string>();
+          for (const row of picked) {
+            const raw = row.date.trim();
+            const label = row.task.title || '（无标题任务）';
+            if (!raw) {
+              resolved.set(row, today);
+              continue;
+            }
+            const parsed = parseNaturalDateInput(raw, today);
+            if (!parsed.ok || !parsed.date) {
+              showError(`${label}：${parsed.message ?? '日期无法识别'}`);
+              return false;
+            }
+            if (parsed.dueMarker) {
+              showError(
+                `${label}：安排收件箱只补计划日，请改用「明天」这类说法，或到编辑任务里写截止日期。`,
+              );
+              return false;
+            }
+            resolved.set(row, parsed.date);
           }
           error.hidden = true;
 
           // ---- 先把要做的动作全部算出来，再逐条写回：任何一条冲突都停在这一条 ----
           const actions = picked.map((row) => {
-            const date = row.date || today;
+            const date = resolved.get(row) ?? today;
             const target = landingFor(row, date);
             const patch: Partial<Task> = { scheduledDate: date };
             const canMove =

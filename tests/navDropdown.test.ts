@@ -91,7 +91,7 @@ describe('顶栏二级下拉：按原型左对齐 + 条目高度', () => {
     const host: TendPluginHost = {
       settings,
       repository: {} as TendRepository,
-      getVersion: () => '0.6.1',
+      getVersion: () => '0.6.7',
       getStorageLabel: () => '存储：Tend',
       setSkinMode: async () => {},
       setLastView: async () => {},
@@ -132,7 +132,7 @@ describe('顶栏二级下拉：home 项叫「小便签」，页面标题仍是�
     const host: TendPluginHost = {
       settings: createDefaultSettings(),
       repository: {} as TendRepository,
-      getVersion: () => '0.6.1',
+      getVersion: () => '0.6.7',
       getStorageLabel: () => '存储：Tend',
       setSkinMode: async () => {},
       setLastView: async () => {},

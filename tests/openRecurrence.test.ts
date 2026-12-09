@@ -22,7 +22,7 @@ installDomExtensions();
 const manifest = {
   id: 'tend',
   name: 'Tend',
-  version: '0.6.1',
+  version: '0.6.7',
   minAppVersion: '1.5.0',
   description: 'Tend open recurrence test',
   author: 'Tend',
@@ -375,6 +375,35 @@ describe('打开库补生成：时序、提示与并发', () => {
 
     await plugin!.generateRecurrenceInstances();
     expect(notices()).toEqual(['Tend：没有需要生成的新实例']);
+  });
+
+  it('when done 打开库只生成一条，不会把错过的过去日期补一串', async () => {
+    const app = await createPendingPlugin();
+    const { port } = await useMemoryRepository({
+      includeDefaultRule: false,
+      files: {
+        'Tend/循环/按完成日每日.md': [
+          '---',
+          'tend: recurrence',
+          'title: 按完成日每日',
+          'rule: every day when done',
+          'status: active',
+          'start: 2026-03-01',
+          'nextDue: 2026-03-01',
+          '---',
+          '',
+        ].join('\n'),
+      },
+    });
+
+    app.workspace.markLayoutReady();
+    await plugin!.whenOpenGenerationSettled();
+
+    const content = port.peek(INSTANCES) ?? '';
+    expect((content.match(/^- \[ \]/gm) ?? []).length).toBe(1);
+    expect(content).toContain('📅 2026-03-04');
+    expect(content).not.toContain('📅 2026-03-01');
+    expect(notices()).toEqual(['Tend：已生成 1 条循环实例']);
   });
 
   it('与生成命令并发触发时走同一队列：实例行与 generatedCount 都不翻倍', async () => {

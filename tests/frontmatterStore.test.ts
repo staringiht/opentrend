@@ -598,6 +598,57 @@ describe('frontmatter 存储：循环实例生成（落盘）', () => {
     expect(port.exists('Tend/循环/实例.md')).toBe(false);
   });
 
+  it('手写 / 旧规则笔记里的 end 也会截断生成，结束日当天仍可生成', async () => {
+    const port = new MemoryVaultPort();
+    const repo = new MarkdownTendRepository({ port, now: NOW });
+    await repo.initialize();
+    const path = 'Tend/循环/手写结束日.md';
+    port.seed(
+      path,
+      [
+        '---',
+        'tend: recurrence',
+        'title: 手写结束日',
+        'rule: every day',
+        'status: active',
+        'start: 2026-03-01',
+        'nextDue: 2026-03-01',
+        'end: 2026-03-04',
+        '---',
+        '',
+      ].join('\n'),
+    );
+    const rule = (await repo.listRecurrenceRules()).find((item) => item.id === path);
+    expect(rule?.endDate).toBe('2026-03-04');
+
+    expect((await repo.generateRecurrenceInstances('2026-03-10')).generated).toBe(4);
+    const content = port.peek('Tend/循环/实例.md')!;
+    expect(content).toContain('📅 2026-03-04');
+    expect(content).not.toContain('📅 2026-03-05');
+  });
+
+  it('新建规则写入 end，更新可修改 / 清空', async () => {
+    const port = new MemoryVaultPort();
+    const repo = new MarkdownTendRepository({ port, now: NOW });
+    await repo.initialize();
+    const rule = await repo.createRecurrenceRule({
+      title: '带结束日',
+      expression: 'every day',
+      startDate: '2026-03-01',
+      endDate: '2026-03-10',
+      status: 'active',
+    });
+    expect(frontMatterOf(port, rule.id).end).toBe('2026-03-10');
+
+    await repo.updateRecurrenceRule(rule.id, { endDate: '2026-03-20' });
+    expect((await repo.getRecurrenceRule(rule.id))?.endDate).toBe('2026-03-20');
+    expect(frontMatterOf(port, rule.id).end).toBe('2026-03-20');
+
+    await repo.updateRecurrenceRule(rule.id, { endDate: '' });
+    expect((await repo.getRecurrenceRule(rule.id))?.endDate).toBeUndefined();
+    expect(frontMatterOf(port, rule.id).end).toBeUndefined();
+  });
+
   it('规则可指定 targetFile，生成结果进入该文件并写回 lastGenerated', async () => {
     const port = new MemoryVaultPort();
     const repo = new MarkdownTendRepository({ port, now: () => new Date(2026, 2, 9, 9, 0, 0) });

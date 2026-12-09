@@ -12,6 +12,7 @@ import {
   bulkToggleSelection,
   rulesNeedingStatus,
   cadenceLabel,
+  canSkipRule,
   completedCount,
   completionLabel,
   countRecurrenceRules,
@@ -22,7 +23,10 @@ import {
   formatRuleDate,
   frequencyLabel,
   isDueToday,
+  isRuleEnded,
   recurrenceStatusLabel,
+  ruleExpressionLabel,
+  ruleStatusLabel,
   remainingLabel,
   ruleFields,
   validateNewRule,
@@ -233,6 +237,66 @@ describe('循环任务：新建校验（F-114）', () => {
     if (!result.ok) return;
     expect(result.draft.startDate).toBe(TODAY);
     expect(result.draft.estimatedMinutes).toBeUndefined();
+  });
+
+  it('结束日期可留空，填写时不得早于开始日期', () => {
+    const ok = validateNewRule('名称', 'every day', 'active', '2026-03-04', '', TODAY, '2026-03-10');
+    expect(ok.ok).toBe(true);
+    if (!ok.ok) return;
+    expect(ok.draft.endDate).toBe('2026-03-10');
+
+    const empty = validateNewRule('名称', 'every day', 'active', '2026-03-04', '', TODAY, '');
+    expect(empty.ok).toBe(true);
+    if (!empty.ok) return;
+    expect(empty.draft.endDate).toBeUndefined();
+
+    expect(
+      validateNewRule('名称', 'every day', 'active', '2026-03-04', '', TODAY, '2026-03-03'),
+    ).toEqual({ ok: false, message: '结束日期不能早于开始日期' });
+    expect(
+      validateNewRule('名称', 'every day', 'active', '2026-03-04', '', TODAY, '2026-02-30'),
+    ).toEqual({ ok: false, message: '结束日期格式应为 YYYY-MM-DD' });
+  });
+});
+
+describe('循环任务：按完成日 / 已结束 / 跳过本次', () => {
+  it('详情重复规则用中文标出按完成日计算，不改表达式本身', () => {
+    expect(ruleExpressionLabel({ expression: 'every week on Tuesday when done', whenDone: true })).toBe(
+      'every week on Tuesday when done · 按完成日计算',
+    );
+    expect(ruleExpressionLabel({ expression: 'every day', whenDone: false })).toBe('every day');
+  });
+
+  it('结束日之外显示已结束，但不把 status 改成暂停', () => {
+    const ended = rule({
+      status: 'active',
+      endDate: '2026-03-01',
+      nextRun: '2026-03-08',
+      expression: 'every week',
+    });
+    expect(isRuleEnded(ended, TODAY)).toBe(true);
+    expect(ruleStatusLabel(ended, TODAY)).toBe('已结束');
+    expect(ended.status).toBe('active');
+    expect(recurrenceStatusLabel(ended.status)).toBe('活跃');
+    expect(ruleFields(ended, TODAY).find((field) => field.key === 'status')?.value).toBe('已结束');
+
+    // 结束日当天 / 之前不算结束
+    expect(isRuleEnded(rule({ endDate: TODAY, nextRun: TODAY }), TODAY)).toBe(false);
+    // 暂停仍是暂停，不和已结束混淆
+    expect(isRuleEnded(rule({ status: 'paused', endDate: '2026-03-01' }), TODAY)).toBe(false);
+    expect(ruleStatusLabel(rule({ status: 'paused', endDate: '2026-03-01' }), TODAY)).toBe('暂停');
+  });
+
+  it('跳过本次只对进行中且有下一次的规则可用', () => {
+    expect(canSkipRule(rule({ status: 'active', nextRun: TODAY }), TODAY)).toBe(true);
+    expect(canSkipRule(rule({ status: 'paused', nextRun: TODAY }), TODAY)).toBe(false);
+    expect(canSkipRule(rule({ status: 'active' }), TODAY)).toBe(false);
+    expect(
+      canSkipRule(rule({ status: 'active', nextRun: '2026-03-08', endDate: '2026-03-05' }), TODAY),
+    ).toBe(false);
+    expect(
+      canSkipRule(rule({ status: 'active', nextRun: '2026-03-05', endDate: '2026-03-05' }), TODAY),
+    ).toBe(true);
   });
 });
 

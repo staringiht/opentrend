@@ -16,6 +16,7 @@ import { MarkdownTendRepository } from '../src/storage/repository';
 import { mountTendShell, type TendShell } from '../src/shell';
 import { createDefaultSettings, type TendSettings } from '../src/settings';
 import type { TendPluginHost } from '../src/host';
+import { renderInstanceLine } from '../src/storage/recurrence';
 
 const NOW = new Date(2026, 2, 4, 9, 30, 0);
 const TODAY = '2026-03-04';
@@ -62,7 +63,7 @@ function createHost(): TendPluginHost & { settings: TendSettings } {
   const host = {
     settings,
     repository: null as never,
-    getVersion: () => '0.6.1',
+    getVersion: () => '0.6.7',
     getStorageLabel: () => `存储：${settings.rootFolder}`,
     async setSkinMode() {},
     async setLastView() {},
@@ -728,5 +729,284 @@ describe('循环任务：批量操作（F-110 `☰`）', () => {
     // 暂停筛选下只有「月度整理」，其余两条的选中被丢弃
     expect(cards(root)).toHaveLength(1);
     expect(root.querySelector('[data-tend-recur-bulkcount]')?.textContent).toBe('已选 1 / 1');
+  });
+});
+
+
+describe('循环任务：按完成日计算与结束日（补强）', () => {
+  function createButton(modal: HTMLElement): HTMLButtonElement {
+    return [...modal.querySelectorAll<HTMLButtonElement>('.tend-modal-btn')].find(
+      (button) => button.textContent === '创建',
+    )!;
+  }
+
+  function modalButton(modal: HTMLElement, label: string): HTMLButtonElement {
+    return [...modal.querySelectorAll<HTMLButtonElement>('.tend-modal-btn')].find(
+      (button) => button.textContent === label,
+    )!;
+  }
+
+  it('新建开关落盘为 when done，结束日期用月历选择并能显示', async () => {
+    const { root, repo } = await mountRecur({});
+    root.querySelector<HTMLButtonElement>('[data-tend-recur-add]')!.click();
+    await flush();
+    const modal = root.querySelector<HTMLElement>('.tend-modal')!;
+
+    const switchInput = modal.querySelector<HTMLInputElement>('[data-tend-recur-whendone]')!;
+    expect(switchInput.checked).toBe(false);
+    expect(modal.textContent).toContain('下次按完成日计算');
+    expect(modal.textContent).not.toContain('when done');
+    switchInput.click();
+    expect(switchInput.checked).toBe(true);
+
+    // 结束日期用共用月历面板，不是纯文本框
+    const endInput = modal.querySelector<HTMLInputElement>('[data-tend-recur-end]')!;
+    const endPicker = endInput.closest<HTMLElement>('.tend-datepicker')!;
+    endPicker.querySelector<HTMLButtonElement>('[data-tend-dp-toggle]')!.click();
+    endPicker.querySelector<HTMLButtonElement>('[data-tend-dp-day="2026-03-20"]')!.click();
+    expect(endInput.value).toBe('2026-03-20');
+
+    setInput(modal.querySelector<HTMLInputElement>('.tend-pjtext')!, '按完成日复盘');
+    createButton(modal).click();
+    await flush();
+
+    const created = (await repo.listRecurrenceRules()).find(
+      (rule) => rule.title === '按完成日复盘',
+    );
+    expect(created?.expression).toBe('every day when done');
+    expect(created?.whenDone).toBe(true);
+    expect(created?.endDate).toBe('2026-03-20');
+    const detail = root.querySelector<HTMLElement>('[data-tend-recur-detail]');
+    expect(detail?.textContent).toContain('every day when done · 按完成日计算');
+    expect(detail?.textContent).toContain('结束日期：2026年3月20日');
+  });
+
+  it('结束日期可修改与清空，详情不再显示结束项', async () => {
+    const { root, repo } = await mountRecur({
+      'Tend/循环/带结束日.md': ruleFile('带结束日', 'every week', 'active', '2026-03-08', {
+        end: '2026-03-10',
+      }),
+    });
+    await flush();
+    cardByName(root, '带结束日').click();
+    await flush();
+    expect(root.querySelector('[data-tend-recur-detail]')?.textContent).toContain(
+      '结束日期：2026年3月10日',
+    );
+
+    const edit = root.querySelector<HTMLButtonElement>('[data-tend-recur-end-edit]')!;
+    expect(edit.textContent).toBe('修改结束日期');
+    edit.click();
+    await flush();
+    const modal = root.querySelector<HTMLElement>('.tend-modal')!;
+    const input = modal.querySelector<HTMLInputElement>('[data-tend-recur-end-edit-input]')!;
+    expect(input.value).toBe('2026-03-10');
+    modal.querySelector<HTMLButtonElement>('[data-tend-recur-end-edit-clear]')!.click();
+    expect(input.value).toBe('');
+    modalButton(modal, '保存').click();
+    await flush();
+
+    expect((await repo.getRecurrenceRule('Tend/循环/带结束日.md'))?.endDate).toBeUndefined();
+    expect(root.querySelector('[data-tend-recur-detail]')?.textContent).not.toContain('结束日期：');
+    expect(toastText(root)).toContain('已清除结束日期');
+  });
+
+  it('结束日期短弹层点开月历后，当月网格挂在弹层内且可见标记为未隐藏', async () => {
+    const { root } = await mountRecur({
+      'Tend/循环/带结束日.md': ruleFile('带结束日', 'every week', 'active', '2026-03-08', {
+        end: '2026-03-10',
+      }),
+    });
+    await flush();
+    cardByName(root, '带结束日').click();
+    await flush();
+    root.querySelector<HTMLButtonElement>('[data-tend-recur-end-edit]')!.click();
+    await flush();
+
+    const modal = root.querySelector<HTMLElement>('.tend-modal')!;
+    const card = modal.querySelector<HTMLElement>('.tend-modal-card')!;
+    expect(card.classList.contains('tend-modal-card-calendar')).toBe(true);
+
+    const toggle = modal.querySelector<HTMLButtonElement>('[data-tend-dp-toggle]')!;
+    toggle.click();
+    await flush();
+
+    const panel = modal.querySelector<HTMLElement>('[data-tend-dp-panel]')!;
+    expect(panel.hidden).toBe(false);
+    expect(card.contains(panel)).toBe(true);
+    expect(panel.querySelector('[data-tend-dp-title]')?.textContent).toContain('2026 年 3 月');
+    expect(panel.querySelectorAll('.tend-dp-weekday')).toHaveLength(7);
+    expect(panel.querySelector('[data-tend-dp-day="2026-03-10"]')).not.toBeNull();
+    expect(panel.querySelector('[data-tend-dp-day="2026-03-18"]')).not.toBeNull();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('已结束规则显示已结束、跳过按钮禁用，不改 status 为暂停', async () => {
+    const { root, repo } = await mountRecur({
+      'Tend/循环/过期规则.md': ruleFile('过期规则', 'every week', 'active', '2026-03-08', {
+        end: '2026-03-01',
+      }),
+    });
+    await flush();
+    cardByName(root, '过期规则').click();
+    await flush();
+
+    expect(root.querySelector('.tend-rcard .tend-rbadge')?.textContent).toBe('已结束');
+    expect(root.querySelector('[data-tend-recur-detail]')?.textContent).toContain('状态：已结束');
+    expect(root.querySelector<HTMLButtonElement>('[data-tend-recur-skip]')!.disabled).toBe(true);
+    expect((await repo.getRecurrenceRule('Tend/循环/过期规则.md'))?.status).toBe('active');
+  });
+
+  it('跳过本次先确认；确认后只删未完成行，已完成实例与规则都保留', async () => {
+    const open = renderInstanceLine(
+      {
+        id: 'Tend/循环/每周复盘.md',
+        title: '每周复盘',
+        expression: 'every week on Sunday',
+      },
+      '2026-03-08',
+    );
+    const done = renderInstanceLine(
+      {
+        id: 'Tend/循环/每周复盘.md',
+        title: '每周复盘',
+        expression: 'every week on Sunday',
+      },
+      '2026-03-01',
+    ).replace('- [ ]', '- [x]');
+    const { root, repo, port: vault } = await mountRecur({
+      ...RULES,
+      'Tend/循环/实例.md': `# 循环实例\n\n${done}\n${open}\n`,
+    });
+    await flush();
+    cardByName(root, '每周复盘').click();
+    await flush();
+
+    const skip = root.querySelector<HTMLButtonElement>('[data-tend-recur-skip]')!;
+    expect(skip.disabled).toBe(false);
+    skip.click();
+    await flush();
+    const modal = root.querySelector<HTMLElement>('.tend-modal')!;
+    expect(modal.textContent).toContain('规则继续');
+    expect(modal.textContent).toContain('已完成的实例不会改动');
+    expect(modal.textContent).toContain('2026年3月8日');
+    modalButton(modal, '跳过本次').click();
+    await flush();
+
+    const saved = await repo.getRecurrenceRule('Tend/循环/每周复盘.md');
+    expect(saved?.status).toBe('active');
+    expect(saved?.nextRun).toBe('2026-03-15');
+    const content = vault!.peek('Tend/循环/实例.md')!;
+    expect(content).toContain('- [x] 每周复盘');
+    expect(content).toContain('📅 2026-03-01');
+    expect(content).not.toContain('📅 2026-03-08');
+    expect(toastText(root)).toContain('已跳过');
+    expect(toastText(root)).toContain('下一次');
+  });
+
+  it('详情开关默认反映当前规则，打开后只改 rule 与未完成行的 🔁', async () => {
+    const open = renderInstanceLine(
+      {
+        id: 'Tend/循环/每周复盘.md',
+        title: '每周复盘',
+        expression: 'every week on Sunday',
+      },
+      '2026-03-08',
+    );
+    const done = renderInstanceLine(
+      {
+        id: 'Tend/循环/每周复盘.md',
+        title: '每周复盘',
+        expression: 'every week on Sunday',
+      },
+      '2026-03-01',
+    ).replace('- [ ]', '- [x]');
+    const { root, repo, port: vault } = await mountRecur({
+      ...RULES,
+      'Tend/循环/实例.md': `# 循环实例\n\n${done}\n${open}\n`,
+    });
+    await flush();
+    cardByName(root, '每周复盘').click();
+    await flush();
+
+    const detail = root.querySelector<HTMLElement>('[data-tend-recur-detail]')!;
+    const switchInput = detail.querySelector<HTMLInputElement>(
+      '[data-tend-recur-detail-whendone]',
+    )!;
+    expect(switchInput.checked).toBe(false);
+    expect(detail.textContent).toContain('下次按完成日计算');
+    expect(detail.querySelector('.tend-rswitch')?.textContent).not.toContain('when done');
+
+    switchInput.click();
+    await flush();
+
+    const saved = await repo.getRecurrenceRule('Tend/循环/每周复盘.md');
+    expect(saved?.expression).toBe('every week on Sunday when done');
+    expect(saved?.whenDone).toBe(true);
+    expect(saved?.startDate).toBe('2026-01-04');
+    const content = vault!.peek('Tend/循环/实例.md')!;
+    expect(content).toContain('🔁 every week on Sunday when done');
+    expect(content).toContain('- [x] 每周复盘');
+    const doneLine = content.split('\n').find((line) => line.includes('📅 2026-03-01'))!;
+    expect(doneLine).toContain('🔁 every week on Sunday');
+    expect(doneLine).not.toContain('when done');
+    expect(toastText(root)).toContain('按完成日计算');
+    const refreshed = root.querySelector<HTMLElement>('[data-tend-recur-detail]')!;
+    expect(
+      refreshed.querySelector<HTMLInputElement>('[data-tend-recur-detail-whendone]')!.checked,
+    ).toBe(true);
+    expect(refreshed.textContent).toContain('every week on Sunday when done · 按完成日计算');
+  });
+
+  it('详情开关关闭后去掉 when done 后缀，未完成行同步，已完成实例不变', async () => {
+    const open = renderInstanceLine(
+      {
+        id: 'Tend/循环/按完成日.md',
+        title: '按完成日',
+        expression: 'every day when done',
+      },
+      '2026-03-04',
+    );
+    const done = renderInstanceLine(
+      {
+        id: 'Tend/循环/按完成日.md',
+        title: '按完成日',
+        expression: 'every day when done',
+      },
+      '2026-03-01',
+    ).replace('- [ ]', '- [x]');
+    const { root, repo, port: vault } = await mountRecur({
+      'Tend/循环/按完成日.md': ruleFile('按完成日', 'every day when done', 'active', '2026-03-04', {
+        start: '2026-03-01',
+      }),
+      'Tend/循环/实例.md': `# 循环实例\n\n${done}\n${open}\n`,
+    });
+    await flush();
+    cardByName(root, '按完成日').click();
+    await flush();
+
+    const switchInput = root.querySelector<HTMLInputElement>(
+      '[data-tend-recur-detail-whendone]',
+    )!;
+    expect(switchInput.checked).toBe(true);
+    switchInput.click();
+    await flush();
+
+    const saved = await repo.getRecurrenceRule('Tend/循环/按完成日.md');
+    expect(saved?.expression).toBe('every day');
+    expect(saved?.whenDone).toBe(false);
+    expect(saved?.startDate).toBe('2026-03-01');
+    const content = vault!.peek('Tend/循环/实例.md')!;
+    const openLine = content.split('\n').find((line) => line.includes('📅 2026-03-04'))!;
+    const doneLine = content.split('\n').find((line) => line.includes('📅 2026-03-01'))!;
+    expect(openLine).toContain('- [ ]');
+    expect(openLine).toContain('🔁 every day');
+    expect(openLine).not.toContain('when done');
+    expect(doneLine).toContain('- [x]');
+    expect(doneLine).toContain('🔁 every day when done');
+    expect(toastText(root)).toContain('按计划日补齐到今天');
+    expect(
+      root.querySelector<HTMLInputElement>('[data-tend-recur-detail-whendone]')!.checked,
+    ).toBe(false);
   });
 });

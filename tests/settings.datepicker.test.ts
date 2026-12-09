@@ -18,8 +18,8 @@ function fakePlugin() {
   const plugin = {
     settings: state.settings,
     app: new App(),
-    manifest: { version: '0.6.1' },
-    getVersion: () => '0.6.1',
+    manifest: { version: '0.6.7' },
+    getVersion: () => '0.6.7',
     async setSkinMode() {},
     async setNickname() {},
     async setMotto() {},

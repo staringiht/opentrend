@@ -28,7 +28,7 @@ import type {
   TendRepository,
   Unsubscribe,
 } from '../model/repository';
-import { todayLocal } from './date';
+import { parseDate, todayLocal } from './date';
 import {
   EntityKind,
   FrontmatterStore,
@@ -52,8 +52,13 @@ import {
 } from './frontmatterFormat';
 import {
   DEFAULT_INSTANCE_FILE,
+  applyWhenDone,
+  nextOccurrence,
   parseRecurrenceExpression,
   planRecurrenceInstances,
+  removeOpenInstanceLine,
+  syncOpenInstanceExpression,
+  type RecurrenceSpec,
   type RecurrenceTemplate,
 } from './recurrence';
 import { StorageDisposedError } from './lifecycle';
@@ -75,6 +80,18 @@ export interface RecurrenceGenerationResult {
   files: string[];
 }
 
+/** 「跳过本次」的写回结果。 */
+export interface RecurrenceSkipResult {
+  /** 被跳过的那次日期。 */
+  skippedDate: string;
+  /** 跳过后下一次日期；超过结束日时为 null。 */
+  nextDate: string | null;
+  /** 是否因为跳过而走到结束日之外。 */
+  ended: boolean;
+  /** 是否真的移除了已有的未完成实例行。 */
+  removed: boolean;
+}
+
 export interface TendRepositoryOptions {
   port: VaultPort;
   /** Tend 根目录，默认 `Tend`。 */
@@ -85,6 +102,10 @@ export interface TendRepositoryOptions {
   now?: () => Date;
   /** 撤销栈上限，默认 20。 */
   undoLimit?: number;
+  /** 扫描包含路径；空数组表示全库。 */
+  scanInclude?: readonly string[];
+  /** 扫描排除路径。 */
+  scanExclude?: readonly string[];
 }
 
 export class MarkdownTendRepository implements TendRepository {
@@ -144,6 +165,8 @@ export class MarkdownTendRepository implements TendRepository {
       rootFolder: this.rootFolder,
       now: this.now,
       undoLimit: options.undoLimit ?? 20,
+      scanInclude: options.scanInclude ?? [],
+      scanExclude: options.scanExclude ?? [],
       onChange: (change) => this.handleIndexChange(change),
       onScanProgress: () => this.notifyScanProgress(),
     });
@@ -326,6 +349,34 @@ export class MarkdownTendRepository implements TendRepository {
     return this.rootFolder;
   }
 
+  /** 读任意库内 Markdown；不存在时返回 null（回顾笔记用）。 */
+  async readVaultFile(path: string): Promise<string | null> {
+    const normalized = normalizePath(path);
+    if (!normalized || !this.port.exists(normalized)) return null;
+    const content = await this.port.read(normalized);
+    // 首次加载时 cachedRead 可能对有内容的文件返回空串；回顾会据此追加生成区，
+    // 若把空串当成「文件没有正文」就会盖掉用户写在围栏外的内容。这里按
+    // 既有磁盘大小兜底直读，写回前必须拿到真实正文。
+    if (content.length === 0 && typeof this.port.statDisk === 'function') {
+      const stat = await this.port.statDisk(normalized);
+      if (stat && stat.size > 0) {
+        if (typeof this.port.readDisk === 'function') {
+          return this.port.readDisk(normalized);
+        }
+        throw new Error(`无法读取回顾笔记正文：${normalized}`);
+      }
+    }
+    return content;
+  }
+
+  /** 写任意库内 Markdown（回顾笔记用）；父目录与文件创建交给端口。 */
+  async writeVaultFile(path: string, content: string): Promise<void> {
+    this.assertActive();
+    const normalized = normalizePath(path);
+    if (!normalized) throw new Error('回顾笔记路径为空');
+    await this.port.write(normalized, content);
+  }
+
   /** 收件箱文件的 vault 相对路径（默认 `Tend/收件箱.md`）。打开库汇总按它筛未处理项。 */
   getInboxPath(): string {
     return normalizePath(`${this.rootFolder}/${this.inboxFile}`);
@@ -341,11 +392,26 @@ export class MarkdownTendRepository implements TendRepository {
     await this.rebuild();
   }
 
+  /**
+   * 更新扫描包含 / 排除并立即重建索引。
+   *
+   * 过滤发生在索引层：被排除的文件不再出现在任务列表、横幅、智能列表或
+   * 写回候选里；实体笔记（项目 / 目标 / 便签 / 循环）仍按根目录既有规则读取。
+   */
+  async setScanRules(include: readonly string[], exclude: readonly string[]): Promise<void> {
+    this.assertActive();
+    this.index.setScanRules(include, exclude);
+    await this.rebuild();
+  }
+
   /** 重建任务索引（设置变更后或用户手动刷新时用）。 */
   async rebuild(): Promise<void> {
     this.assertActive();
     this.ready = false;
     await this.initialize();
+    // 手动扫描可能补进/删掉增量监听没看到的行：成功后广播一次既有变更，
+    // 让统计胶囊等 onChange 订阅者与本次索引保持一致。
+    this.emit({ entity: 'task', type: 'update', id: '' });
   }
 
   // ---- 订阅 ----
@@ -408,6 +474,8 @@ export class MarkdownTendRepository implements TendRepository {
       projectId: input.projectId,
       priority: input.priority,
       recurrence: input.recurrence,
+      description: input.description,
+      linkedNote: input.linkedNote,
       result: input.result,
       tags: input.tags,
       blockId: input.blockId,
@@ -440,7 +508,7 @@ export class MarkdownTendRepository implements TendRepository {
       completedAt = null;
     }
 
-    return this.index.updateTask(id, {
+    const updated = await this.index.updateTask(id, {
       status,
       title: patch.title,
       dueDate: patch.dueDate,
@@ -453,10 +521,23 @@ export class MarkdownTendRepository implements TendRepository {
       projectId: patch.projectId,
       priority: patch.priority,
       recurrence: patch.recurrence,
+      description: patch.description,
+      linkedNote: patch.linkedNote,
       result: patch.result,
       tags: patch.tags && normalizeTags(patch.tags),
       blockId: patch.blockId,
     }, expectedRaw);
+
+    // `when done` 的完成写回：完成一条实例后当场补齐下一条。仍在既有
+    // generationQueue 里串行，不是后台定时器；失败不推翻已经成功的勾选。
+    if (status === 'done' && completedAt) {
+      try {
+        await this.generateWhenDoneNext(updated, completedAt);
+      } catch (error) {
+        console.error('Tend: 完成 when done 实例后生成下一次失败', error);
+      }
+    }
+    return updated;
   }
 
   async deleteTask(id: string): Promise<void> {
@@ -496,7 +577,8 @@ export class MarkdownTendRepository implements TendRepository {
       ? this.toLinePatch({
           id,
           patch: { scheduledDate: options.patch.scheduledDate, quadrant: options.patch.quadrant,
-            projectId: options.patch.projectId, dueDate: options.patch.dueDate },
+            projectId: options.patch.projectId, dueDate: options.patch.dueDate,
+            description: options.patch.description, linkedNote: options.patch.linkedNote },
           expectedRaw: options?.expectedRaw,
         }).patch
       : undefined;
@@ -539,6 +621,8 @@ export class MarkdownTendRepository implements TendRepository {
         projectId: patch.projectId,
         priority: patch.priority,
         recurrence: patch.recurrence,
+        description: patch.description,
+        linkedNote: patch.linkedNote,
         result: patch.result,
         tags: patch.tags && normalizeTags(patch.tags),
         blockId: patch.blockId,
@@ -674,6 +758,9 @@ export class MarkdownTendRepository implements TendRepository {
       goal: input.goal,
       description: input.description,
       starred: input.starred,
+      reviewEvery: input.reviewEvery,
+      reviewUnit: input.reviewUnit,
+      nextReview: input.nextReview,
     });
     this.emit({ entity: 'project', type: 'create', id: entity.filePath });
     return this.hydrateProject(entity);
@@ -683,9 +770,14 @@ export class MarkdownTendRepository implements TendRepository {
     this.assertActive();
     const existing = await this.store.read('project', id);
     if (!existing) throw new Error('项目不存在');
+    // 改名在写回层核验重名：只改 name，slug 与文件路径都不动。
+    const nextName =
+      patch.name !== undefined
+        ? await this.assertProjectNameAvailable(patch.name, id)
+        : undefined;
     const entity = await this.store.update('project', id, (frontMatter) => {
       // 只改 name；tag（slug）创建后不变，避免任务行里的标签失效
-      if (patch.name !== undefined) frontMatter.name = patch.name;
+      if (nextName !== undefined) frontMatter.name = nextName;
       if (patch.color !== undefined) frontMatter.color = patch.color;
       if (patch.status !== undefined) frontMatter.status = patch.status;
       if (patch.startDate !== undefined) frontMatter.start = patch.startDate;
@@ -693,6 +785,9 @@ export class MarkdownTendRepository implements TendRepository {
       if (patch.goal !== undefined) frontMatter.goal = patch.goal;
       if (patch.description !== undefined) frontMatter.description = patch.description;
       if (patch.starred !== undefined) frontMatter.starred = patch.starred;
+      if (patch.reviewEvery !== undefined) frontMatter.reviewEvery = patch.reviewEvery;
+      if (patch.reviewUnit !== undefined) frontMatter.reviewUnit = patch.reviewUnit;
+      if (patch.nextReview !== undefined) frontMatter.nextReview = patch.nextReview;
     });
     this.emit({ entity: 'project', type: 'update', id });
     return this.hydrateProject(entity);
@@ -709,8 +804,12 @@ export class MarkdownTendRepository implements TendRepository {
     this.assertActive();
     const existing = await this.store.read('project', id);
     if (!existing) throw new Error('项目不存在');
+    const nextName =
+      patch.name !== undefined
+        ? await this.assertProjectNameAvailable(patch.name, id)
+        : undefined;
     const entity = await this.store.update('project', id, (frontMatter) => {
-      if (patch.name !== undefined) frontMatter.name = patch.name;
+      if (nextName !== undefined) frontMatter.name = nextName;
       if (patch.color !== undefined) frontMatter.color = patch.color;
       if (patch.status !== undefined) frontMatter.status = patch.status;
       if (patch.startDate !== undefined) {
@@ -730,6 +829,18 @@ export class MarkdownTendRepository implements TendRepository {
         else frontMatter.description = patch.description;
       }
       if (patch.starred !== undefined) frontMatter.starred = patch.starred;
+      if (patch.reviewEvery !== undefined) {
+        if (patch.reviewEvery === null) delete frontMatter.reviewEvery;
+        else frontMatter.reviewEvery = patch.reviewEvery;
+      }
+      if (patch.reviewUnit !== undefined) {
+        if (patch.reviewUnit === null) delete frontMatter.reviewUnit;
+        else frontMatter.reviewUnit = patch.reviewUnit;
+      }
+      if (patch.nextReview !== undefined) {
+        if (patch.nextReview === null) delete frontMatter.nextReview;
+        else frontMatter.nextReview = patch.nextReview;
+      }
     });
     this.emit({ entity: 'project', type: 'update', id });
     return this.hydrateProject(entity);
@@ -740,6 +851,30 @@ export class MarkdownTendRepository implements TendRepository {
     // 只把项目笔记移入回收站；任务行里的 #项目/<slug> 保持不动。
     const removed = await this.store.remove('project', id);
     if (removed) this.emit({ entity: 'project', type: 'delete', id });
+  }
+
+  /**
+   * 项目显示名去重（写回层，不靠界面拦）：
+   * - 首尾空白忽略，大小写不敏感；
+   * - 自己当前的名字（含仅大小写 / 空白不同）不算冲突；
+   * - 不改 slug，也不碰任务行。
+   */
+  private async assertProjectNameAvailable(
+    name: string,
+    currentId: string,
+  ): Promise<string> {
+    const trimmed = (name ?? '').trim();
+    if (!trimmed) throw new Error('项目名称不能为空');
+    const needle = trimmed.toLowerCase();
+    const projects = await this.store.list('project');
+    for (const entity of projects) {
+      if (entity.filePath === currentId) continue;
+      const existing = (readString(entity.frontMatter.name) ?? entity.name).trim();
+      if (existing.toLowerCase() === needle) {
+        throw new Error(`已有同名项目「${existing}」，请换一个名称`);
+      }
+    }
+    return trimmed;
   }
 
   private hydrateProject(entity: StoredEntity): Project {
@@ -794,6 +929,9 @@ export class MarkdownTendRepository implements TendRepository {
       throw new Error(`无法解析循环规则：${expression}`);
     }
     const startDate = input.startDate ?? todayLocal(this.now());
+    const endDate = readDate(input.endDate);
+    if (input.endDate && !endDate) throw new Error('结束日期格式应为 YYYY-MM-DD');
+    if (endDate && endDate < startDate) throw new Error('结束日期不能早于开始日期');
     const nextDue = readDate(input.nextRun) ?? startDate;
     const entity = await this.store.create('recurrence', title, {
       title,
@@ -807,6 +945,7 @@ export class MarkdownTendRepository implements TendRepository {
       status: input.status ?? 'active',
       task: input.taskId || undefined,
       start: startDate,
+      end: endDate,
     });
     this.emit({ entity: 'recurrence', type: 'create', id: entity.filePath });
     return this.hydrateRecurrence(entity, await this.readRuleNote(entity));
@@ -816,6 +955,15 @@ export class MarkdownTendRepository implements TendRepository {
     this.assertActive();
     const existing = await this.store.read('recurrence', id);
     if (!existing) throw new Error('循环规则不存在');
+    if (patch.endDate !== undefined) {
+      const end = (patch.endDate ?? '').trim();
+      if (end) {
+        if (!parseDate(end)) throw new Error('结束日期格式应为 YYYY-MM-DD');
+        const start =
+          readDate(existing.frontMatter.start) ?? readDate(existing.frontMatter.nextDue);
+        if (start && end < start) throw new Error('结束日期不能早于开始日期');
+      }
+    }
     if (patch.expression !== undefined) {
       const anchor = readDate(patch.startDate) ?? readString(existing.frontMatter.start) ??
         readDate(existing.frontMatter.nextDue) ?? todayLocal(this.now());
@@ -834,6 +982,7 @@ export class MarkdownTendRepository implements TendRepository {
       if (patch.status !== undefined) frontMatter.status = patch.status;
       if (patch.nextRun !== undefined) frontMatter.nextDue = patch.nextRun;
       if (patch.startDate !== undefined) frontMatter.start = patch.startDate;
+      if (patch.endDate !== undefined) frontMatter.end = (patch.endDate ?? '').trim() || undefined;
       if (patch.taskId !== undefined) frontMatter.task = patch.taskId;
     });
     this.emit({ entity: 'recurrence', type: 'update', id });
@@ -994,11 +1143,22 @@ export class MarkdownTendRepository implements TendRepository {
         quadrant: readString(frontMatter.quadrant),
         estimatedMinutes: readNumber(frontMatter.estimate),
         expression,
+        startDate: start,
+        endDate: readDate(frontMatter.end),
       };
       const existing = this.port.exists(targetPath) ? await this.port.read(targetPath) : '';
       const lines = existing ? existing.split(/\r?\n/) : [];
       const plan = planRecurrenceInstances(template, lines, from, today);
-      if (!plan.appendLines.length) continue;
+      if (!plan.appendLines.length) {
+        if (plan.nextDue !== from) {
+          await this.store.update('recurrence', entity.filePath, (fm) => {
+            fm.nextDue = plan.nextDue;
+            fm.updated = isoTimestamp(this.now());
+          });
+          this.emit({ entity: 'recurrence', type: 'update', id: entity.filePath });
+        }
+        continue;
+      }
 
       if (!this.port.exists(targetPath)) {
         await this.port.ensureFolder(parentOfPath(targetPath));
@@ -1017,6 +1177,210 @@ export class MarkdownTendRepository implements TendRepository {
       await this.index.reindexFile(targetPath);
     }
     return result;
+  }
+
+  /** 在既有 generationQueue 里完成 when done 的下一次生成（完成写回的一部分）。 */
+  private async generateWhenDoneNext(task: Task, completedDate: string): Promise<void> {
+    const expression = (task.recurrence ?? '').trim();
+    if (!expression || !parseDate(completedDate)) return;
+    const spec = parseRecurrenceExpression(expression, completedDate);
+    if (!spec?.whenDone) return;
+
+    const run = this.generationQueue.then(async () => {
+      this.assertActive();
+      const entity = await this.findRuleForInstance(task);
+      if (!entity) return;
+      const frontMatter = entity.frontMatter;
+      if ((readString(frontMatter.status) ?? 'active') !== 'active') return;
+      const ruleExpression = readString(frontMatter.rule);
+      if (!ruleExpression) return;
+      const start = readDate(frontMatter.start) ?? readDate(frontMatter.nextDue) ?? completedDate;
+      const from = readDate(frontMatter.nextDue) ?? start;
+      const targetRelative = readString(frontMatter.targetFile) ?? DEFAULT_INSTANCE_FILE;
+      const targetPath = this.resolveTargetFile(targetRelative);
+      const template: RecurrenceTemplate = {
+        id: entity.filePath,
+        title: readString(frontMatter.title) ?? entity.name,
+        projectId: readString(frontMatter.project),
+        quadrant: readString(frontMatter.quadrant),
+        estimatedMinutes: readNumber(frontMatter.estimate),
+        expression: ruleExpression,
+        startDate: start,
+        endDate: readDate(frontMatter.end),
+      };
+      const existing = this.port.exists(targetPath) ? await this.port.read(targetPath) : '';
+      const lines = existing ? existing.split(/\r?\n/) : [];
+      const plan = planRecurrenceInstances(template, lines, from, completedDate);
+      if (!plan.appendLines.length) {
+        if (plan.nextDue !== from) {
+          await this.store.update('recurrence', entity.filePath, (fm) => {
+            fm.nextDue = plan.nextDue;
+            fm.updated = isoTimestamp(this.now());
+          });
+          this.emit({ entity: 'recurrence', type: 'update', id: entity.filePath });
+        }
+        return;
+      }
+
+      if (!this.port.exists(targetPath)) {
+        await this.port.ensureFolder(parentOfPath(targetPath));
+        await this.port.write(targetPath, '# 循环实例\n\n');
+      }
+      await this.port.append(targetPath, plan.appendLines.join('\n') + '\n');
+      await this.store.update('recurrence', entity.filePath, (fm) => {
+        fm.nextDue = plan.nextDue;
+        fm.lastGenerated = plan.lastGenerated;
+        fm.generatedCount = (readNumber(fm.generatedCount) ?? 0) + plan.occurrences.length;
+        fm.updated = isoTimestamp(this.now());
+      });
+      this.emit({ entity: 'recurrence', type: 'update', id: entity.filePath });
+      await this.index.reindexFile(targetPath);
+    });
+    this.generationQueue = run.catch(() => undefined);
+    await run;
+  }
+
+  /** 完成一条实例时，按表达式 + 标题找到它所属的规则（块引用会丢中文，不能单独用）。 */
+  private async findRuleForInstance(task: Task): Promise<StoredEntity | null> {
+    const expression = (task.recurrence ?? '').trim();
+    if (!expression) return null;
+    const title = task.title.trim();
+    const rules = await this.store.list('recurrence');
+    const matches = rules.filter(
+      (entity) => (readString(entity.frontMatter.rule) ?? '').trim() === expression,
+    );
+    if (!matches.length) return null;
+    return (
+      matches.find(
+        (entity) => (readString(entity.frontMatter.title) ?? entity.name).trim() === title,
+      ) ?? (matches.length === 1 ? matches[0] : null)
+    );
+  }
+
+  /**
+   * 跳过本次：规则继续，不暂停也不删除。
+   *
+   * 有未完成实例行时只删这一行；没有时只推进 nextDue。下一次按被跳过的日期
+   * 重新锚定后算一档，`when done` 也不把跳过当成完成。
+   */
+  async skipRecurrenceOccurrence(
+    id: string,
+    today = todayLocal(this.now()),
+  ): Promise<RecurrenceSkipResult> {
+    this.assertActive();
+    const entity = await this.store.read('recurrence', id);
+    if (!entity) throw new Error('循环规则不存在');
+    const frontMatter = entity.frontMatter;
+    if ((readString(frontMatter.status) ?? 'active') !== 'active') {
+      throw new Error('已暂停的规则不能跳过本次');
+    }
+    const expression = readString(frontMatter.rule);
+    if (!expression) throw new Error('循环规则表达式为空');
+    const start = readDate(frontMatter.start) ?? readDate(frontMatter.nextDue) ?? today;
+    const skippedDate = readDate(frontMatter.nextDue) ?? start;
+    if (!parseDate(skippedDate)) throw new Error('规则的下次执行日无效');
+    const end = readDate(frontMatter.end);
+    if (end && skippedDate > end) throw new Error('规则已结束，没有可跳过的本次');
+
+    const baseSpec: RecurrenceSpec | null = parseRecurrenceExpression(expression, start);
+    if (!baseSpec) throw new Error(`无法解析循环规则：${expression}`);
+    // 从被跳过的那次日期重新锚定：默认星期 / 月日跟着这次走，跳过不当成完成。
+    const anchoredSpec = parseRecurrenceExpression(expression, skippedDate) ?? baseSpec;
+    const next = nextOccurrence(anchoredSpec, skippedDate, false);
+    if (!next) throw new Error('无法计算跳过后的下一次');
+
+    const title = readString(frontMatter.title) ?? entity.name;
+    const targetRelative = readString(frontMatter.targetFile) ?? DEFAULT_INSTANCE_FILE;
+    const targetPath = this.resolveTargetFile(targetRelative);
+    const original = this.port.exists(targetPath) ? await this.port.read(targetPath) : '';
+    const removal = original
+      ? removeOpenInstanceLine(original, entity.filePath, skippedDate, expression, title)
+      : { content: original, removed: false };
+
+    try {
+      if (removal.removed) {
+        await this.port.write(targetPath, removal.content);
+      }
+      await this.store.update('recurrence', entity.filePath, (fm) => {
+        fm.nextDue = next;
+        fm.updated = isoTimestamp(this.now());
+      });
+    } catch (error) {
+      if (removal.removed) {
+        try {
+          await this.port.write(targetPath, original);
+        } catch {
+          // 回滚失败时保留底层错误，至少让调用方知道这次写回没有完成。
+        }
+      }
+      throw error;
+    }
+
+    this.emit({ entity: 'recurrence', type: 'update', id: entity.filePath });
+    if (removal.removed) await this.index.reindexFile(targetPath);
+    const ended = Boolean(end && next > end);
+    return {
+      skippedDate,
+      nextDate: ended ? null : next,
+      ended,
+      removed: removal.removed,
+    };
+  }
+
+  /**
+   * 只开关「下次按完成日计算」：用 applyWhenDone 改 `rule` 字段，
+   * 不改频率和开始日期。未完成实例行的 `🔁` 一并同步；已完成实例不动。
+   */
+  async setRecurrenceWhenDone(id: string, whenDone: boolean): Promise<RecurrenceRule> {
+    this.assertActive();
+    const entity = await this.store.read('recurrence', id);
+    if (!entity) throw new Error('循环规则不存在');
+    const current = readString(entity.frontMatter.rule);
+    if (!current) throw new Error('循环规则表达式为空');
+    const next = applyWhenDone(current, whenDone);
+    if (next === current) {
+      return this.hydrateRecurrence(entity, await this.readRuleNote(entity));
+    }
+    const start =
+      readDate(entity.frontMatter.start) ??
+      readDate(entity.frontMatter.nextDue) ??
+      todayLocal(this.now());
+    if (!parseRecurrenceExpression(next, start)) {
+      throw new Error(`无法解析循环规则：${next}`);
+    }
+
+    const title = readString(entity.frontMatter.title) ?? entity.name;
+    const targetRelative = readString(entity.frontMatter.targetFile) ?? DEFAULT_INSTANCE_FILE;
+    const targetPath = this.resolveTargetFile(targetRelative);
+    const original = this.port.exists(targetPath) ? await this.port.read(targetPath) : '';
+    const sync = original
+      ? syncOpenInstanceExpression(original, entity.filePath, current, next, title)
+      : { content: original, updated: 0 };
+
+    try {
+      if (sync.updated) {
+        await this.port.write(targetPath, sync.content);
+      }
+      await this.store.update('recurrence', entity.filePath, (fm) => {
+        fm.rule = next;
+        fm.updated = isoTimestamp(this.now());
+      });
+    } catch (error) {
+      if (sync.updated) {
+        try {
+          await this.port.write(targetPath, original);
+        } catch {
+          // 回滚失败时保留底层错误，至少让调用方知道这次写回没有完成。
+        }
+      }
+      throw error;
+    }
+
+    this.emit({ entity: 'recurrence', type: 'update', id: entity.filePath });
+    if (sync.updated) await this.index.reindexFile(targetPath);
+    const updated = await this.store.read('recurrence', entity.filePath);
+    if (!updated) throw new Error('循环规则不存在');
+    return this.hydrateRecurrence(updated, await this.readRuleNote(updated));
   }
 
   /** 把规则里的 targetFile 解析成 vault 相对路径。 */

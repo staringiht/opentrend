@@ -8,7 +8,9 @@ import {
   parseRecurrenceExpression,
   planRecurrenceInstances,
   previewNextOccurrence,
+  removeOpenInstanceLine,
   renderInstanceLine,
+  syncOpenInstanceExpression,
   type RecurrenceTemplate,
 } from '../src/storage/recurrence';
 
@@ -60,6 +62,20 @@ describe('循环规则：解析', () => {
   it('大小写、前后空白、🔁 前缀都能容忍', () => {
     expect(specOf('  EVERY WEEK ON MON,WED  ').weekdays).toEqual([1, 3]);
     expect(specOf('🔁 every 2 days').interval).toBe(2);
+  });
+
+  it('先识别并剥离尾部 when done，再解析频率（含带星期的表达式）', () => {
+    const weekly = specOf('every week on Tuesday when done', '2026-03-02');
+    expect(weekly).toMatchObject({ unit: 'week', weekdays: [2], whenDone: true });
+    expect(weekly.expression).toBe('every week on Tuesday');
+    expect(specOf('every day when done').whenDone).toBe(true);
+    expect(specOf('every day when done').unit).toBe('day');
+    expect(specOf('EVERY 2 WEEKS ON MON WHEN DONE').whenDone).toBe(true);
+    // 尾部后缀不会被当成无法识别，也不会被静默丢掉
+    expect(next('every day when done', '2026-03-04')).toBe('2026-03-05');
+    expect(next('every week on Tuesday when done', '2026-03-03')).toBe('2026-03-10');
+    // 频率部分本身仍无法识别时保持现状
+    expect(parseRecurrenceExpression('every blue moon when done', '2026-03-04')).toBeNull();
   });
 
   it('无法识别的表达式返回 null', () => {
@@ -272,5 +288,145 @@ describe('循环规则：实例生成幂等', () => {
 
   it('默认实例文件路径在 Tend 根目录下', () => {
     expect(DEFAULT_INSTANCE_FILE).toBe('循环/实例.md');
+  });
+});
+
+
+describe('循环规则：when done 生成计划', () => {
+  const WHEN_DONE: RecurrenceTemplate = {
+    id: 'Tend/循环/每周复盘.md',
+    title: '每周复盘',
+    expression: 'every week when done',
+    startDate: '2026-03-02',
+  };
+
+  function completedLine(expression: string, scheduled: string, completed: string): string {
+    return renderInstanceLine(
+      { id: WHEN_DONE.id, title: WHEN_DONE.title, expression },
+      scheduled,
+    )
+      .replace('- [ ]', '- [x]')
+      .replace(' ^', ` ✅ ${completed} ^`);
+  }
+
+  it('从未完成过：只生成一条，日期取开始日与今天中较晚的那个', () => {
+    const plan = planRecurrenceInstances(WHEN_DONE, [], '2026-03-02', '2026-03-20');
+    expect(plan.occurrences).toEqual(['2026-03-20']);
+    expect(plan.appendLines).toHaveLength(1);
+    expect(plan.nextDue).toBe('2026-03-20');
+
+    const future = planRecurrenceInstances(WHEN_DONE, [], '2026-03-25', '2026-03-20');
+    expect(future.occurrences).toEqual(['2026-03-25']);
+  });
+
+  it('已有未完成实例：不再为错过的过去日期补一串', () => {
+    const first = planRecurrenceInstances(WHEN_DONE, [], '2026-03-02', '2026-03-05');
+    expect(first.occurrences).toEqual(['2026-03-05']);
+    const second = planRecurrenceInstances(WHEN_DONE, first.appendLines, '2026-03-02', '2026-03-31');
+    expect(second).toEqual({ appendLines: [], occurrences: [], nextDue: '2026-03-02' });
+  });
+
+  it('完成一条后按完成日算下一次：周三完成 → 下周三', () => {
+    // 开始日 2026-03-02 是周一；周三 03-04 完成
+    const lines = [completedLine('every week when done', '2026-03-02', '2026-03-04')];
+    const plan = planRecurrenceInstances(WHEN_DONE, lines, '2026-03-02', '2026-03-04');
+    expect(plan.occurrences).toEqual(['2026-03-11']);
+    expect(plan.appendLines[0]).toContain('📅 2026-03-11');
+    expect(plan.nextDue).toBe('2026-03-11');
+  });
+
+  it('显式星期的 when done 仍按表达式落在该星期', () => {
+    const expression = 'every week on Tuesday when done';
+    const lines = [completedLine(expression, '2026-03-03', '2026-03-04')];
+    const plan = planRecurrenceInstances(
+      { ...WHEN_DONE, expression },
+      lines,
+      '2026-03-03',
+      '2026-03-04',
+    );
+    expect(plan.occurrences).toEqual(['2026-03-10']);
+  });
+
+  it('结束日截断 when done 的下一次', () => {
+    const lines = [completedLine('every week when done', '2026-03-02', '2026-03-04')];
+    const plan = planRecurrenceInstances(
+      { ...WHEN_DONE, endDate: '2026-03-10' },
+      lines,
+      '2026-03-02',
+      '2026-03-04',
+    );
+    // 不写超过结束日的实例，但把越过结束日的下一次记回 nextDue，供详情显示已结束
+    expect(plan).toEqual({ appendLines: [], occurrences: [], nextDue: '2026-03-11' });
+  });
+});
+
+describe('循环规则：结束日截断与跳过辅助', () => {
+  it('默认规则生成到结束日当天为止，不写晚于结束日的实例', () => {
+    const plan = planRecurrenceInstances(
+      { ...TEMPLATE, expression: 'every day', endDate: '2026-03-08' },
+      [],
+      '2026-03-04',
+      '2026-03-18',
+    );
+    expect(plan.occurrences).toEqual([
+      '2026-03-04',
+      '2026-03-05',
+      '2026-03-06',
+      '2026-03-07',
+      '2026-03-08',
+    ]);
+    expect(plan.nextDue).toBe('2026-03-09');
+  });
+
+  it('removeOpenInstanceLine 只去掉被跳过的未完成行，已完成实例保留', () => {
+    const open = renderInstanceLine(TEMPLATE, '2026-03-09');
+    const done = renderInstanceLine(TEMPLATE, '2026-03-02').replace('- [ ]', '- [x]');
+    const content = `# 实例\n\n${done}\n${open}\n`;
+    const removed = removeOpenInstanceLine(content, TEMPLATE.id, '2026-03-09', TEMPLATE.expression, TEMPLATE.title);
+    expect(removed.removed).toBe(true);
+    expect(removed.content).toContain('2026-03-02');
+    expect(removed.content).toContain('- [x]');
+    expect(removed.content).not.toContain('2026-03-09');
+    const missing = removeOpenInstanceLine(removed.content, TEMPLATE.id, '2026-03-09', TEMPLATE.expression, TEMPLATE.title);
+    expect(missing.removed).toBe(false);
+    expect(missing.content).toBe(removed.content);
+  });
+
+  it('syncOpenInstanceExpression 只改未完成行的 🔁，已完成实例原样保留', () => {
+    const open = renderInstanceLine(TEMPLATE, '2026-03-09');
+    const done = renderInstanceLine(TEMPLATE, '2026-03-02').replace('- [ ]', '- [x]');
+    const other = renderInstanceLine(
+      { ...TEMPLATE, id: 'Tend/循环/另一条.md', title: '另一条' },
+      '2026-03-09',
+    );
+    const content = `# 实例\n\n${done}\n${open}\n${other}\n`;
+    const nextExpression = `${TEMPLATE.expression} when done`;
+    const synced = syncOpenInstanceExpression(
+      content,
+      TEMPLATE.id,
+      TEMPLATE.expression,
+      nextExpression,
+      TEMPLATE.title,
+    );
+    expect(synced.updated).toBe(1);
+    const lines = synced.content.split('\n');
+    const openLine = lines.find((line) => line.includes('📅 2026-03-09') && line.includes(TEMPLATE.title));
+    const doneLine = lines.find((line) => line.includes('📅 2026-03-02'));
+    const otherLine = lines.find((line) => line.includes('另一条'));
+    expect(openLine).toContain(`🔁 ${nextExpression}`);
+    expect(openLine).toContain('- [ ]');
+    expect(doneLine).toContain(`🔁 ${TEMPLATE.expression}`);
+    expect(doneLine).not.toContain('when done');
+    expect(doneLine).toContain('- [x]');
+    expect(otherLine).toBe(other);
+    const again = syncOpenInstanceExpression(
+      synced.content,
+      TEMPLATE.id,
+      TEMPLATE.expression,
+      nextExpression,
+      TEMPLATE.title,
+    );
+    expect(again.updated).toBe(0);
+    expect(again.content).toBe(synced.content);
   });
 });

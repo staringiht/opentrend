@@ -202,6 +202,53 @@ describe('taskLine: 改一个字段只动对应 token', () => {
   });
 });
 
+describe('taskLine: 无单位估时 ⏱ 30', () => {
+  const LINE =
+    '- [ ] OW-063-q-old 📅 2026-12-10 ⏳ 2026-12-05 ⏱ 30 #Q1 #项目/ow063';
+
+  it('把无单位 ⏱ 30 识别为 30 分钟，不并入标题', () => {
+    const parsed = parseTaskLine(LINE);
+    expect(parsed.title).toBe('OW-063-q-old');
+    expect(parsed.fields.estimatedMinutes).toBe(30);
+    expect(parsed.title).not.toContain('⏱');
+    expect(parsed.title).not.toContain('30');
+  });
+
+  it('识别带变体选择符的 ⏱️ 30', () => {
+    const parsed = parseTaskLine('- [ ] OW-063-q-old ⏱️ 30 #Q1');
+    expect(parsed.title).toBe('OW-063-q-old');
+    expect(parsed.fields.estimatedMinutes).toBe(30);
+  });
+
+  it('只改标题时保留无单位估时，其它 token 逐字节不变', () => {
+    const next = updateTaskLine(LINE, { title: 'OW-063-q-new' });
+    expect(next).toBe(LINE.replace('OW-063-q-old', 'OW-063-q-new'));
+    const parsed = parseTaskLine(next);
+    expect(parsed.fields.estimatedMinutes).toBe(30);
+    expect(parsed.fields.dueDate).toBe('2026-12-10');
+    expect(parsed.fields.scheduledDate).toBe('2026-12-05');
+    expect(parsed.fields.quadrant).toBe('Q1');
+    expect(parsed.fields.projectId).toBe('ow063');
+  });
+
+  it('只改标题时不动 ⏱ 30m', () => {
+    const raw = '- [ ] OW-063-q-old 📅 2026-12-10 ⏳ 2026-12-05 ⏱ 30m #Q1 #项目/ow063';
+    const next = updateTaskLine(raw, { title: 'OW-063-q-new' });
+    expect(next).toBe(raw.replace('OW-063-q-old', 'OW-063-q-new'));
+    expect(parseTaskLine(next).fields.estimatedMinutes).toBe(30);
+  });
+
+  it('改无单位估时的分钟数时按分钟写回，不拼出错误数字', () => {
+    expect(updateTaskLine('- [ ] 甲 ⏱ 30', { estimatedMinutes: 45 })).toBe('- [ ] 甲 ⏱ 45m');
+  });
+
+  it('无单位数字后紧跟单词字符不误识别为估时', () => {
+    const parsed = parseTaskLine('- [ ] 标题 ⏱ 30foo');
+    expect(parsed.fields.estimatedMinutes).toBeUndefined();
+    expect(parsed.title).toContain('⏱ 30foo');
+  });
+});
+
 describe('taskLine: 新建', () => {
   it('formatTaskLine 生成的行走一遍解析能读回字段', () => {
     const line = formatTaskLine({
@@ -322,5 +369,127 @@ describe('taskLine: 行尾注释与最小写回（B6-B 回归）', () => {
     expect(parseTaskLine(once).fields.dueDate).toBe('2026-03-11');
     expect(parseTaskLine(once).fields.quadrant).toBe('Q1');
     expect(updateTaskLine(once, { dueDate: '2026-03-11' })).toBe(once);
+  });
+});
+
+describe('taskLine: 任务描述 📝「…」与关联笔记 📄 [[…]]', () => {
+  const DESC_RAW =
+    '- [ ] 写周报 #Q1 #项目/alpha ⏱ 30m 📅 2026-03-10 📝「第一行\\n第二行 \\」 #Q1 📅 2026-12-04 ⏱ 30m [[其它笔记]] - [ ]」 📄 [[文件夹/笔记]] ^blk-1';
+
+  it('解析描述与关联笔记，并从标题中剥离；描述正文不再解析成字段或任务', () => {
+    const parsed = parseTaskLine(DESC_RAW);
+    expect(parsed.fields.description).toBe('第一行\n第二行 」 #Q1 📅 2026-12-04 ⏱ 30m [[其它笔记]] - [ ]');
+    expect(parsed.fields.linkedNote).toBe('文件夹/笔记');
+    expect(parsed.fields.title).toBe('写周报');
+    expect(parsed.fields.quadrant).toBe('Q1');
+    expect(parsed.fields.projectId).toBe('alpha');
+    expect(parsed.fields.estimatedMinutes).toBe(30);
+    expect(parsed.fields.dueDate).toBe('2026-03-10');
+    expect(parsed.fields.completedAt).toBeUndefined();
+    expect(parsed.fields.blockId).toBe('blk-1');
+    expect(findToken(parsed, 'description')?.value).toContain('第一行\n第二行');
+    expect(findToken(parsed, 'linkedNote')?.value).toBe('文件夹/笔记');
+    expect(serializeTaskLine(parsed)).toBe(DESC_RAW);
+  });
+
+  it('描述多行写入同一物理行：换行、反斜杠、右书名号按约定转义并可还原', () => {
+    const description = '第一行\n第二行 \\ 结尾」';
+    const raw = updateTaskLine('- [ ] 甲', { description });
+    expect(raw).toContain('📝「第一行\\n第二行 \\\\ 结尾\\」」');
+    expect(raw).not.toContain('\n');
+    expect(parseTaskLine(raw).fields.description).toBe(description);
+    expect(updateTaskLine(raw, { description })).toBe(raw);
+  });
+
+  it('描述只改内容时保留原有 token 位置与其他字段', () => {
+    const raw = '- [ ] 甲 #Q1 ⏱ 30m 📝「旧」 📄 [[笔记]]';
+    const next = updateTaskLine(raw, { description: '新' });
+    expect(next).toBe('- [ ] 甲 #Q1 ⏱ 30m 📝「新」 📄 [[笔记]]');
+    expect(updateTaskLine(next, { dueDate: '2026-03-11' })).toBe(
+      '- [ ] 甲 #Q1 ⏱ 30m 📝「新」 📄 [[笔记]] 📅 2026-03-11',
+    );
+  });
+
+  it('清空描述 / 关联笔记会删除 token，不留空括号或只剩 emoji', () => {
+    const raw = '- [ ] 甲 📝「说明」 📄 [[笔记]] #Q1';
+    const noDesc = updateTaskLine(raw, { description: null });
+    expect(noDesc).toBe('- [ ] 甲 📄 [[笔记]] #Q1');
+    expect(noDesc).not.toContain('📝');
+    const noNote = updateTaskLine(raw, { linkedNote: null });
+    expect(noNote).toBe('- [ ] 甲 📝「说明」 #Q1');
+    expect(noNote).not.toContain('📄');
+    // 仅空白描述按空值处理
+    expect(updateTaskLine(raw, { description: '   \n\t ' })).toBe('- [ ] 甲 📄 [[笔记]] #Q1');
+  });
+
+  it('未成对 📝「 与普通 📝 留在标题里，不被认成描述', () => {
+    expect(parseTaskLine('- [ ] 标题 📝 普通符号').fields.description).toBeUndefined();
+    expect(parseTaskLine('- [ ] 标题 📝 普通符号').fields.title).toBe('标题 📝 普通符号');
+    expect(parseTaskLine('- [ ] 标题 📝「没有闭合').fields.description).toBeUndefined();
+    expect(parseTaskLine('- [ ] 标题 📝「没有闭合').fields.title).toBe('标题 📝「没有闭合');
+  });
+
+  it('标题里已有的 [[wikilink]] 继续属于标题，不会被升级为关联笔记', () => {
+    const raw = '- [ ] 看 [[旧链接]] 和 [[另一个]] #Q1';
+    const parsed = parseTaskLine(raw);
+    expect(parsed.fields.linkedNote).toBeUndefined();
+    expect(parsed.title).toBe('看 [[旧链接]] 和 [[另一个]]');
+    // 只改描述或只改关联时标题里的 wikilink 不被删掉
+    const withDesc = updateTaskLine(raw, { description: '补充' });
+    expect(withDesc).toContain('[[旧链接]]');
+    expect(withDesc).toContain('[[另一个]]');
+    expect(parseTaskLine(withDesc).title).toBe('看 [[旧链接]] 和 [[另一个]]');
+    const withNote = updateTaskLine(raw, { linkedNote: '文件/笔记' });
+    expect(withNote).toContain('[[旧链接]]');
+    expect(parseTaskLine(withNote).fields.linkedNote).toBe('文件/笔记');
+    expect(parseTaskLine(withNote).title).toBe('看 [[旧链接]] 和 [[另一个]]');
+  });
+
+  it('改标题不丢描述与关联，并保持 ⏱ 30 / ⏱ 30m 回归', () => {
+    for (const estimate of ['⏱ 30', '⏱ 30m']) {
+      const raw = `- [ ] 旧标题 #Q1 ${estimate} 📝「保留描述」 📄 [[文件夹/笔记]]`;
+      const next = updateTaskLine(raw, { title: '新标题' });
+      expect(next).toBe(`- [ ] 新标题 #Q1 ${estimate} 📝「保留描述」 📄 [[文件夹/笔记]]`);
+      expect(parseTaskLine(next).fields.description).toBe('保留描述');
+      expect(parseTaskLine(next).fields.linkedNote).toBe('文件夹/笔记');
+      expect(parseTaskLine(next).fields.title).toBe('新标题');
+    }
+  });
+
+  it('完成 / 取消完成 / 改象限都不丢描述与关联', () => {
+    const raw = '- [ ] 甲 #Q1 ⏱ 30m 📝「说明」 📄 [[笔记]]';
+    const done = updateTaskLine(raw, { status: 'done', completedAt: '2026-03-04' });
+    expect(done).toContain('📝「说明」');
+    expect(done).toContain('📄 [[笔记]]');
+    const open = updateTaskLine(done, { status: 'open', completedAt: null });
+    expect(open).toBe(raw);
+    const moved = updateTaskLine(raw, { quadrant: 'Q3' });
+    expect(moved).toBe('- [ ] 甲 #Q3 ⏱ 30m 📝「说明」 📄 [[笔记]]');
+  });
+
+  it('未包含在 patch 里的描述与关联不被改写或重排', () => {
+    const raw = '- [ ] 甲  #Q1  📝「原样  保留」  📄 [[a/b]]  <!-- 注释 -->  ';
+    expect(updateTaskLine(raw, { dueDate: '2026-03-11' })).toBe(
+      '- [ ] 甲  #Q1  📝「原样  保留」  📄 [[a/b]] 📅 2026-03-11  <!-- 注释 -->  ',
+    );
+    // 与既有契约一致：直接传标题补丁会把标题片段（含行尾注释）整体替换；
+    // 描述与关联笔记不是标题片段，必须原样保留。
+    expect(updateTaskLine(raw, { title: '乙' })).toBe(
+      '- [ ] 乙  #Q1  📝「原样  保留」  📄 [[a/b]]  ',
+    );
+  });
+
+  it('formatTaskLine 能写出描述与关联笔记，并在读回时还原', () => {
+    const line = formatTaskLine({
+      title: '新建',
+      description: '第一行\n第二行',
+      linkedNote: '[[文件夹/笔记]]',
+      quadrant: 'Q1',
+    });
+    expect(line).toBe('- [ ] 新建 #Q1 📝「第一行\\n第二行」 📄 [[文件夹/笔记]]');
+    const parsed = parseTaskLine(line);
+    expect(parsed.fields.description).toBe('第一行\n第二行');
+    expect(parsed.fields.linkedNote).toBe('文件夹/笔记');
+    expect(parsed.fields.title).toBe('新建');
   });
 });

@@ -320,6 +320,14 @@ export const render: ViewRenderer = (container, ctx) => {
 
   // ---- 新建：双击空白处（F-22） ----
 
+  // 命令「新建便签」：打开与双击时间轴相同的表单，开始时间取当前时刻并吸附 15 分钟。
+  const onNewNoteIntent = (): void => {
+    if (state.disposed) return;
+    const start = minutesToTime(snapMinutes(timeToMinutes(nowLabel(ctx.clock.now()))));
+    openNoteEditor(null, start);
+  };
+  ctx.root.addEventListener('tend:home-new-note', onNewNoteIntent);
+
   grid.addEventListener('dblclick', (event) => {
     if ((event.target as HTMLElement).closest('.tend-sticky')) return;
     const rect = grid.getBoundingClientRect();
@@ -536,6 +544,7 @@ export const render: ViewRenderer = (container, ctx) => {
     unsubscribeRepository();
     unsubscribeClock();
     unsubscribeSettings();
+    ctx.root.removeEventListener('tend:home-new-note', onNewNoteIntent);
     root.remove();
   });
 

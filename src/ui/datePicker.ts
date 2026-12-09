@@ -39,6 +39,10 @@ export interface DatePickerOptions {
   clearable?: boolean;
   /** 输入框附加 class（不影响组件自身样式）。 */
   inputClass?: string;
+  /** 占位提示；自然语言入口可写「YYYY-MM-DD 或 明天」。 */
+  placeholder?: string;
+  /** 输入模式；自然语言入口传 `text`，其它调用方保持默认数字键盘。 */
+  inputMode?: string;
   /** 输入框附加属性：`data-tend-field` / `data-tend-date` / `data-tend-goal-date` 等。 */
   inputAttributes?: Record<string, string>;
   /** 清除按钮附加属性，例如 `data-tend-clear`。 */
@@ -108,9 +112,9 @@ export function createDatePicker(options: DatePickerOptions): DatePickerHandle {
       if (name) input.classList.add(name);
     }
   }
-  input.placeholder = 'YYYY-MM-DD';
+  input.placeholder = options.placeholder ?? 'YYYY-MM-DD';
   input.spellcheck = false;
-  input.setAttribute('inputmode', 'numeric');
+  input.setAttribute('inputmode', options.inputMode ?? 'numeric');
   input.setAttribute('aria-label', options.label);
   input.value = options.value ?? '';
   for (const [name, value] of Object.entries(options.inputAttributes ?? {})) {

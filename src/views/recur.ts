@@ -20,20 +20,24 @@ import {
   bulkToggleSelection,
   completedCount,
   completionLabel,
+  canSkipRule,
   countRecurrenceRules,
   estimateLabel,
   filterRecurrenceRules,
   formatRuleDate,
   recurrenceStatusLabel,
   remainingLabel,
+  ruleExpressionLabel,
   ruleFields,
+  ruleStatusLabel,
   rulesNeedingStatus,
   validateNewRule,
   type BulkSelectTarget,
   type RecurrenceFilter,
 } from '../model/recurrence';
 import type { TendRepository } from '../model/repository';
-import { todayLocal } from '../storage/date';
+import { parseDate, todayLocal } from '../storage/date';
+import { applyWhenDone } from '../storage/recurrence';
 import { createDatePicker, type DatePickerHandle } from '../ui/datePicker';
 import type { ViewRenderer } from './types';
 
@@ -513,7 +517,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
     const metaRow = doc.createElement('div');
     metaRow.className = 'tend-rcard-meta';
-    metaRow.appendChild(buildStatusBadge(rule.status));
+    metaRow.appendChild(buildStatusBadge(rule, day));
     const expression = doc.createElement('span');
     expression.className = 'tend-rcard-expr';
     expression.textContent = rule.expression || '未设置表达式';
@@ -559,11 +563,11 @@ export const render: ViewRenderer = (container, ctx) => {
     return card;
   }
 
-  function buildStatusBadge(status: RecurrenceStatus): HTMLElement {
+  function buildStatusBadge(rule: RecurrenceRule, day: string): HTMLElement {
     const badge = doc.createElement('span');
     badge.className = 'tend-rbadge';
-    badge.setAttribute('data-tend-recur-status', status);
-    badge.textContent = recurrenceStatusLabel(status);
+    badge.setAttribute('data-tend-recur-status', ruleStatusLabel(rule, day) === '已结束' ? 'ended' : rule.status);
+    badge.textContent = ruleStatusLabel(rule, day);
     return badge;
   }
 
@@ -629,13 +633,13 @@ export const render: ViewRenderer = (container, ctx) => {
     headIcon.innerHTML = RULE_ICON;
     const headText = doc.createElement('span');
     headText.textContent = rule.title?.trim() || '未命名循环任务';
-    heading.append(headIcon, headText, buildStatusBadge(rule.status));
+    heading.append(headIcon, headText, buildStatusBadge(rule, day));
 
     // 三卡（F-116）：重复规则 / 目标时间 / 下次执行
     const grid = doc.createElement('div');
     grid.className = 'tend-rgrid';
     grid.append(
-      buildBox('重复规则', rule.expression || '未设置'),
+      buildBox('重复规则', ruleExpressionLabel(rule)),
       buildBox('目标时间', estimateLabel(rule.estimatedMinutes)),
       buildBox('下次执行', `${formatRuleDate(rule.nextRun)} · ${remainingLabel(rule.nextRun, day)}`),
     );
@@ -687,6 +691,30 @@ export const render: ViewRenderer = (container, ctx) => {
     toggle.textContent = rule.status === 'active' ? '暂停' : '恢复';
     toggle.addEventListener('click', () => void toggleStatus(rule));
 
+    const skip = doc.createElement('button');
+    skip.type = 'button';
+    skip.className = 'tend-rbtn';
+    skip.setAttribute('data-tend-recur-skip', '');
+    skip.textContent = '跳过本次';
+    const skipAllowed = canSkipRule(rule, day);
+    skip.disabled = !skipAllowed;
+    skip.setAttribute(
+      'title',
+      skipAllowed
+        ? '跳过下一次，规则继续'
+        : rule.status !== 'active'
+          ? '已暂停的规则不能跳过本次'
+          : '规则已结束，没有可跳过的本次',
+    );
+    skip.addEventListener('click', () => void skipOccurrence(rule));
+
+    const endEdit = doc.createElement('button');
+    endEdit.type = 'button';
+    endEdit.className = 'tend-rbtn';
+    endEdit.setAttribute('data-tend-recur-end-edit', '');
+    endEdit.textContent = rule.endDate ? '修改结束日期' : '设置结束日期';
+    endEdit.addEventListener('click', () => openEndDateModal(rule));
+
     const remove = doc.createElement('button');
     remove.type = 'button';
     remove.className = 'tend-rbtn tend-rbtn-danger';
@@ -694,10 +722,42 @@ export const render: ViewRenderer = (container, ctx) => {
     remove.textContent = '删除';
     remove.addEventListener('click', () => void confirmDelete(rule));
 
-    actions.append(toggle, remove);
+    actions.append(toggle, skip, endEdit, remove);
 
-    detail.append(heading, grid, progress, fields, note, actions);
+    const whenDone = buildWhenDoneSwitch({
+      checked: Boolean(rule.whenDone),
+      testId: 'data-tend-recur-detail-whendone',
+    });
+    whenDone.input.addEventListener('change', () =>
+      void setWhenDone(rule, whenDone.input.checked),
+    );
+
+    detail.append(heading, grid, progress, fields, whenDone.row, note, actions);
     return detail;
+  }
+
+  /** 新建 / 详情共用的「下次按完成日计算」开关，文案不含英文 when done。 */
+  function buildWhenDoneSwitch(options: { checked: boolean; testId: string }): {
+    row: HTMLLabelElement;
+    input: HTMLInputElement;
+  } {
+    const row = doc.createElement('label');
+    row.className = 'tend-rswitch';
+    const input = doc.createElement('input');
+    input.type = 'checkbox';
+    input.checked = options.checked;
+    input.setAttribute(options.testId, '');
+    input.setAttribute('aria-label', '下次按完成日计算');
+    const text = doc.createElement('span');
+    text.className = 'tend-rswitch-text';
+    const title = doc.createElement('b');
+    title.textContent = '下次按完成日计算';
+    const hint = doc.createElement('small');
+    hint.textContent =
+      '勾选后，下一次日期从完成那天起算；漏做时不会在过去堆积多条。默认按计划日补齐到今天。';
+    text.append(title, hint);
+    row.append(input, text);
+    return { row, input };
   }
 
   function buildBox(label: string, value: string): HTMLElement {
@@ -770,13 +830,35 @@ export const render: ViewRenderer = (container, ctx) => {
       inputAttributes: { 'data-tend-recur-start': '' },
     });
 
+    const endPicker = createDatePicker({
+      doc,
+      label: '结束日期',
+      value: '',
+      today: today(),
+      clearable: true,
+      inputClass: 'tend-pjdate',
+      inputAttributes: { 'data-tend-recur-end': '' },
+      clearAttributes: { 'data-tend-recur-end-clear': '' },
+    });
+
+    const whenDone = buildWhenDoneSwitch({
+      checked: false,
+      testId: 'data-tend-recur-whendone',
+    });
+    const whenDoneRow = whenDone.row;
+    const whenDoneInput = whenDone.input;
+
     const estimateInput = textInput(doc, '估时（分钟）', '例如：30');
     estimateInput.setAttribute('inputmode', 'numeric');
     estimateInput.spellcheck = false;
 
     const row = doc.createElement('div');
-    row.className = 'tend-pjform-row';
-    row.append(field(doc, '初始状态', statusSelect), dateField(doc, '开始日期', startPicker));
+    row.className = 'tend-pjform-row tend-rform-row3';
+    row.append(
+      field(doc, '初始状态', statusSelect),
+      dateField(doc, '开始日期', startPicker),
+      dateField(doc, '结束日期（可选）', endPicker),
+    );
 
     const hint = doc.createElement('p');
     hint.className = 'tend-rform-hint';
@@ -787,6 +869,7 @@ export const render: ViewRenderer = (container, ctx) => {
       field(doc, '循环任务名称', titleInput),
       field(doc, '循环频率', frequencyGroup),
       row,
+      whenDoneRow,
       field(doc, '估时（分钟，可选）', estimateInput),
       hint,
     );
@@ -803,9 +886,10 @@ export const render: ViewRenderer = (container, ctx) => {
           label: '创建',
           primary: true,
           onClick: async () => {
-            const expression =
+            const baseExpression =
               RECUR_FREQUENCIES.find((option) => option.id === frequency)?.expression ??
               'every day';
+            const expression = applyWhenDone(baseExpression, whenDoneInput.checked);
             const result = validateNewRule(
               titleInput.value,
               expression,
@@ -813,6 +897,7 @@ export const render: ViewRenderer = (container, ctx) => {
               startPicker.getValue(),
               estimateInput.value,
               today(),
+              endPicker.getValue(),
             );
             if (!result.ok) {
               toast(result.message);
@@ -830,6 +915,7 @@ export const render: ViewRenderer = (container, ctx) => {
                 expression: result.draft.expression,
                 status: result.draft.status,
                 startDate: result.draft.startDate,
+                endDate: result.draft.endDate,
                 estimatedMinutes: result.draft.estimatedMinutes,
                 nextRun: result.draft.startDate,
               });
@@ -849,6 +935,125 @@ export const render: ViewRenderer = (container, ctx) => {
         },
       ],
     });
+  }
+
+  // ---- 跳过本次：只跳过这一档，规则继续 ----
+  async function skipOccurrence(rule: RecurrenceRule): Promise<void> {
+    const repo = repository();
+    if (!repo) {
+      toast('数据源未就绪，暂时无法跳过');
+      return;
+    }
+    if (typeof repo.skipRecurrenceOccurrence !== 'function') {
+      toast('当前数据源暂不支持跳过本次');
+      return;
+    }
+    const confirmed = await ctx.confirm({
+      title: '跳过本次',
+      message:
+        `将跳过 ${formatRuleDate(rule.nextRun)} 这一次，规则继续；` +
+        '已完成的实例不会改动。',
+      confirmLabel: '跳过本次',
+    });
+    if (!confirmed) return;
+    try {
+      const result = await repo.skipRecurrenceOccurrence(rule.id, today());
+      if (result.ended || !result.nextDate) {
+        toast(`已跳过 ${formatRuleDate(result.skippedDate)}，规则已结束`);
+      } else {
+        toast(
+          `已跳过 ${formatRuleDate(result.skippedDate)}，下一次：${formatRuleDate(result.nextDate)}`,
+        );
+      }
+      await refresh();
+    } catch (error) {
+      toast(`跳过失败：${(error as Error).message}`);
+      await refresh();
+    }
+  }
+
+  // ---- 详情开关：只改 when done 后缀，不改频率和开始日期 ----
+  async function setWhenDone(rule: RecurrenceRule, whenDone: boolean): Promise<void> {
+    const repo = repository();
+    if (!repo) {
+      toast('数据源未就绪，暂时无法保存');
+      await refresh();
+      return;
+    }
+    if (typeof repo.setRecurrenceWhenDone !== 'function') {
+      toast('当前数据源暂不支持修改此项');
+      await refresh();
+      return;
+    }
+    try {
+      await repo.setRecurrenceWhenDone(rule.id, whenDone);
+      toast(whenDone ? '已改为按完成日计算下一次' : '已改为按计划日补齐到今天');
+      await refresh();
+    } catch (error) {
+      toast(`保存失败：${(error as Error).message}`);
+      await refresh();
+    }
+  }
+
+  // ---- 结束日期：给已有规则补上 / 修改 / 清空 ----
+  function openEndDateModal(rule: RecurrenceRule): void {
+    const form = doc.createElement('div');
+    form.className = 'tend-pjform';
+    const picker = createDatePicker({
+      doc,
+      label: '结束日期',
+      value: rule.endDate ?? '',
+      today: today(),
+      clearable: true,
+      inputClass: 'tend-pjdate',
+      inputAttributes: { 'data-tend-recur-end-edit-input': '' },
+      clearAttributes: { 'data-tend-recur-end-edit-clear': '' },
+    });
+    const hint = doc.createElement('p');
+    hint.className = 'tend-rform-hint';
+    hint.textContent =
+      '留空表示没有结束日；结束日当天仍可生成实例，晚于结束日的实例不会再写出。只改结束日期，不改频率和开始日期。';
+    form.append(dateField(doc, '结束日期（可清空）', picker), hint);
+
+    const modal = ctx.openModal({
+      title: rule.endDate ? '修改结束日期' : '设置结束日期',
+      subtitle: '规则继续按现有频率生成',
+      width: 420,
+      body: form,
+      buttons: [
+        { label: '取消' },
+        {
+          label: '保存',
+          primary: true,
+          onClick: async () => {
+            const value = picker.getValue().trim();
+            if (value && !parseDate(value)) {
+              toast('结束日期格式应为 YYYY-MM-DD');
+              return false;
+            }
+            if (value && rule.startDate && value < rule.startDate) {
+              toast('结束日期不能早于开始日期');
+              return false;
+            }
+            const repo = repository();
+            if (!repo) {
+              toast('数据源未就绪，暂时无法保存');
+              return false;
+            }
+            try {
+              await repo.updateRecurrenceRule(rule.id, { endDate: value });
+              toast(value ? '已设置结束日期' : '已清除结束日期');
+              await refresh();
+              return true;
+            } catch (error) {
+              toast(`结束日期保存失败：${(error as Error).message}`);
+              return false;
+            }
+          },
+        },
+      ],
+    });
+    modal.card.classList.add('tend-modal-card-calendar');
   }
 
   // ---- 暂停 / 恢复（F-120） ----

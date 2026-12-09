@@ -28,11 +28,20 @@ import {
   normalizeLifetimeStartDate,
   normalizeMotto,
   normalizeNickname,
+  normalizePalette,
   normalizeRootFolder,
   normalizeDailyTaskFolder,
+  normalizeNewTaskLanding,
+  normalizeScanPath,
+  normalizeScanPaths,
+  isNewTaskLanding,
+  type NewTaskLanding,
+  paletteLabel,
+  PALETTES,
   serializeSettings,
   skinModeLabel,
   SKIN_MODES,
+  type Palette,
   type SkinMode,
   type TendSettings,
   type TimerStatus,
@@ -42,11 +51,19 @@ import { mountTendShell, type TendShell } from './src/shell';
 import type { TendRepository } from './src/model/repository';
 import { MarkdownTendRepository } from './src/storage/repository';
 import { ObsidianVaultPort } from './src/storage/vaultPort';
-import { todayLocal } from './src/storage/date';
+import { timeLocal, todayLocal } from './src/storage/date';
+import { normalizeTodoListId, type TodoListId } from './src/model/smartList';
+import { resolveTaskLanding as resolveLanding, type TaskLanding } from './src/model/landing';
 import { createDatePicker } from './src/ui/datePicker';
 import { waitForMetadata } from './src/ui/digest';
 import { createAttentionSession } from './src/ui/attentionSession';
 import { DONATE_HINT, DONATE_TITLE, openDonateModal } from './src/ui/donate';
+import {
+  openDailyReviewNote,
+  openWeeklyReviewNote,
+  reviewFailureMessage,
+  reviewOutcomeMessage,
+} from './src/review';
 
 /** 自动与命令共用同一套提示文案，避免两条路径口径漂移。 */
 const NOTICE_STORAGE_NOT_READY = 'Tend：存储层尚未就绪';
@@ -232,6 +249,55 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
       },
     });
 
+    this.addCommand({
+      id: 'open-daily-review',
+      name: '生成或打开日回顾',
+      callback: () => {
+        void this.openReviewDaily();
+      },
+    });
+
+    this.addCommand({
+      id: 'open-weekly-review',
+      name: '生成或打开周回顾',
+      callback: () => {
+        void this.openReviewWeekly();
+      },
+    });
+
+    // 本轮 补齐的四条命令：只注册命令，不抢默认全局快捷键。
+    this.addCommand({
+      id: 'quick-add-task',
+      name: '快速添加任务',
+      callback: () => {
+        void this.openTodoQuickAdd();
+      },
+    });
+
+    this.addCommand({
+      id: 'jump-to-today',
+      name: '跳到今日',
+      callback: () => {
+        void this.jumpToToday();
+      },
+    });
+
+    this.addCommand({
+      id: 'new-note',
+      name: '新建便签',
+      callback: () => {
+        void this.openNewNote();
+      },
+    });
+
+    this.addCommand({
+      id: 'insert-current-time',
+      name: '在新任务里插入当前时间',
+      callback: () => {
+        void this.insertCurrentTime();
+      },
+    });
+
     this.addSettingTab(new TendSettingTab(this.app, this));
 
     this.register(() => {
@@ -269,10 +335,107 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     this.emit();
   }
 
+  async setPalette(palette: Palette): Promise<void> {
+    const next = normalizePalette(palette);
+    if (this.settings.palette === next) return;
+    this.settings = { ...this.settings, palette: next };
+    await this.saveSettings();
+    this.emit();
+  }
+
   async setLastView(view: ViewId): Promise<void> {
     if (this.settings.lastView === view) return;
     this.settings = { ...this.settings, lastView: view };
     await this.saveSettings();
+  }
+
+  async setTodoList(list: TodoListId): Promise<void> {
+    const next = normalizeTodoListId(list);
+    if (this.settings.todoList === next) return;
+    this.settings = { ...this.settings, todoList: next };
+    await this.saveSettings();
+    this.emit();
+  }
+
+  /**
+   * 更新扫描包含 / 排除：先落 data.json，再由仓储重建索引。
+   * 过滤在索引层完成；实体笔记的读取不受这里影响。
+   */
+  async setScanRules(include: string[], exclude: string[]): Promise<void> {
+    const nextInclude = normalizeScanPaths(include);
+    const nextExclude = normalizeScanPaths(exclude);
+    this.settings = {
+      ...this.settings,
+      scanInclude: nextInclude,
+      scanExclude: nextExclude,
+    };
+    await this.saveSettings();
+    await this.store?.setScanRules(nextInclude, nextExclude);
+    this.emit();
+  }
+
+  async setNewTaskLanding(landing: NewTaskLanding): Promise<void> {
+    const next = normalizeNewTaskLanding(landing);
+    if (this.settings.newTaskLanding === next) return;
+    this.settings = { ...this.settings, newTaskLanding: next };
+    await this.saveSettings();
+    this.emit();
+  }
+
+  /**
+   * 解析一次新建任务落点。
+   *
+   * 「当前文件」只认当前打开、库内可见且扩展名为 `.md` 的笔记；其余情况
+   * 一律回退收件箱，由视图提示，绝不静默写丢。
+   */
+  resolveTaskLanding(date: string): TaskLanding {
+    const rootFolder = this.store?.getRootFolder() ?? this.settings.rootFolder;
+    const inboxPath = this.store?.getInboxPath() ?? `${rootFolder}/收件箱.md`;
+    const active = this.app.workspace.getActiveFile?.() ?? null;
+    let activePath: string | null = null;
+    if (active && active.extension === 'md') {
+      const abstract = this.app.vault.getAbstractFileByPath(active.path);
+      if (abstract && typeof (abstract as { extension?: unknown }).extension === 'string') {
+        activePath = active.path;
+      }
+    }
+    return resolveLanding({
+      mode: this.settings.newTaskLanding,
+      inboxPath,
+      rootFolder,
+      dailyTaskFolder: this.settings.dailyTaskFolder,
+      date,
+      activeFilePath: activePath,
+    });
+  }
+
+  /** 收件箱智能列表顶部的「安排收件箱」沿用壳里的现有面板。 */
+  async openInboxPlanner(): Promise<void> {
+    await this.shell?.openInboxPlanner();
+  }
+
+  /** 命令：打开待办清单并把焦点放到现有快速添加输入框。 */
+  async openTodoQuickAdd(): Promise<void> {
+    await this.activateView();
+    this.shell?.focusTodoQuickAdd();
+  }
+
+  /** 命令：打开日待办并显示今天。 */
+  async jumpToToday(): Promise<void> {
+    await this.activateView();
+    this.shell?.openDayToday();
+  }
+
+  /** 命令：打开首页与「新建便签」表单。 */
+  async openNewNote(): Promise<void> {
+    await this.activateView();
+    this.shell?.openNewNote();
+  }
+
+  /** 命令：打开待办清单，在快速添加框光标处插入本地当前时间。 */
+  async insertCurrentTime(): Promise<void> {
+    await this.activateView();
+    this.shell?.focusTodoQuickAdd(`${timeLocal()} `);
   }
 
   async setRootFolder(rootFolder: string): Promise<void> {
@@ -368,6 +531,109 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     leaf.setEphemeralState({ line: Math.max(0, Math.floor(line)) });
     await this.app.workspace.revealLeaf(leaf);
     return true;
+  }
+
+  /**
+   * 查找已经打开同一路径笔记的标签页；没有时返回 null。
+   *
+   * 真实 Obsidian 的 MarkdownView 带 `file`；恢复中的 leaf 也可能只在
+   * viewState.state.file 里记路径，所以两处都查，避免再开一个重复标签。
+   */
+  private findOpenNoteLeaf(filePath: string): WorkspaceLeaf | null {
+    let found: WorkspaceLeaf | null = null;
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      if (found) return;
+      const viewFile = (leaf.view as { file?: { path?: unknown } } | null)?.file;
+      if (viewFile?.path === filePath) {
+        found = leaf;
+        return;
+      }
+      const state = leaf.getViewState() as { state?: { file?: unknown } };
+      if (state?.state?.file === filePath) found = leaf;
+    });
+    return found;
+  }
+
+  /** 打开库内笔记但不强制跳行；同样路径已有标签时直接复用。 */
+  async openFile(filePath: string): Promise<boolean> {
+    const path = typeof filePath === 'string' ? filePath.trim() : '';
+    if (!path) return false;
+    const abstract = this.app.vault.getAbstractFileByPath(path);
+    if (!abstract || typeof (abstract as { extension?: unknown }).extension !== 'string') {
+      return false;
+    }
+    const existing = this.findOpenNoteLeaf(path);
+    if (existing) {
+      await this.app.workspace.revealLeaf(existing);
+      return true;
+    }
+    const leaf = this.app.workspace.getLeaf(false);
+    if (!leaf) return false;
+    await leaf.openFile(abstract as TFile);
+    await this.app.workspace.revealLeaf(leaf);
+    return true;
+  }
+
+  /** 列出库内 Markdown 路径，供任务编辑器的「关联笔记」选择器使用。 */
+  listMarkdownFiles(): string[] {
+    return this.app.vault.getMarkdownFiles().map((file) => file.path);
+  }
+
+  /**
+   * 把任务行里的 wikilink 目标解析成库内路径。
+   *
+   * 优先走 Obsidian 的 `metadataCache.getFirstLinkpathDest(linkpath, sourcePath)`；
+   * 预览 / 第三方宿主没有该方法时，按「库内完整路径 → 唯一笔记名」回退。
+   * 返回 null 表示找不到（调用方提示，不得删掉任务里的 `📄` token）。
+   */
+  resolveLink(linkpath: string, sourcePath: string): string | null {
+    const target = typeof linkpath === 'string'
+      ? linkpath.trim().replace(/^\[\[/, '').replace(/\]\]$/, '').replace(/^\/+/, '')
+      : '';
+    if (!target) return null;
+    const cache = this.app.metadataCache as {
+      getFirstLinkpathDest?: (
+        linkpath: string,
+        sourcePath: string,
+      ) => { path?: string } | null;
+    };
+    if (typeof cache?.getFirstLinkpathDest === 'function') {
+      const dest = cache.getFirstLinkpathDest(target, sourcePath);
+      if (dest?.path) return dest.path;
+    }
+    const files = this.listMarkdownFiles();
+    const wanted = /\.md$/i.test(target) ? target : `${target}.md`;
+    const exact =
+      files.find((path) => path === wanted) ??
+      files.find((path) => path.toLowerCase() === wanted.toLowerCase());
+    if (exact) return exact;
+    const basename = wanted.split('/').pop() ?? wanted;
+    const byName = files.filter(
+      (path) => (path.split('/').pop() ?? '').toLowerCase() === basename.toLowerCase(),
+    );
+    return byName.length === 1 ? byName[0]! : null;
+  }
+
+  /** 命令：生成或打开日回顾（当前就在日待办时用显示日，否则用今天）。 */
+  async openReviewDaily(): Promise<void> {
+    const date = this.shell?.currentDayDate ?? todayLocal();
+    try {
+      const outcome = await openDailyReviewNote(this, date);
+      new Notice(`Tend：${reviewOutcomeMessage('day', outcome)}`);
+    } catch (error) {
+      new Notice(`Tend：${reviewFailureMessage('day', error)}`);
+    }
+  }
+
+  /** 命令：生成或打开周回顾（当前就在周待办时用该周，否则用含今天的一周）。 */
+  async openReviewWeekly(): Promise<void> {
+    const weekStart = this.shell?.currentWeekStart ?? todayLocal();
+    try {
+      const outcome = await openWeeklyReviewNote(this, weekStart, todayLocal());
+      new Notice(`Tend：${reviewOutcomeMessage('week', outcome)}`);
+    } catch (error) {
+      new Notice(`Tend：${reviewFailureMessage('week', error)}`);
+    }
   }
 
   /** 供设置页显示的只读统计。 */
@@ -744,6 +1010,110 @@ export class TendSettingTab extends PluginSettingTab {
     this.plugin = plugin;
   }
 
+  /** 「扫描包含 / 排除」的路径列表：文本框 + 添加，每条可删除。 */
+  private addScanRuleSetting(
+    containerEl: HTMLElement,
+    name: string,
+    desc: string,
+    kind: 'include' | 'exclude',
+  ): void {
+    const setting = new Setting(containerEl).setName(name).setDesc(desc);
+    const wrap = setting.controlEl.createDiv({ cls: 'tend-scanpaths' });
+    const listEl = wrap.createDiv({ cls: 'tend-scanpath-list' });
+    const row = wrap.createDiv({ cls: 'tend-scanpath-add' });
+    const input = row.createEl('input', {
+      cls: 'tend-scanpath-input',
+      attr: { type: 'text', placeholder: '库内相对路径，如 日记 或 笔记.md' },
+    });
+    input.setAttribute('aria-label', `${name}路径`);
+    const add = row.createEl('button', { cls: 'tend-scanpath-btn', text: '添加' });
+    add.setAttribute('type', 'button');
+
+    const current = (): string[] =>
+      kind === 'include'
+        ? [...this.plugin.settings.scanInclude]
+        : [...this.plugin.settings.scanExclude];
+
+    const commit = async (paths: string[]): Promise<void> => {
+      const include = kind === 'include' ? paths : this.plugin.settings.scanInclude;
+      const exclude = kind === 'exclude' ? paths : this.plugin.settings.scanExclude;
+      try {
+        await this.plugin.setScanRules(include, exclude);
+        render();
+      } catch (error) {
+        new Notice(`Tend：扫描设置保存失败 — ${(error as Error).message}`);
+      }
+    };
+
+    const render = (): void => {
+      listEl.empty();
+      const paths = current();
+      if (paths.length === 0) {
+        listEl.createDiv({
+          cls: 'tend-scanpath-empty',
+          text: kind === 'include' ? '未设置：扫描全库' : '未设置：不排除任何路径',
+        });
+        return;
+      }
+      for (const path of paths) {
+        const item = listEl.createDiv({ cls: 'tend-scanpath-row' });
+        item.createSpan({ cls: 'tend-scanpath-name', text: path });
+        const del = item.createEl('button', {
+          cls: 'tend-scanpath-del',
+          text: '删除',
+          attr: { type: 'button', 'aria-label': `删除扫描路径：${path}` },
+        });
+        del.addEventListener('click', () => {
+          void commit(paths.filter((candidate) => candidate !== path));
+        });
+      }
+    };
+
+    const submit = (): void => {
+      const normalized = normalizeScanPath(input.value);
+      if (!normalized) {
+        new Notice('Tend：请输入库内相对路径，不能是空路径、绝对路径或包含 .. 的路径');
+        input.focus();
+        return;
+      }
+      const abstract = this.app.vault.getAbstractFileByPath(normalized);
+      if (!abstract) {
+        new Notice(`Tend：路径不存在：${normalized}`);
+        input.focus();
+        return;
+      }
+      // 不依赖运行时 `instanceof TFile`：预览 / 测试宿主的文件对象是鸭子类型。
+      // 文件夹没有 extension；文件（含图片 / PDF）有 extension。只有 `.md` 文件可入库。
+      const extension = (abstract as { extension?: unknown }).extension;
+      const isFolder = extension === undefined;
+      const isMarkdownFile =
+        typeof extension === 'string' &&
+        extension.toLowerCase() === 'md' &&
+        normalized.toLowerCase().endsWith('.md');
+      if (!isFolder && !isMarkdownFile) {
+        new Notice('Tend：扫描路径必须是库内文件夹或单篇 Markdown 文件');
+        input.focus();
+        return;
+      }
+      const paths = current();
+      if (paths.includes(normalized)) {
+        new Notice('Tend：该路径已在列表中');
+        return;
+      }
+      input.value = '';
+      void commit([...paths, normalized]);
+    };
+
+    add.addEventListener('click', submit);
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        submit();
+      }
+    });
+    render();
+  }
+
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
@@ -761,6 +1131,19 @@ export class TendSettingTab extends PluginSettingTab {
         dropdown.setValue(this.plugin.settings.skinMode);
         dropdown.onChange(async (value) => {
           await this.plugin.setSkinMode(value as SkinMode);
+        });
+      });
+
+    new Setting(containerEl)
+      .setName('配色皮肤')
+      .setDesc('选择 Tend 的配色；顶栏按钮仍只切换跟随 Obsidian / 强制浅色 / 强制深色。')
+      .addDropdown((dropdown) => {
+        for (const palette of PALETTES) {
+          dropdown.addOption(palette, paletteLabel(palette));
+        }
+        dropdown.setValue(this.plugin.settings.palette);
+        dropdown.onChange(async (value) => {
+          await this.plugin.setPalette(value as Palette);
         });
       });
 
@@ -832,6 +1215,37 @@ export class TendSettingTab extends PluginSettingTab {
         text.setPlaceholder(`留空：${this.plugin.settings.rootFolder}/任务`);
         text.onChange(async (value) => {
           await this.plugin.setDailyTaskFolder(value);
+        });
+      });
+
+    this.addScanRuleSetting(
+      containerEl,
+      '扫描包含',
+      '留空时扫描全库；填写后只扫描这些路径。支持文件夹（含全部子路径）和单篇 Markdown。',
+      'include',
+    );
+
+    this.addScanRuleSetting(
+      containerEl,
+      '扫描排除',
+      '始终从扫描结果里去掉这些路径。支持文件夹（含全部子路径）和单篇 Markdown。',
+      'exclude',
+    );
+
+    new Setting(containerEl)
+      .setName('新建任务落点')
+      .setDesc(
+        '待办清单快速添加、周待办列底添加在没有显式指定文件时写到哪里。' +
+          '「日记」是每日任务目录下的 YYYY-MM-DD.md，不对接 Obsidian 日记插件。',
+      )
+      .addDropdown((dropdown) => {
+        dropdown.addOption('inbox', '收件箱');
+        dropdown.addOption('daily', '日记');
+        dropdown.addOption('current', '当前文件');
+        dropdown.setValue(this.plugin.settings.newTaskLanding);
+        dropdown.onChange(async (value) => {
+          if (!isNewTaskLanding(value)) return;
+          await this.plugin.setNewTaskLanding(value);
         });
       });
 

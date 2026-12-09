@@ -27,6 +27,11 @@ import {
 } from '../model/week';
 import { formatDuration } from '../model/day';
 import { todayLocal } from '../storage/date';
+import {
+  openWeeklyReviewNote,
+  reviewFailureMessage,
+  reviewOutcomeMessage,
+} from '../review';
 import type { ViewRenderer } from './types';
 
 const PLUS_ICON =
@@ -95,7 +100,11 @@ export const render: ViewRenderer = (container, ctx) => {
   todayButton.classList.add('tend-week-todaybtn');
   const next = navButton('›', '下一周');
   next.setAttribute('data-tend-week-next', '');
-  actions.append(prev, todayButton, next);
+  const reviewButton = navButton('回顾', '生成或打开周回顾');
+  reviewButton.setAttribute('data-tend-week-review', '');
+  reviewButton.classList.add('tend-week-reviewbtn');
+  reviewButton.addEventListener('click', () => void openReview());
+  actions.append(prev, todayButton, next, reviewButton);
 
   head.append(headText, actions);
 
@@ -130,6 +139,20 @@ export const render: ViewRenderer = (container, ctx) => {
     state.addingDate = null;
     state.weekStart = addWeeks(state.weekStart, delta);
     paint();
+  }
+
+  /** 生成或打开周回顾：用当前显示的 `state.weekStart`，先归一到周一。 */
+  async function openReview(): Promise<void> {
+    try {
+      const outcome = await openWeeklyReviewNote(
+        ctx.plugin,
+        startOfIsoWeek(state.weekStart),
+        state.today,
+      );
+      toast(reviewOutcomeMessage('week', outcome));
+    } catch (error) {
+      toast(reviewFailureMessage('week', error));
+    }
   }
 
   // ---- 数据加载 ----
@@ -175,6 +198,7 @@ export const render: ViewRenderer = (container, ctx) => {
     const data = buildWeek(state.tasks, state.weekStart, today);
     // 外部把周切到了别的日期（时钟跨天 / 仓库刷新）时保持当前周不变，
     // 但周起点由 state 决定，这里只把「今天」重新算一遍。
+    ctx.setReviewAnchor?.('week', data.start);
     headingRange.textContent = formatWeekHeading(data);
     heading.setAttribute(
       'aria-label',
@@ -433,7 +457,10 @@ export const render: ViewRenderer = (container, ctx) => {
       input.focus();
       return;
     }
-    const parsed = parseQuickTask(raw, { projects: state.projects });
+    const parsed = parseQuickTask(raw, {
+      projects: state.projects,
+      today: state.today,
+    });
     if (!parsed.ok) {
       toast(parsed.message);
       input.focus();
@@ -442,15 +469,30 @@ export const render: ViewRenderer = (container, ctx) => {
     state.submitting = true;
     input.disabled = true;
     try {
+      const landing = ctx.plugin.resolveTaskLanding?.(date);
+      // 列日期只是「没写日期时」的默认计划日：
+      // - 解析出计划日 → 以它为准；
+      // - 只解析出截止日 → 不再用列日期补计划日，避免一条任务被写成两个日期。
+      const scheduledDate = parsed.task.scheduledDate
+        ? parsed.task.scheduledDate
+        : parsed.task.dueDate
+          ? undefined
+          : date;
       await repository.createTask({
         title: parsed.task.title,
         quadrant: parsed.task.quadrant,
         estimatedMinutes: parsed.task.estimatedMinutes,
         projectId: parsed.task.projectId,
-        scheduledDate: date,
+        scheduledDate,
+        dueDate: parsed.task.dueDate,
+        filePath: landing?.filePath,
       });
       state.addingDate = null;
-      toast(`已添加到 ${date}`);
+      toast(
+        landing?.fellBack
+          ? '当前没有可写入的笔记，已放入收件箱'
+          : `已添加到 ${date}`,
+      );
       await refresh();
     } catch (error) {
       toast(`添加失败：${(error as Error).message}`);

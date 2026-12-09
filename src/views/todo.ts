@@ -25,6 +25,19 @@ import {
 } from '../model/todo';
 import { onTaskLocate, takeTaskLocate } from '../model/locate';
 import { dueTone, dueToneLabel } from '../model/attention';
+import {
+  TODO_LISTS,
+  buildSmartLists,
+  isTodoListId,
+  normalizeTodoListId,
+  smartListCounts,
+  smartListEmptyHint,
+  smartListEmptyText,
+  smartListHint,
+  todoListLabel,
+  type SmartListBuckets,
+  type TodoListId,
+} from '../model/smartList';
 import { todayLocal } from '../storage/date';
 import { openTaskEditor } from '../ui/taskEditor';
 import type { ViewRenderer } from './types';
@@ -36,6 +49,13 @@ const CHECK_ICON =
 const PLUS_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
   'stroke-linecap="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>';
+
+/** 扫描按钮：环形箭头，与 PLUS_ICON 同一套描边。 */
+const SCAN_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M19.4 12a7.4 7.4 0 1 1-2.2-5.2"/>' +
+  '<path d="M19.7 5.3v4.2h-4.2"/></svg>';
 
 /** 行内编辑按钮：铅笔。 */
 const EDIT_ICON =
@@ -67,9 +87,14 @@ export const render: ViewRenderer = (container, ctx) => {
     draggingId: null as string | null,
     /** 提交中，避免 Enter 连发重复创建。 */
     submitting: false,
+    /** 扫描 / 批量删除进行中，避免并发重入。 */
+    scanning: false,
+    deletingDone: false,
     disposed: false,
     /** 今天（`YYYY-MM-DD`），到期 / 逾期标记用。 */
     today: todayLocal(ctx.clock.now()),
+    /** 当前固定列表；默认四象限，非法值回落。 */
+    list: normalizeTodoListId(ctx.plugin.settings.todoList),
   };
 
   const root = doc.createElement('div');
@@ -87,7 +112,7 @@ export const render: ViewRenderer = (container, ctx) => {
   const input = doc.createElement('input');
   input.type = 'text';
   input.className = 'tend-todo-input';
-  input.placeholder = '添加任务，回车即存…  /q1 定象限、/30m 估时、#项目 关联项目';
+  input.placeholder = '添加任务，回车即存…  /q1 定象限、/30m 估时、#项目 关联项目；明天 / 下周一 写计划日';
   input.setAttribute('aria-label', '任务标题与快捷语法');
 
   const addButton = doc.createElement('button');
@@ -113,6 +138,10 @@ export const render: ViewRenderer = (container, ctx) => {
     hintItem(doc, '/30m', '预计用时'),
     hintItem(doc, '#项目', '关联项目'),
   );
+  const dateHint = doc.createElement('span');
+  dateHint.className = 'tend-todo-datehint';
+  dateHint.textContent = '，日期写「明天」「下周一」补计划日';
+  grammar.appendChild(dateHint);
 
   const category = doc.createElement('span');
   category.className = 'tend-todo-category';
@@ -121,6 +150,74 @@ export const render: ViewRenderer = (container, ctx) => {
 
   fieldHint.append(category, targetHint);
   quick.append(inputRow, fieldHint);
+
+  // ---- 固定智能列表切换（本轮） ----
+  const listBar = doc.createElement('nav');
+  listBar.className = 'tend-todo-lists';
+  listBar.setAttribute('role', 'group');
+  listBar.setAttribute('aria-label', '待办列表');
+  const listButtons = new Map<TodoListId, HTMLButtonElement>();
+  const listCounts = new Map<TodoListId, HTMLElement>();
+  for (const definition of TODO_LISTS) {
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.className = 'tend-todo-listtab';
+    button.setAttribute('data-tend-todo-list', definition.id);
+    const label = doc.createElement('span');
+    label.textContent = definition.label;
+    const count = doc.createElement('b');
+    count.className = 'tend-todo-listcount';
+    count.textContent = '0';
+    button.append(label, count);
+    button.addEventListener('click', () => switchList(definition.id));
+    listBar.appendChild(button);
+    listButtons.set(definition.id, button);
+    listCounts.set(definition.id, count);
+  }
+
+  // ---- 单个智能列表（切换后替换四象限宫格） ----
+  const smartPanel = doc.createElement('section');
+  smartPanel.className = 'tend-todo-smart';
+  smartPanel.hidden = true;
+  smartPanel.setAttribute('data-tend-smart-panel', '');
+
+  const smartHead = doc.createElement('header');
+  smartHead.className = 'tend-todo-smarthead';
+  const smartTitle = doc.createElement('h2');
+  smartTitle.className = 'tend-todo-smarttitle';
+  const smartCount = doc.createElement('span');
+  smartCount.className = 'tend-todo-smartcount';
+  const smartActions = doc.createElement('div');
+  smartActions.className = 'tend-todo-smartactions';
+  const smartPlan = doc.createElement('button');
+  smartPlan.type = 'button';
+  smartPlan.className = 'tend-todo-smartplan';
+  smartPlan.setAttribute('data-tend-smart-plan', '');
+  smartPlan.textContent = '安排收件箱';
+  smartPlan.hidden = true;
+  smartPlan.addEventListener('click', () => {
+    void ctx.plugin.openInboxPlanner?.();
+  });
+  smartActions.appendChild(smartPlan);
+  smartHead.append(smartTitle, smartCount, smartActions);
+
+  const smartList = doc.createElement('div');
+  smartList.className = 'tend-todo-list tend-todo-smartlist';
+  smartList.setAttribute('role', 'list');
+  const smartEmpty = doc.createElement('div');
+  smartEmpty.className = 'tend-todo-empty';
+  smartEmpty.hidden = true;
+  smartPanel.append(smartHead, smartList, smartEmpty);
+
+  /** 切换到某个固定列表：记住选择并重绘。 */
+  function switchList(id: TodoListId): void {
+    const next = normalizeTodoListId(id);
+    if (state.list === next) return;
+    state.list = next;
+    // 只在合法值上写设置；未实现宿主时保持内存状态即可。
+    void ctx.plugin.setTodoList?.(next);
+    paint();
+  }
 
   // ---- 2×2 宫格 + 左侧待分配列（F-27） ----
   const grid = doc.createElement('div');
@@ -167,7 +264,22 @@ export const render: ViewRenderer = (container, ctx) => {
     input.focus();
     input.scrollIntoView?.({ block: 'nearest' });
   });
-  unassignedFoot.appendChild(unassignedAdd);
+  const unassignedScan = doc.createElement('button');
+  unassignedScan.type = 'button';
+  unassignedScan.className = 'tend-todo-qadd';
+  unassignedScan.setAttribute('data-tend-scan', '');
+  unassignedScan.innerHTML = `${SCAN_ICON}<span>扫描</span>`;
+  unassignedScan.addEventListener('click', () => void scanAll());
+
+  const unassignedDeleteDone = doc.createElement('button');
+  unassignedDeleteDone.type = 'button';
+  unassignedDeleteDone.className = 'tend-todo-qadd';
+  unassignedDeleteDone.setAttribute('data-tend-delete-done', '');
+  unassignedDeleteDone.innerHTML = `${DELETE_ICON}<span>删除已完成</span>`;
+  unassignedDeleteDone.disabled = true;
+  unassignedDeleteDone.addEventListener('click', () => void deleteCompletedUnassigned());
+
+  unassignedFoot.append(unassignedAdd, unassignedScan, unassignedDeleteDone);
 
   unassignedBox.append(unassignedHeader, unassignedList, unassignedEmpty, unassignedFoot);
   grid.appendChild(unassignedBox);
@@ -227,7 +339,7 @@ export const render: ViewRenderer = (container, ctx) => {
     quadrantRoots.set(meta.id, { box, list, count });
   }
 
-  root.append(quick, grid);
+  root.append(quick, listBar, grid, smartPanel);
 
   // ---- 状态提示 ----
 
@@ -243,6 +355,44 @@ export const render: ViewRenderer = (container, ctx) => {
   };
 
   const toast = (message: string): void => ctx.toast.show(message);
+
+  /** 打开共用「编辑任务」；描述角标额外把焦点放到描述框。 */
+  function openEditor(task: Task, focusDescription = false): void {
+    openTaskEditor(
+      task,
+      state.projects,
+      {
+        doc,
+        openModal: (options) => ctx.openModal(options),
+        toast,
+        repository: ctx.plugin.repository,
+        listMarkdownFiles: () =>
+          (ctx.plugin.listMarkdownFiles?.() ?? []).map((path) => ({ path })),
+        resolveLink: (linkpath, sourcePath) =>
+          ctx.plugin.resolveLink?.(linkpath, sourcePath) ?? null,
+        openFile: (path) => ctx.plugin.openFile?.(path) ?? Promise.resolve(false),
+      },
+      () => void refresh(),
+      { focusDescription },
+    );
+  }
+
+  /** 打开任务关联的库内笔记；解析或打开失败只提示，绝不删任务字段。 */
+  async function openLinkedNote(task: Task): Promise<void> {
+    const target = task.linkedNote?.trim();
+    if (!target) return;
+    const path = ctx.plugin.resolveLink?.(target, task.filePath) ?? null;
+    if (!path || !ctx.plugin.openFile) {
+      toast('找不到关联笔记');
+      return;
+    }
+    try {
+      const opened = await ctx.plugin.openFile(path);
+      if (!opened) toast('找不到关联笔记');
+    } catch {
+      toast('找不到关联笔记');
+    }
+  }
 
   // ---- 数据加载 ----
 
@@ -285,6 +435,36 @@ export const render: ViewRenderer = (container, ctx) => {
 
   function paint(): void {
     if (state.disposed) return;
+    const inboxPath = ctx.plugin.repository.getInboxPath?.() ?? '';
+    const buckets = buildSmartLists(state.tasks, state.today, inboxPath);
+    paintListBar(buckets);
+
+    if (state.list === 'quadrants') {
+      grid.hidden = false;
+      smartPanel.hidden = true;
+      paintQuadrants();
+      return;
+    }
+
+    grid.hidden = true;
+    smartPanel.hidden = false;
+    paintSmartList(buckets);
+  }
+
+  function paintListBar(buckets: SmartListBuckets): void {
+    const counts = smartListCounts(state.tasks, buckets);
+    for (const definition of TODO_LISTS) {
+      const button = listButtons.get(definition.id);
+      const count = listCounts.get(definition.id);
+      if (count) count.textContent = String(counts[definition.id]);
+      if (!button) continue;
+      const active = state.list === definition.id;
+      button.classList.toggle('tend-on', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+  }
+
+  function paintQuadrants(): void {
     const groups = groupTasksByQuadrant(state.tasks);
 
     // 待分配：全库无象限任务；未完成在前、已完成在后。
@@ -296,6 +476,10 @@ export const render: ViewRenderer = (container, ctx) => {
     unassignedCount.textContent = String(countOpen(unassigned));
     unassignedEmpty.hidden = unassigned.length > 0;
     unassignedBox.classList.toggle('tend-todo-q-empty', unassigned.length === 0);
+    const doneUnassigned = unassigned.filter(
+      (task) => !task.quadrant && task.status === 'done',
+    );
+    unassignedDeleteDone.disabled = state.deletingDone || doneUnassigned.length === 0;
 
     for (const quadrant of QUADRANTS) {
       const refs = quadrantRoots.get(quadrant);
@@ -310,10 +494,48 @@ export const render: ViewRenderer = (container, ctx) => {
     }
   }
 
+  function paintSmartList(buckets: SmartListBuckets): void {
+    const id = state.list;
+    const tasks = id === 'inbox'
+      ? buckets.inbox
+      : id === 'today'
+        ? buckets.today
+        : id === 'overdue'
+          ? buckets.overdue
+          : id === 'nodate'
+            ? buckets.nodate
+            : buckets.week;
+    smartTitle.textContent = todoListLabel(id);
+    smartTitle.setAttribute('title', smartListHint(id, state.today));
+    smartCount.textContent = `${tasks.length} 项`;
+    smartPlan.hidden = id !== 'inbox';
+    smartList.textContent = '';
+    for (const task of tasks) {
+      smartList.appendChild(buildTaskRow(task, { showPath: true, draggable: false }));
+    }
+    const empty = tasks.length === 0;
+    smartEmpty.hidden = !empty;
+    smartEmpty.textContent = '';
+    if (empty) {
+      const line = doc.createElement('div');
+      line.textContent = smartListEmptyText(id);
+      smartEmpty.appendChild(line);
+      const hint = smartListEmptyHint(id);
+      if (hint) {
+        const extra = doc.createElement('div');
+        extra.className = 'tend-todo-emptyhint';
+        extra.textContent = hint;
+        smartEmpty.appendChild(extra);
+      }
+    }
+    smartPanel.setAttribute('data-tend-smart', id);
+  }
+
   function buildTaskRow(
     task: Task,
-    options: { showPath?: boolean } = {},
+    options: { showPath?: boolean; draggable?: boolean } = {},
   ): HTMLElement {
+    const draggable = options.draggable !== false;
     const row = doc.createElement('article');
     row.className = 'tend-todo-task';
     row.setAttribute('data-tend-task', task.id);
@@ -389,6 +611,40 @@ export const render: ViewRenderer = (container, ctx) => {
       pill.setAttribute('title', `完成时间：${task.completedAt}`);
       pills.appendChild(pill);
     }
+    // 描述 / 关联笔记：只表示「有」，不在卡片上展开正文；两者独立显示。
+    // 这两个 pill 可点，点击必须阻断冒泡，避免触发完成切换或拖拽。
+    if ((task.description ?? '').trim()) {
+      const pill = doc.createElement('button');
+      pill.type = 'button';
+      pill.className = 'tend-todo-pill tend-todo-pill-desc';
+      pill.textContent = '描述';
+      pill.setAttribute('data-tend-pill', 'description');
+      pill.setAttribute('aria-label', `编辑任务描述：${task.title || '（无标题任务）'}`);
+      pill.setAttribute('title', '查看 / 编辑任务描述');
+      pill.addEventListener('click', (event) => {
+        event.stopPropagation();
+        event.preventDefault();
+        openEditor(task, true);
+      });
+      pill.addEventListener('mousedown', (event) => event.stopPropagation());
+      pills.appendChild(pill);
+    }
+    if ((task.linkedNote ?? '').trim()) {
+      const pill = doc.createElement('button');
+      pill.type = 'button';
+      pill.className = 'tend-todo-pill tend-todo-pill-note';
+      pill.textContent = '笔记';
+      pill.setAttribute('data-tend-pill', 'linkedNote');
+      pill.setAttribute('aria-label', `打开关联笔记：${task.title || '（无标题任务）'}`);
+      pill.setAttribute('title', `关联笔记：${task.linkedNote}`);
+      pill.addEventListener('click', (event) => {
+        event.stopPropagation();
+        event.preventDefault();
+        void openLinkedNote(task);
+      });
+      pill.addEventListener('mousedown', (event) => event.stopPropagation());
+      pills.appendChild(pill);
+    }
     // 待分配行额外带所在笔记路径；四象限行不带。
     if (options.showPath) {
       const pill = doc.createElement('span');
@@ -423,21 +679,11 @@ export const render: ViewRenderer = (container, ctx) => {
     edit.className = 'tend-todo-edit';
     edit.innerHTML = EDIT_ICON;
     edit.setAttribute('aria-label', `编辑任务：${titleText}`);
-    edit.setAttribute('title', '编辑计划日 / 截止日 / 估时 / 项目 / 象限');
+    edit.setAttribute('title', '编辑任务标题 / 描述 / 关联笔记 / 计划日 / 截止日 / 估时 / 项目 / 象限');
     edit.addEventListener('click', (event) => {
       event.stopPropagation();
       event.preventDefault();
-      openTaskEditor(
-        task,
-        state.projects,
-        {
-          doc,
-          openModal: (options) => ctx.openModal(options),
-          toast,
-          repository: ctx.plugin.repository,
-        },
-        () => void refresh(),
-      );
+      openEditor(task);
     });
     edit.addEventListener('mousedown', (event) => event.stopPropagation());
 
@@ -461,9 +707,11 @@ export const render: ViewRenderer = (container, ctx) => {
     // ---- 跨象限拖拽（F-33） ----
     // 原生 HTML5 `draggable` 在 Electron / Chromium 里不可靠（B6），
     // 这里改用指针事件；`dragstart/dragover/drop` 处理器保留给合成事件测试。
-    row.addEventListener('mousedown', (event) => beginPointerDrag(event, task, row));
+    if (draggable) {
+      row.addEventListener('mousedown', (event) => beginPointerDrag(event, task, row));
+    }
     row.addEventListener('dragstart', (event) => {
-      if (event.isTrusted) {
+      if (!draggable || event.isTrusted) {
         // 真机残留的原生拖拽（文本/文件）一律取消，交给指针拖拽。
         event.preventDefault();
         return;
@@ -561,6 +809,71 @@ export const render: ViewRenderer = (container, ctx) => {
     doc.addEventListener('mouseup', onUp, true);
   }
 
+  // ---- 扫描：复用仓储的全库重建，不另建一套索引 ----
+
+  async function scanAll(): Promise<void> {
+    if (state.scanning) return;
+    const repository = ctx.plugin.repository;
+    if (typeof repository.rebuild !== 'function') {
+      toast('扫描失败：当前存储不支持重新扫描');
+      return;
+    }
+    state.scanning = true;
+    unassignedScan.disabled = true;
+    unassignedScan.setAttribute('aria-busy', 'true');
+    try {
+      await repository.rebuild();
+      await refresh();
+      toast('已扫描，待分配任务已更新');
+    } catch (error) {
+      toast(`扫描失败：${(error as Error).message}`);
+      await refresh();
+    } finally {
+      state.scanning = false;
+      unassignedScan.disabled = false;
+      unassignedScan.removeAttribute('aria-busy');
+    }
+  }
+
+  // ---- 删除已完成：只处理待分配列里已完成的行，写回沿用单条删除 ----
+
+  async function deleteCompletedUnassigned(): Promise<void> {
+    if (state.deletingDone) return;
+    const targets = state.tasks
+      .filter((task) => !task.quadrant && task.status === 'done')
+      // 同一文件内从下往上删：按行号 id 定位的任务删掉下方行后行号不漂移，
+      // 不会让下一条的 id 在重索引后失效。写回仍是逐条 deleteTask。
+      .sort((a, b) =>
+        a.filePath === b.filePath
+          ? b.line - a.line
+          : a.filePath.localeCompare(b.filePath),
+      );
+    if (targets.length === 0) {
+      toast('没有可删除的已完成待分配任务');
+      return;
+    }
+    const confirmed = await ctx.confirm({
+      title: '删除已完成',
+      message: `确定删除 ${targets.length} 条已完成的待分配任务？会从原笔记中去掉这些任务行，不会删除整篇笔记。`,
+      confirmLabel: '删除',
+      danger: true,
+    });
+    if (!confirmed) return;
+    state.deletingDone = true;
+    unassignedDeleteDone.disabled = true;
+    try {
+      for (const task of targets) {
+        await ctx.plugin.repository.deleteTask(task.id);
+      }
+      toast(`已删除 ${targets.length} 条已完成任务`);
+    } catch (error) {
+      toast(`删除失败：${(error as Error).message}`);
+    } finally {
+      state.deletingDone = false;
+      await refresh();
+    }
+  }
+
   // ---- 删除：二次确认后只去掉这一行任务，不把整篇笔记送进回收站 ----
 
   async function confirmDeleteTask(task: Task): Promise<void> {
@@ -631,6 +944,7 @@ export const render: ViewRenderer = (container, ctx) => {
     const parsed = parseQuickTask(raw, {
       projects: state.projects,
       defaultQuadrant: state.pending,
+      today: state.today,
     });
     if (!parsed.ok) {
       toast(parsed.message);
@@ -642,12 +956,16 @@ export const render: ViewRenderer = (container, ctx) => {
     addButton.disabled = true;
     try {
       const draft = parsed.task;
+      const landing = ctx.plugin.resolveTaskLanding?.(state.today);
       await ctx.plugin.repository.createTask({
         title: draft.title,
         // undefined = 待分配：createTask / formatTaskLine 不写 #Qn。
         quadrant: draft.quadrant,
         estimatedMinutes: draft.estimatedMinutes,
         projectId: draft.projectId,
+        scheduledDate: draft.scheduledDate,
+        dueDate: draft.dueDate,
+        filePath: landing?.filePath,
       });
       input.value = '';
       state.pending = DEFAULT_QUADRANT;
@@ -665,6 +983,9 @@ export const render: ViewRenderer = (container, ctx) => {
             ? `已添加到 ${meta.short} · ${draft.projectName}`
             : `已添加到 ${meta.short} · ${meta.title}`,
         );
+      }
+      if (landing?.fellBack) {
+        toast('当前没有可写入的笔记，已放入收件箱');
       }
       addButton.disabled = false;
       input.focus();
@@ -757,6 +1078,13 @@ export const render: ViewRenderer = (container, ctx) => {
         })
       : () => {};
 
+  // 命令 / 横幅切到某个固定列表：视图已经挂载时也要立刻切换，不重建壳。
+  const onListIntent = (event: Event): void => {
+    const detail = (event as CustomEvent<{ list?: unknown }>).detail;
+    if (isTodoListId(detail?.list)) switchList(detail.list);
+  };
+  ctx.root.addEventListener('tend:todo-list', onListIntent);
+
   // 已经在四象限里搜索时，不用等下一次刷新也能立刻定位
   const unsubscribeLocate = onTaskLocate(() => {
     if (state.disposed) return;
@@ -783,6 +1111,7 @@ export const render: ViewRenderer = (container, ctx) => {
     }
     unsubscribe();
     unsubscribeLocate();
+    ctx.root.removeEventListener('tend:todo-list', onListIntent);
     root.remove();
   });
 

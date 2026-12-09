@@ -51,6 +51,8 @@ import {
   elapsedDays,
   filterProjects,
   formatCreatedAt,
+  hasProjectReview,
+  shiftReviewDate,
   formatDueDate,
   formatHours,
   formatProjectDate,
@@ -169,6 +171,12 @@ const TAB_ICONS: Readonly<Record<ProjectTab, string>> = {
   info: INFO_ICON,
 };
 
+const REVIEW_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M19.4 12a7.4 7.4 0 1 1-2.2-5.2"/><path d="M19.7 5.3v4.2h-4.2"/>' +
+  '<path d="M12 8.4v4l2.6 1.6"/></svg>';
+
 const FILTER_ICONS: Readonly<Record<ProjectFilter, string>> = {
   all:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
@@ -180,6 +188,7 @@ const FILTER_ICONS: Readonly<Record<ProjectFilter, string>> = {
   closed:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
     'stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
+  review: REVIEW_ICON,
 };
 
 /** 渲染项目管理。 */
@@ -193,6 +202,8 @@ export const render: ViewRenderer = (container, ctx) => {
     selectedId: null as string | null,
     filter: 'all' as ProjectFilter,
     tab: 'tasks' as ProjectTab,
+    /** 上次算数用的今天；跨日要重算「该回顾」。 */
+    lastToday: todayLocal(ctx.clock.now()),
     sidebar: true,
     disposed: false,
     loading: false,
@@ -385,7 +396,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
   // ---- 选中项目 ----
   function ensureSelection(): Project | null {
-    const visible = filterProjects(state.projects, state.filter);
+    const visible = filterProjects(state.projects, state.filter, todayLocal(now()));
     const selectedStillVisible =
       state.selectedId !== null && visible.some((project) => project.id === state.selectedId);
     if (!selectedStillVisible) {
@@ -413,7 +424,7 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   function paintFilters(): void {
-    const counts = countProjectsByStatus(state.projects);
+    const counts = countProjectsByStatus(state.projects, todayLocal(now()));
     for (const definition of PROJECT_FILTERS) {
       const button = filterButtons.get(definition.id);
       const count = filterCounts.get(definition.id);
@@ -427,7 +438,7 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   function paintList(): void {
-    const visible = filterProjects(state.projects, state.filter);
+    const visible = filterProjects(state.projects, state.filter, todayLocal(now()));
     list.textContent = '';
     for (const project of visible) {
       list.appendChild(buildCard(project));
@@ -435,9 +446,11 @@ export const render: ViewRenderer = (container, ctx) => {
     const empty = visible.length === 0;
     listEmpty.hidden = !empty;
     list.hidden = empty;
-    listEmpty.textContent = state.projects.length === 0
-      ? '还没有项目，点左上 ＋ 新建'
-      : '该分类下暂无项目';
+    listEmpty.textContent = state.filter === 'review'
+      ? '目前没有需要回顾的项目'
+      : state.projects.length === 0
+        ? '还没有项目，点左上 ＋ 新建'
+        : '该分类下暂无项目';
   }
 
   function buildCard(project: Project): HTMLElement {
@@ -510,6 +523,20 @@ export const render: ViewRenderer = (container, ctx) => {
     if (left.textContent) card.appendChild(left);
     card.appendChild(progress);
 
+    // 「该回顾」列表里直接提供「已回顾」：推到今天 + 间隔，不改项目状态。
+    if (state.filter === 'review') {
+      const reviewButton = doc.createElement('button');
+      reviewButton.type = 'button';
+      reviewButton.className = 'tend-pjcard-review';
+      reviewButton.setAttribute('data-tend-project-reviewed', project.id);
+      reviewButton.textContent = '已回顾';
+      reviewButton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        void markReviewed(project);
+      });
+      card.appendChild(reviewButton);
+    }
+
     card.addEventListener('click', () => {
       if (state.selectedId === project.id) return;
       state.selectedId = project.id;
@@ -536,9 +563,11 @@ export const render: ViewRenderer = (container, ctx) => {
       body.appendChild(
         buildGlobalEmpty(
           doc,
-          state.projects.length === 0
-            ? '还没有项目，点左上 ＋ 新建'
-            : '该分类下暂无项目',
+          state.filter === 'review'
+            ? '目前没有需要回顾的项目'
+            : state.projects.length === 0
+              ? '还没有项目，点左上 ＋ 新建'
+              : '该分类下暂无项目',
           state.projects.length === 0 ? openCreateModal : undefined,
         ),
       );
@@ -1739,9 +1768,28 @@ export const render: ViewRenderer = (container, ctx) => {
 
     const titleBox = doc.createElement('div');
     titleBox.className = 'tend-pjinfo-titlebox';
+    const nameRow = doc.createElement('div');
+    nameRow.className = 'tend-pjinfo-namerow';
     const heading = doc.createElement('h2');
     heading.className = 'tend-pjinfo-name';
     heading.textContent = project.name;
+    heading.setAttribute('data-tend-project-name', project.id);
+    heading.setAttribute('role', 'button');
+    heading.setAttribute('tabindex', '0');
+    heading.setAttribute('title', '点击编辑项目名称');
+    heading.addEventListener('click', () => openRenameModal(project));
+    heading.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      openRenameModal(project);
+    });
+    const renameButton = doc.createElement('button');
+    renameButton.type = 'button';
+    renameButton.className = 'tend-pjrename';
+    renameButton.setAttribute('data-tend-rename', project.id);
+    renameButton.textContent = '编辑名称';
+    renameButton.addEventListener('click', () => openRenameModal(project));
+    nameRow.append(heading, renameButton);
     const metas = doc.createElement('div');
     metas.className = 'tend-pjinfo-metas';
 
@@ -1763,7 +1811,7 @@ export const render: ViewRenderer = (container, ctx) => {
     createdText.className = 'tend-pjinfo-meta';
     createdText.textContent = `创建于 ${formatCreatedAt(project.createdAt)}`;
     metas.append(statusButton, elapsedText, createdText);
-    titleBox.append(heading, metas);
+    titleBox.append(nameRow, metas);
 
     const moreButton = doc.createElement('button');
     moreButton.type = 'button';
@@ -1841,6 +1889,9 @@ export const render: ViewRenderer = (container, ctx) => {
     );
     schedule.append(scheduleHead, fields);
 
+    // 定期回顾（本轮）：与排期并列，同样标「可选」。
+    const reviewPanel = buildReviewPanel(project, today);
+
     // 项目目标（F-106）
     const goalCard = doc.createElement('div');
     goalCard.className = 'tend-pjpanel tend-pjgoalcard';
@@ -1877,7 +1928,7 @@ export const render: ViewRenderer = (container, ctx) => {
     idItem.append(idLabel, idValue);
     footer.append(createdItem, idItem);
 
-    pane.append(head, statsGrid, schedule, goalCard, footer);
+    pane.append(head, statsGrid, schedule, reviewPanel, goalCard, footer);
     return pane;
   }
 
@@ -1991,6 +2042,235 @@ export const render: ViewRenderer = (container, ctx) => {
     return wrapField;
   }
 
+  interface ReviewPreset {
+    value: string;
+    label: string;
+    every: number;
+    unit: 'day' | 'week' | 'month';
+  }
+
+  const REVIEW_PRESETS: readonly ReviewPreset[] = [
+    { value: 'day', label: '每天', every: 1, unit: 'day' },
+    { value: 'week', label: '每周', every: 1, unit: 'week' },
+    { value: 'biweek', label: '每两周', every: 2, unit: 'week' },
+    { value: 'month', label: '每月', every: 1, unit: 'month' },
+  ];
+
+  function buildReviewPanel(project: Project, today: string): HTMLElement {
+    const panel = doc.createElement('div');
+    panel.className = 'tend-pjpanel tend-pjreview';
+    panel.setAttribute('data-tend-review', project.id);
+    const head = doc.createElement('div');
+    head.className = 'tend-pjsech';
+    head.innerHTML = `${INFO_ICON}<span>定期回顾</span><span class="tend-pjopt">可选</span>`;
+    const fields = doc.createElement('div');
+    fields.className = 'tend-pjfrow tend-pjreviewrow';
+
+    const preset = REVIEW_PRESETS.find(
+      (item) => item.every === project.reviewEvery && item.unit === project.reviewUnit,
+    );
+    const selected = hasProjectReview(project) ? preset?.value ?? 'custom' : 'none';
+
+    const select = doc.createElement('select');
+    select.className = 'tend-pjselect';
+    select.setAttribute('data-tend-review-interval', '');
+    select.setAttribute('aria-label', '回顾间隔');
+    for (const option of [
+      { value: 'none', label: '不回顾' },
+      ...REVIEW_PRESETS.map((item) => ({ value: item.value, label: item.label })),
+      { value: 'custom', label: '自定义（N 天）' },
+    ]) {
+      const node = doc.createElement('option');
+      node.value = option.value;
+      node.textContent = option.label;
+      select.appendChild(node);
+    }
+    select.value = selected;
+
+    const customInput = doc.createElement('input');
+    customInput.type = 'number';
+    customInput.min = '1';
+    customInput.step = '1';
+    customInput.className = 'tend-pjtext tend-pjreview-custom';
+    customInput.setAttribute('data-tend-review-custom', '');
+    customInput.setAttribute('aria-label', '自定义回顾间隔天数');
+    customInput.value = String(
+      hasProjectReview(project) && !preset ? project.reviewEvery : 1,
+    );
+    customInput.hidden = selected !== 'custom';
+
+    select.addEventListener('change', () => {
+      const value = select.value;
+      customInput.hidden = value !== 'custom';
+      if (value === 'none') {
+        void saveReview(project, null, null, null, '已关闭定期回顾');
+        return;
+      }
+      if (value === 'custom') {
+        customInput.focus();
+        return;
+      }
+      const choice = REVIEW_PRESETS.find((item) => item.value === value);
+      if (choice) void applyReviewInterval(project, choice.every, choice.unit);
+    });
+
+    const applyCustom = (): void => {
+      const value = Number(customInput.value);
+      if (!Number.isInteger(value) || value < 1) {
+        toast('自定义回顾间隔需为正整数天');
+        customInput.focus();
+        return;
+      }
+      void applyReviewInterval(project, value, 'day');
+    };
+    customInput.addEventListener('change', applyCustom);
+    customInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        applyCustom();
+      }
+    });
+
+    const intervalField = doc.createElement('div');
+    intervalField.className = 'tend-pjfield';
+    const intervalLabel = doc.createElement('label');
+    intervalLabel.className = 'tend-pjfield-label';
+    intervalLabel.textContent = '回顾间隔';
+    const intervalControl = doc.createElement('div');
+    intervalControl.className = 'tend-pjreview-interval';
+    intervalControl.append(select, customInput);
+    intervalField.append(intervalLabel, intervalControl);
+
+    const dateField = doc.createElement('div');
+    dateField.className = 'tend-pjfield';
+    const dateLabel = doc.createElement('label');
+    dateLabel.className = 'tend-pjfield-label';
+    dateLabel.textContent = '下次回顾日';
+    const picker = createDatePicker({
+      doc,
+      label: '下次回顾日',
+      value: project.nextReview ?? '',
+      today,
+      clearable: true,
+      inputClass: 'tend-pjdate',
+      inputAttributes: { 'data-tend-date': 'nextReview' },
+      clearAttributes: { 'data-tend-clear': 'nextReview' },
+    });
+    picker.input.addEventListener('change', () => {
+      const raw = picker.input.value.trim();
+      if (!raw) {
+        void saveReviewDate(project, null);
+        return;
+      }
+      if (!isDateString(raw)) {
+        toast('日期格式应为 YYYY-MM-DD');
+        picker.setValue(project.nextReview ?? '');
+        return;
+      }
+      void saveReviewDate(project, raw);
+    });
+    dateField.append(dateLabel, picker.element);
+
+    const reviewed = doc.createElement('button');
+    reviewed.type = 'button';
+    reviewed.className = 'tend-pjreview-done';
+    reviewed.setAttribute('data-tend-review-done', project.id);
+    reviewed.textContent = '已回顾';
+    reviewed.addEventListener('click', () => void markReviewed(project));
+
+    const actions = doc.createElement('div');
+    actions.className = 'tend-pjreview-actions';
+    actions.appendChild(reviewed);
+
+    fields.append(intervalField, dateField, actions);
+    panel.append(head, fields);
+    return panel;
+  }
+
+  /** 从某天起按间隔推下次回顾日；非法间隔由调用方先拦截。 */
+  function nextReviewFrom(today: string, every: number, unit: 'day' | 'week' | 'month'): string {
+    return shiftReviewDate(today, every, unit);
+  }
+
+  /** 应用回顾间隔：第一次设置且日期为空时默认「今天 + 间隔」。 */
+  async function applyReviewInterval(
+    project: Project,
+    every: number,
+    unit: 'day' | 'week' | 'month',
+  ): Promise<void> {
+    const today = todayLocal(now());
+    const nextReview =
+      isDateString(project.nextReview ?? '') ? project.nextReview! : nextReviewFrom(today, every, unit);
+    await saveReview(project, every, unit, nextReview, '定期回顾已设置');
+  }
+
+  async function saveReviewDate(project: Project, value: string | null): Promise<void> {
+    const repo = repository();
+    if (!repo || typeof repo.patchProject !== 'function') {
+      toast('当前存储不支持修改项目回顾');
+      return;
+    }
+    try {
+      await repo.patchProject(project.id, { nextReview: value });
+      toast(value ? `下次回顾日：${value}` : '已清除下次回顾日');
+      await refresh();
+    } catch (error) {
+      toast(`回顾日期保存失败：${(error as Error).message}`);
+      await refresh();
+    }
+  }
+
+  async function saveReview(
+    project: Project,
+    every: number | null,
+    unit: 'day' | 'week' | 'month' | null,
+    nextReview: string | null,
+    message: string,
+  ): Promise<void> {
+    const repo = repository();
+    if (!repo || typeof repo.patchProject !== 'function') {
+      toast('当前存储不支持修改项目回顾');
+      return;
+    }
+    try {
+      await repo.patchProject(project.id, {
+        reviewEvery: every,
+        reviewUnit: unit,
+        nextReview,
+      });
+      toast(message);
+      await refresh();
+    } catch (error) {
+      toast(`回顾设置保存失败：${(error as Error).message}`);
+      await refresh();
+    }
+  }
+
+  /**
+   * 勾选「已回顾」：从今天起按间隔推算，不按原定回顾日累加。
+   * 只有日期、没有间隔时先提示补间隔，不猜下一次。
+   */
+  async function markReviewed(project: Project): Promise<void> {
+    if (!hasProjectReview(project)) {
+      toast('请先设置回顾间隔');
+      return;
+    }
+    const next = nextReviewFrom(todayLocal(now()), project.reviewEvery, project.reviewUnit);
+    const repo = repository();
+    if (!repo || typeof repo.patchProject !== 'function') {
+      toast('当前存储不支持修改项目回顾');
+      return;
+    }
+    try {
+      await repo.patchProject(project.id, { nextReview: next });
+      toast(`已回顾，下次回顾日：${next}`);
+      await refresh();
+    } catch (error) {
+      toast(`回顾写回失败：${(error as Error).message}`);
+      await refresh();
+    }
+  }
+
   // ---- 写回 ----
   async function cycleStatus(project: Project): Promise<void> {
     const repo = repository();
@@ -2041,6 +2321,55 @@ export const render: ViewRenderer = (container, ctx) => {
       toast(`日期更新失败：${(error as Error).message}`);
       await refresh();
     }
+  }
+
+  /**
+   * 编辑项目显示名：只调用既有 `updateProject(id, { name })`。
+   * slug、文件路径、任务行里的 `#项目/<slug>` 一律不动；重名在写回层拒绝。
+   */
+  function openRenameModal(project: Project): void {
+    const form = doc.createElement('div');
+    form.className = 'tend-pjform';
+    const nameInput = textInput(doc, '项目名称', '填写新的显示名称');
+    nameInput.value = project.name;
+    nameInput.setAttribute('data-tend-project-name-input', '');
+    form.appendChild(field(doc, '项目名称', nameInput));
+
+    ctx.openModal({
+      title: '编辑项目名称',
+      subtitle: '只改显示名称；项目标识与任务关联保持不变',
+      width: 480,
+      body: form,
+      buttons: [
+        { label: '取消' },
+        {
+          label: '保存',
+          primary: true,
+          onClick: async () => {
+            const name = nameInput.value.trim();
+            if (!name) {
+              toast('请填写项目名称');
+              nameInput.focus();
+              return false;
+            }
+            if (name === project.name) return true;
+            const repo = repository();
+            if (!repo) return false;
+            try {
+              await repo.updateProject(project.id, { name });
+              toast(`项目已更名为「${name}」`);
+              await refresh();
+              return true;
+            } catch (error) {
+              // 重名等写回层校验失败：保留原名称，模态不关闭，方便直接改。
+              toast((error as Error).message);
+              nameInput.focus();
+              return false;
+            }
+          },
+        },
+      ],
+    });
   }
 
   async function saveGoal(project: Project, value: string): Promise<void> {
@@ -2270,10 +2599,20 @@ export const render: ViewRenderer = (container, ctx) => {
         })
       : () => {};
 
+  // 跨日重算「该回顾」计数与列表：项目文件没变，日期条件变了也要更新。
+  const unsubscribeClock = ctx.clock.subscribe(() => {
+    if (state.disposed) return;
+    const today = todayLocal(now());
+    if (today === state.lastToday) return;
+    state.lastToday = today;
+    paint();
+  });
+
   ctx.onDispose(() => {
     state.disposed = true;
     stopGanttPointerClock();
     unsubscribe();
+    unsubscribeClock();
     root.remove();
   });
 

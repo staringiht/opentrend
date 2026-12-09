@@ -39,6 +39,11 @@ import {
   selectCarryoverCandidates,
 } from '../model/carryover';
 import { todayLocal } from '../storage/date';
+import {
+  openDailyReviewNote,
+  reviewFailureMessage,
+  reviewOutcomeMessage,
+} from '../review';
 import type { ViewRenderer } from './types';
 
 const CHECK_ICON =
@@ -143,7 +148,16 @@ export const render: ViewRenderer = (container, ctx) => {
   carryButton.textContent = '批量结转';
   carryButton.addEventListener('click', () => void runCarryover());
 
-  actions.append(addButton, carryButton, focusButton);
+  const reviewButton = doc.createElement('button');
+  reviewButton.type = 'button';
+  reviewButton.className = 'tend-day-btn';
+  reviewButton.setAttribute('data-tend-day-review', '');
+  reviewButton.setAttribute('title', '生成或打开日回顾');
+  reviewButton.setAttribute('aria-label', '生成或打开日回顾');
+  reviewButton.textContent = '回顾';
+  reviewButton.addEventListener('click', () => void openReview());
+
+  actions.append(addButton, carryButton, focusButton, reviewButton);
   head.append(headText, actions);
 
   // ---- F-38 时间轴列表 ----
@@ -282,6 +296,14 @@ export const render: ViewRenderer = (container, ctx) => {
 
   const toast = (message: string): void => ctx.toast.show(message);
 
+  // 命令「跳到今日」：与日待办里的「今天」同一效果 —— 查看日重置为今天并重绘。
+  const onTodayIntent = (): void => {
+    if (state.disposed) return;
+    state.today = todayLocal(ctx.clock.now());
+    paint();
+  };
+  ctx.root.addEventListener('tend:day-today', onTodayIntent);
+
   // ---- 数据加载 ----
 
   const refresh = async (): Promise<void> => {
@@ -326,6 +348,7 @@ export const render: ViewRenderer = (container, ctx) => {
     if (today !== state.today) {
       state.today = today;
     }
+    ctx.setReviewAnchor?.('day', state.today);
     headingDate.textContent = formatDayHeading(state.today);
     paintCarryover();
 
@@ -391,6 +414,17 @@ export const render: ViewRenderer = (container, ctx) => {
     } catch (error) {
       toast(`批量结转失败：${(error as Error).message}`);
       await refresh();
+    }
+  }
+
+  /** 生成或打开日回顾：落点用当前显示的 `state.today`，不在函数里再取今天。 */
+  async function openReview(): Promise<void> {
+    const date = state.today;
+    try {
+      const outcome = await openDailyReviewNote(ctx.plugin, date);
+      toast(reviewOutcomeMessage('day', outcome));
+    } catch (error) {
+      toast(reviewFailureMessage('day', error));
     }
   }
 
@@ -741,6 +775,7 @@ export const render: ViewRenderer = (container, ctx) => {
     }
     unsubscribe();
     unsubscribeClock();
+    ctx.root.removeEventListener('tend:day-today', onTodayIntent);
     root.remove();
   });
 

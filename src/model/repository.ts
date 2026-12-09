@@ -35,6 +35,9 @@ export interface ProjectFieldPatch {
   goal?: string | null;
   description?: string | null;
   starred?: boolean;
+  reviewEvery?: number | null;
+  reviewUnit?: Project['reviewUnit'] | null;
+  nextReview?: string | null;
 }
 
 /**
@@ -99,6 +102,21 @@ export interface TendRepository {
    */
   getInboxPath?(): string;
   /**
+   * 当前 Tend 根目录（加法接口）。回顾落点要跟随用户设置，不能写死 `Tend/`。
+   */
+  getRootFolder?(): string;
+  /**
+   * 读任意库内 Markdown（加法接口）；文件不存在时返回 null。
+   *
+   * 回顾笔记是库内可编辑正文，不能复用便签的 `createNote`。
+   */
+  readVaultFile?(path: string): Promise<string | null>;
+  /**
+   * 写任意库内 Markdown（加法接口）。调用方负责保留围栏外用户正文。
+   * 实现内部走既有 `VaultPort`，会自动确保父目录存在。
+   */
+  writeVaultFile?(path: string, content: string): Promise<void>;
+  /**
    * 等到 metadataCache 初始解析完成（加法接口）。
    *
    * 打开库汇总必须在它之后才出数，避免宿主刚加载时先闪一个 0。
@@ -117,6 +135,18 @@ export interface TendRepository {
    */
   whenTaskScanSettled?(): Promise<void>;
   deleteTask(id: string): Promise<void>;
+  /**
+   * 手动重建任务索引（加法接口）：全库重扫，不新建存储层。
+   *
+   * 待办列表的「扫描」按钮用它反映增量监听没收到、但磁盘已变的笔记；
+   * 实现应在成功后广播一次既有 `onChange`，让统计胶囊等订阅者同步。
+   */
+  rebuild?(): Promise<void>;
+  /**
+   * 更新扫描包含 / 排除并立即重建索引（加法接口）。
+   * 空包含 = 全库；排除始终从结果里去掉。
+   */
+  setScanRules?(include: readonly string[], exclude: readonly string[]): Promise<void>;
 
   // ---- Note（便签） ----
   listNotes(): Promise<Note[]>;
@@ -143,6 +173,25 @@ export interface TendRepository {
   createRecurrenceRule(input: NewRecurrenceRule): Promise<RecurrenceRule>;
   updateRecurrenceRule(id: string, patch: Partial<RecurrenceRule>): Promise<RecurrenceRule>;
   deleteRecurrenceRule(id: string): Promise<void>;
+  /**
+   * 跳过下一次：删除这一次的未完成实例（若有）并推进 nextDue，规则保持活跃。
+   * `when done` 规则也不把跳过当成完成。
+   */
+  skipRecurrenceOccurrence?(
+    id: string,
+    today?: string,
+  ): Promise<{
+    skippedDate: string;
+    nextDate: string | null;
+    ended: boolean;
+    removed: boolean;
+  }>;
+
+  /**
+   * 只开关「下次按完成日计算」：在现有表达式上追加或去掉 ` when done`，
+   * 不改频率和开始日期。若有未完成实例行，同步其 `🔁`；已完成实例不动。
+   */
+  setRecurrenceWhenDone?(id: string, whenDone: boolean): Promise<RecurrenceRule>;
 
   // ---- Goal ----
   listGoals(): Promise<Goal[]>;

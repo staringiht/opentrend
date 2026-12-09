@@ -13,6 +13,7 @@
  * 任务正文、项目 frontmatter、便签内容一律在 vault 的 Markdown 里，绝不进 data.json。
  */
 import { DEFAULT_VIEW, isViewId, type ViewId } from './router';
+import { normalizeTodoListId, type TodoListId } from './model/smartList';
 import { parseDate } from './storage/date';
 
 /** 皮肤模式：跟随 Obsidian / 强制浅色 / 强制深色。 */
@@ -22,10 +23,28 @@ export const SKIN_MODES: readonly SkinMode[] = ['follow', 'light', 'dark'] as co
 
 export const DEFAULT_SKIN_MODE: SkinMode = 'follow';
 
+/** 配色皮肤：官方 B / 花青 / 青杉 / 黛紫。 */
+export type Palette = 'official' | 'huaqing' | 'qingshan' | 'daizi';
+
+export const PALETTES: readonly Palette[] = ['official', 'huaqing', 'qingshan', 'daizi'] as const;
+
+export const DEFAULT_PALETTE: Palette = 'official';
+
 /** 计时器状态。 */
 export type TimerStatus = 'idle' | 'running' | 'paused';
 
 export const TIMER_STATUSES: readonly TimerStatus[] = ['idle', 'running', 'paused'] as const;
+
+/** 新建任务的默认落点。 */
+export type NewTaskLanding = 'inbox' | 'daily' | 'current';
+
+export const NEW_TASK_LANDINGS: readonly NewTaskLanding[] = [
+  'inbox',
+  'daily',
+  'current',
+] as const;
+
+export const DEFAULT_NEW_TASK_LANDING: NewTaskLanding = 'inbox';
 
 /** 默认 Tend 根目录。 */
 export const DEFAULT_ROOT_FOLDER = 'Tend';
@@ -39,7 +58,11 @@ export const MAX_NICKNAME_LENGTH = 20;
 /** 落盘的设置结构。 */
 export interface TendSettings {
   skinMode: SkinMode;
+  /** 配色皮肤；默认官方 B，非法值回落到官方 B。 */
+  palette: Palette;
   lastView: ViewId;
+  /** 待办清单上次停留的固定列表；非法值回落到四象限。 */
+  todoList: TodoListId;
   /** Tend 根目录，相对 vault。 */
   rootFolder: string;
   /**
@@ -48,6 +71,12 @@ export interface TendSettings {
    * 只影响「安排收件箱」保存并移出、且没有项目时的落点；不搬动已有文件。
    */
   dailyTaskFolder: string;
+  /** 扫描包含的库内相对路径；空数组表示全库。 */
+  scanInclude: string[];
+  /** 扫描排除的库内相对路径；始终从结果里去掉。 */
+  scanExclude: string[];
+  /** 新建任务落点；默认收件箱。 */
+  newTaskLanding: NewTaskLanding;
   /** 是否兼容 Tasks 插件 emoji 语法。 */
   tasksCompat: boolean;
   timerStatus: TimerStatus;
@@ -72,9 +101,14 @@ export interface TendSettings {
 export function createDefaultSettings(): TendSettings {
   return {
     skinMode: DEFAULT_SKIN_MODE,
+    palette: DEFAULT_PALETTE,
     lastView: DEFAULT_VIEW,
+    todoList: 'quadrants',
     rootFolder: DEFAULT_ROOT_FOLDER,
     dailyTaskFolder: '',
+    scanInclude: [],
+    scanExclude: [],
+    newTaskLanding: DEFAULT_NEW_TASK_LANDING,
     tasksCompat: true,
     timerStatus: 'idle',
     timerAccumulatedSeconds: 0,
@@ -111,6 +145,16 @@ export function normalizeLifetimeStartDate(value: unknown): string {
 /** 判断任意值是否是合法皮肤模式。 */
 export function isSkinMode(value: unknown): value is SkinMode {
   return value === 'follow' || value === 'light' || value === 'dark';
+}
+
+/** 判断任意值是否是合法配色 slug。 */
+export function isPalette(value: unknown): value is Palette {
+  return value === 'official' || value === 'huaqing' || value === 'qingshan' || value === 'daizi';
+}
+
+/** 规整配色 slug：缺失 / 非法值一律回落到官方 B。 */
+export function normalizePalette(value: unknown): Palette {
+  return isPalette(value) ? value : DEFAULT_PALETTE;
 }
 
 /** 判断任意值是否是合法计时器状态。 */
@@ -157,6 +201,45 @@ export function normalizeDailyTaskFolder(value: unknown): string {
   return cleaned;
 }
 
+/** 判断任意值是否是合法的新建任务落点。 */
+export function isNewTaskLanding(value: unknown): value is NewTaskLanding {
+  return value === 'inbox' || value === 'daily' || value === 'current';
+}
+
+/** 规整新建任务落点：缺失 / 非法回落到收件箱。 */
+export function normalizeNewTaskLanding(value: unknown): NewTaskLanding {
+  return isNewTaskLanding(value) ? value : DEFAULT_NEW_TASK_LANDING;
+}
+
+/**
+ * 规整单条扫描路径：只接受库内相对路径，空串 / 绝对路径 / 含 `..` 的输入返回空串。
+ *
+ * 是否存在、是文件夹还是 `.md` 文件由设置页结合 vault 校验；这里只做语法层规整。
+ */
+export function normalizeScanPath(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const raw = value.trim().replace(/\\/g, '/');
+  if (!raw) return '';
+  if (raw.startsWith('/') || /^[a-zA-Z]:/.test(raw)) return '';
+  const cleaned = raw.replace(/\/{2,}/g, '/').replace(/^\/+|\/+$/g, '');
+  if (!cleaned) return '';
+  if (cleaned.split('/').some((segment) => !segment || segment === '.' || segment === '..')) {
+    return '';
+  }
+  return cleaned;
+}
+
+/** 规整路径列表：逐条规整、去重并保持输入顺序。 */
+export function normalizeScanPaths(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const result: string[] = [];
+  for (const item of value) {
+    const path = normalizeScanPath(item);
+    if (path && !result.includes(path)) result.push(path);
+  }
+  return result;
+}
+
 /**
  * 把 loadData() 拿到的任意值合并成完整设置：
  * - 缺失字段用默认值
@@ -177,9 +260,14 @@ export function mergeSettings(raw: unknown): TendSettings {
 
   return {
     skinMode: isSkinMode(input.skinMode) ? input.skinMode : defaults.skinMode,
+    palette: normalizePalette(input.palette),
     lastView: isViewId(input.lastView) ? input.lastView : defaults.lastView,
+    todoList: normalizeTodoListId(input.todoList),
     rootFolder: normalizeRootFolder(input.rootFolder),
     dailyTaskFolder: normalizeDailyTaskFolder(input.dailyTaskFolder),
+    scanInclude: normalizeScanPaths(input.scanInclude),
+    scanExclude: normalizeScanPaths(input.scanExclude),
+    newTaskLanding: normalizeNewTaskLanding(input.newTaskLanding),
     tasksCompat: typeof input.tasksCompat === 'boolean' ? input.tasksCompat : defaults.tasksCompat,
     timerStatus: isTimerStatus(input.timerStatus) ? input.timerStatus : defaults.timerStatus,
     timerAccumulatedSeconds: accumulated,
@@ -193,9 +281,14 @@ export function mergeSettings(raw: unknown): TendSettings {
 export function serializeSettings(settings: TendSettings): TendSettings {
   return {
     skinMode: settings.skinMode,
+    palette: normalizePalette(settings.palette),
     lastView: settings.lastView,
+    todoList: normalizeTodoListId(settings.todoList),
     rootFolder: normalizeRootFolder(settings.rootFolder),
     dailyTaskFolder: normalizeDailyTaskFolder(settings.dailyTaskFolder),
+    scanInclude: normalizeScanPaths(settings.scanInclude),
+    scanExclude: normalizeScanPaths(settings.scanExclude),
+    newTaskLanding: normalizeNewTaskLanding(settings.newTaskLanding),
     tasksCompat: settings.tasksCompat,
     timerStatus: settings.timerStatus,
     timerAccumulatedSeconds: Math.max(0, Math.floor(settings.timerAccumulatedSeconds)),
@@ -214,5 +307,19 @@ export function skinModeLabel(mode: SkinMode): string {
       return '强制浅色';
     case 'dark':
       return '强制深色';
+  }
+}
+
+/** 配色皮肤的中文标签。 */
+export function paletteLabel(palette: Palette): string {
+  switch (palette) {
+    case 'official':
+      return '官方 B';
+    case 'huaqing':
+      return '花青';
+    case 'qingshan':
+      return '青杉';
+    case 'daizi':
+      return '黛紫';
   }
 }

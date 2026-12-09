@@ -15,7 +15,7 @@ import {
 } from './router';
 import { CHEVRON_ICON, LOGO_ICON, SKIN_ICONS, VIEW_ICONS } from './icons';
 import { createSkinController, type SkinController } from './skin';
-import { SKIN_MODES, skinModeLabel, type SkinMode } from './settings';
+import { SKIN_MODES, normalizePalette, skinModeLabel, type Palette, type SkinMode } from './settings';
 import { getRenderer } from './views';
 import type { TendPluginHost } from './host';
 import type { ViewContext } from './views/types';
@@ -32,6 +32,7 @@ import { todayLocal } from './storage/date';
 import { openInboxPlanner } from './ui/inboxPlanner';
 import { openSearchPanel, openViewPalette, type PanelHandle } from './ui/panel';
 import { clearTaskLocate, requestTaskLocate } from './model/locate';
+import type { TodoListId } from './model/smartList';
 
 export interface TendShellOptions {
   /** 挂载点（会被清空）。 */
@@ -68,10 +69,24 @@ export interface TendShellOptions {
 export interface TendShell {
   /** 当前视图 id。 */
   readonly currentView: ViewId;
+  /** 当前日待办正在显示的日期；不在日待办时为 null。 */
+  readonly currentDayDate: string | null;
+  /** 当前周待办正在显示的周一；不在周待办时为 null。 */
+  readonly currentWeekStart: string | null;
   /** 根节点。 */
   readonly root: HTMLElement;
   /** 切到某个视图（不重建壳）。 */
   setView(view: ViewId): void;
+  /** 切到待办清单并打开某个固定列表。 */
+  openTodoList(list: TodoListId): void;
+  /** 切到待办清单并聚焦快速添加框；可插入一段文本到光标处。 */
+  focusTodoQuickAdd(insertText?: string): void;
+  /** 切到日待办并把查看日重置为今天。 */
+  openDayToday(): void;
+  /** 切到首页并打开「新建便签」表单。 */
+  openNewNote(): void;
+  /** 打开现有「安排收件箱」面板。 */
+  openInboxPlanner(): Promise<void>;
   /** 销毁：定时器、监听、视图清理回调。 */
   destroy(): void;
 }
@@ -271,7 +286,12 @@ export function mountTendShell(options: TendShellOptions): TendShell {
     repository: host.repository,
     now,
     clock,
-    navigate: (next) => setView(next),
+    // 顶栏「任务」「收藏」仍进四象限；从导航 / 跳转面板正常打开待办时，
+    // 仍回到上次停留的固定列表。
+    navigate: (next) => {
+      if (next === 'todo') openTodoList('quadrants');
+      else setView(next);
+    },
     toast: (message) => toast.show(message),
   });
 
@@ -307,6 +327,7 @@ export function mountTendShell(options: TendShellOptions): TendShell {
         gate.onFirstAttempt?.();
       },
       navigate: (next) => setView(next),
+      openTodoList: (list) => openTodoList(list),
       openInboxPlanner: (tasks) => {
         void openPlanner(tasks);
       },
@@ -398,9 +419,11 @@ export function mountTendShell(options: TendShellOptions): TendShell {
 
   // ---- 皮肤：控制器 + 切换按钮 ----
   let skinMode: SkinMode = host.settings.skinMode;
+  let palette: Palette = normalizePalette(host.settings.palette);
   const skinController: SkinController = createSkinController({
     root,
     mode: skinMode,
+    palette,
     doc,
     onCssChange: subscribeCssChange,
   });
@@ -429,14 +452,23 @@ export function mountTendShell(options: TendShellOptions): TendShell {
 
   const unsubscribeHost = host.subscribe((settings) => {
     if (settings.skinMode !== skinMode) applySkinMode(settings.skinMode);
+    if (settings.palette !== palette) {
+      palette = normalizePalette(settings.palette);
+      skinController.setPalette(palette);
+    }
   });
 
   // ---- 视图缓存与切换 ----
   const sections = new Map<ViewId, HTMLElement>();
   const disposers = new Map<ViewId, Array<() => void>>();
   let currentView: ViewId = initialView;
+  /** 日 / 周视图在 paint 时登记的回顾锚点；切走时由 cleanupView 清空。 */
+  let currentDayDate: string | null = null;
+  let currentWeekStart: string | null = null;
 
   const cleanupView = (id: ViewId): void => {
+    if (id === 'day') currentDayDate = null;
+    if (id === 'week') currentWeekStart = null;
     const callbacks = disposers.get(id);
     if (!callbacks) return;
     while (callbacks.length) {
@@ -470,6 +502,10 @@ export function mountTendShell(options: TendShellOptions): TendShell {
       onDispose: (fn) => callbacks.push(fn),
       clock,
       toast,
+      setReviewAnchor: (kind, value) => {
+        if (kind === 'day') currentDayDate = value;
+        else currentWeekStart = value;
+      },
       openModal: (options) => openModal({ ...options, container: root, doc: doc ?? undefined }),
       confirm: (options) => confirmDialog({ ...options, container: root, doc: doc ?? undefined }),
     };
@@ -528,6 +564,60 @@ export function mountTendShell(options: TendShellOptions): TendShell {
     });
     currentView = id;
     if (host.settings.lastView !== id) void host.setLastView(id);
+  }
+
+  /** 向当前视图 section 派发一个命令意图；视图未挂载时忽略。 */
+  const dispatchIntent = (id: ViewId, type: string, detail?: unknown): void => {
+    const section = sections.get(id);
+    if (!section) return;
+    const CustomEventCtor = doc.defaultView?.CustomEvent ?? CustomEvent;
+    section.dispatchEvent(new CustomEventCtor(type, { detail }));
+  };
+
+  function openTodoList(list: TodoListId): void {
+    setView('todo');
+    dispatchIntent('todo', 'tend:todo-list', { list });
+  }
+
+  function focusTodoQuickAdd(insertText?: string): void {
+    setView('todo');
+    const section = sections.get('todo');
+    const input = section?.querySelector<HTMLInputElement>('.tend-todo-input');
+    if (!input) return;
+    if (typeof insertText === 'string' && insertText) {
+      const hadFocus = doc.activeElement === input;
+      let start = input.selectionStart ?? input.value.length;
+      let end = input.selectionEnd ?? start;
+      // 刚从别的视图切过来时输入框没有光标：已有内容插到末尾，而不是开头的 0。
+      if (!hadFocus && start === 0 && end === 0) {
+        start = input.value.length;
+        end = start;
+      }
+      input.value = `${input.value.slice(0, start)}${insertText}${input.value.slice(end)}`;
+      const caret = start + insertText.length;
+      try {
+        input.setSelectionRange(caret, caret);
+      } catch {
+        // 某些宿主 / 测试环境没有 selection API；值已写入即可。
+      }
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    input.focus();
+    input.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  function openDayToday(): void {
+    setView('day');
+    dispatchIntent('day', 'tend:day-today');
+  }
+
+  function openNewNote(): void {
+    setView('home');
+    dispatchIntent('home', 'tend:home-new-note');
+  }
+
+  async function openPlannerPanel(): Promise<void> {
+    await openPlanner([]);
   }
 
   // ---- 搜索 / 跳转面板（F-124–F-127）：壳只建一份，切视图时自动关 ----
@@ -619,8 +709,19 @@ export function mountTendShell(options: TendShellOptions): TendShell {
     get currentView(): ViewId {
       return currentView;
     },
+    get currentDayDate(): string | null {
+      return currentView === 'day' ? currentDayDate : null;
+    },
+    get currentWeekStart(): string | null {
+      return currentView === 'week' ? currentWeekStart : null;
+    },
     root,
     setView,
+    openTodoList,
+    focusTodoQuickAdd,
+    openDayToday,
+    openNewNote,
+    openInboxPlanner: openPlannerPanel,
     destroy(): void {
       closePanels();
       clearTaskLocate();

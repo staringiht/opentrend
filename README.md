@@ -4,7 +4,7 @@ Tend 是一个 [Obsidian](https://obsidian.md) 插件，用来在自己的笔记
 
 本文面向打算在本机加载本地构建的使用者。
 
-**当前版本：0.6.1**（见 `package.json` 与 `manifest.json`）。需要 Obsidian 1.5.0 或更高版本。`manifest.json` 中 `isDesktopOnly` 为 `false`，插件本身不是仅限桌面的二进制包。
+**当前版本：0.6.8**（见 `package.json` 与 `manifest.json`）。需要 Obsidian 1.5.0 或更高版本。`manifest.json` 中 `isDesktopOnly` 为 `false`，插件本身不是仅限桌面的二进制包。
 
 ## 能做什么
 

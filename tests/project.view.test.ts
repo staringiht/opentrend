@@ -83,7 +83,7 @@ function createHost(overrides: Partial<TendSettings> = {}): TendPluginHost & {
   const host = {
     settings,
     repository: null as never,
-    getVersion: () => '0.6.1',
+    getVersion: () => '0.6.7',
     getStorageLabel: () => `存储：${settings.rootFolder}`,
     async setSkinMode() {},
     async setLastView() {},

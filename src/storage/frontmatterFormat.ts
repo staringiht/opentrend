@@ -10,6 +10,7 @@ import type {
   GoalLevel,
   Note,
   Project,
+  ProjectReviewUnit,
   ProjectStatus,
   Quadrant,
   RecurrenceRule,
@@ -140,6 +141,12 @@ export function noteFromFrontMatter(frontMatter: Record<string, unknown>): Omit<
   };
 }
 
+/** 项目回顾单位收窄；非法值返回 undefined（视为未设置回顾）。 */
+export function normalizeProjectReviewUnit(value: unknown): ProjectReviewUnit | undefined {
+  const text = readString(value);
+  return text === 'day' || text === 'week' || text === 'month' ? text : undefined;
+}
+
 /** 项目字段 → Project（id / filePath 由调用方补）。 */
 export function projectFromFrontMatter(
   frontMatter: Record<string, unknown>,
@@ -147,6 +154,8 @@ export function projectFromFrontMatter(
 ): Omit<Project, 'id' | 'filePath'> {
   const name = readString(frontMatter.name) ?? fallbackName;
   const slug = readString(frontMatter.tag) ?? readString(frontMatter.slug) ?? slugify(name);
+  const every = readNumber(frontMatter.reviewEvery);
+  const reviewEvery = every !== undefined && Number.isInteger(every) && every >= 1 ? every : undefined;
   return {
     name,
     slug,
@@ -159,6 +168,9 @@ export function projectFromFrontMatter(
     starred: readBoolean(frontMatter.starred),
     createdAt: readString(frontMatter.created),
     updatedAt: readString(frontMatter.updated),
+    reviewEvery,
+    reviewUnit: normalizeProjectReviewUnit(frontMatter.reviewUnit),
+    nextReview: readDate(frontMatter.nextReview),
   };
 }
 
@@ -200,6 +212,7 @@ export function recurrenceFromFrontMatter(
     lastGenerated: readDate(frontMatter.lastGenerated),
     startDate,
     endDate: readDate(frontMatter.end),
+    whenDone: spec?.whenDone ?? false,
     status: normalizeRecurrenceStatus(frontMatter.status),
     nextRun: readDate(frontMatter.nextDue),
     completedCount: readNumber(frontMatter.generatedCount),

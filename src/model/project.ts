@@ -11,12 +11,12 @@
  * 日期一律 `YYYY-MM-DD`，统一用 `src/storage/date.ts` 的日历日算术，
  * 避免本地时区把 00:00 算成前一天。任务与项目都取真实字段，缺日期时不编造数字。
  */
-import type { Project, ProjectStatus, Task } from './types';
+import type { Project, ProjectReviewUnit, ProjectStatus, Task } from './types';
 import { PROJECT_STATUSES } from './types';
-import { compareDates, parseDate, todayLocal, weekdayOf } from '../storage/date';
+import { addDays, addMonths, compareDates, parseDate, todayLocal, weekdayOf } from '../storage/date';
 
-/** 四个筛选（F-73）。`all` 表示不过滤。 */
-export type ProjectFilter = 'all' | ProjectStatus;
+/** 五个筛选：原四个状态 + 「该回顾」。`all` 表示不过滤。 */
+export type ProjectFilter = 'all' | ProjectStatus | 'review';
 
 export interface ProjectFilterDefinition {
   id: ProjectFilter;
@@ -28,6 +28,7 @@ export const PROJECT_FILTERS: readonly ProjectFilterDefinition[] = [
   { id: 'active', label: '进行中' },
   { id: 'archived', label: '已归档' },
   { id: 'closed', label: '已关闭' },
+  { id: 'review', label: '该回顾' },
 ] as const;
 
 /** 状态徽章 / 状态胶囊文案。 */
@@ -51,24 +52,80 @@ export function nextProjectStatus(status: ProjectStatus): ProjectStatus {
 export function filterProjects(
   projects: readonly Project[],
   filter: ProjectFilter,
+  today: string = todayLocal(),
 ): Project[] {
-  return filter === 'all'
-    ? [...projects]
-    : projects.filter((project) => project.status === filter);
+  if (filter === 'all') return [...projects];
+  if (filter === 'review') return projects.filter((project) => isReviewDue(project, today));
+  return projects.filter((project) => project.status === filter);
 }
 
-/** 四筛选的实时计数。 */
+/** 五筛选的实时计数。 */
 export function countProjectsByStatus(
   projects: readonly Project[],
+  today: string = todayLocal(),
 ): Record<ProjectFilter, number> {
   const counts: Record<ProjectFilter, number> = {
     all: projects.length,
     active: 0,
     archived: 0,
     closed: 0,
+    review: 0,
   };
-  for (const project of projects) counts[project.status] += 1;
+  for (const project of projects) {
+    counts[project.status] += 1;
+    if (isReviewDue(project, today)) counts.review += 1;
+  }
   return counts;
+}
+
+/** 项目是否已设置完整、合法的回顾间隔。 */
+export function hasProjectReview(
+  project: Pick<Project, 'reviewEvery' | 'reviewUnit'>,
+): project is Pick<Project, 'reviewEvery' | 'reviewUnit'> & {
+  reviewEvery: number;
+  reviewUnit: ProjectReviewUnit;
+} {
+  return (
+    Number.isInteger(project.reviewEvery) &&
+    (project.reviewEvery ?? 0) >= 1 &&
+    (project.reviewUnit === 'day' ||
+      project.reviewUnit === 'week' ||
+      project.reviewUnit === 'month')
+  );
+}
+
+/**
+ * 是否「该回顾」：进行中 + 有效间隔 + 下次回顾日已到或已过。
+ * 已归档 / 已关闭不计入，即使日期已经到期。
+ */
+export function isReviewDue(
+  project: Pick<Project, 'status' | 'reviewEvery' | 'reviewUnit' | 'nextReview'>,
+  today: string,
+): boolean {
+  if (project.status !== 'active') return false;
+  if (!hasProjectReview(project)) return false;
+  const next = normalizeDate(project.nextReview);
+  if (!next || !normalizeDate(today)) return false;
+  return next <= today;
+}
+
+/** 从某天起按间隔推算下一次回顾日。月末 / 跨月交给 `addMonths` 回落。 */
+export function shiftReviewDate(
+  from: string,
+  every: number,
+  unit: ProjectReviewUnit,
+): string {
+  const count = Math.max(1, Math.round(every));
+  if (unit === 'week') return addDays(from, count * 7);
+  if (unit === 'month') return addMonths(from, count);
+  return addDays(from, count);
+}
+
+/** 回顾间隔的中文说明（界面上不写英文单位）。 */
+export function reviewUnitLabel(unit: ProjectReviewUnit): string {
+  if (unit === 'week') return '周';
+  if (unit === 'month') return '月';
+  return '天';
 }
 
 /**

@@ -104,6 +104,44 @@ export function recurrenceStatusLabel(status: RecurrenceStatus): string {
   return status === 'active' ? '活跃' : '暂停';
 }
 
+/**
+ * 规则是否已经走到结束日之外。
+ *
+ * 只影响展示（「已结束」），不改 `status`——用户主动暂停仍是「暂停」。
+ * 结束日当天还能有实例；今天已晚于结束日且没有更早的待生成次数时结束。
+ */
+export function isRuleEnded(rule: RecurrenceRule, today: string): boolean {
+  if (rule.status !== 'active' || !rule.endDate || !parseDate(rule.endDate)) return false;
+  if (rule.endDate < today) {
+    // 没有 nextRun 时用开始日当「是否还有更早的待生成次数」的兜底；
+    // 开始日也晚于结束日才算真的没有可生成的了。
+    const pending = rule.nextRun ?? rule.startDate;
+    return !pending || !parseDate(pending) || pending > rule.endDate;
+  }
+  return Boolean(rule.nextRun && rule.nextRun > rule.endDate);
+}
+
+/** 卡片 / 详情展示用状态：活跃 / 暂停 / 已结束。 */
+export function ruleStatusLabel(rule: RecurrenceRule, today: string): string {
+  return isRuleEnded(rule, today) ? '已结束' : recurrenceStatusLabel(rule.status);
+}
+
+/** 详情「重复规则」：原表达式 + 中文标注，不另造私有格式。 */
+export function ruleExpressionLabel(rule: Pick<RecurrenceRule, 'expression' | 'whenDone'>): string {
+  const expression = rule.expression?.trim() || '未设置';
+  if (!rule.whenDone) return expression;
+  return `${expression} · 按完成日计算`;
+}
+
+/** 「跳过本次」只对进行中、且还有下一次（未超过结束日）的规则可用。 */
+export function canSkipRule(rule: RecurrenceRule, today: string): boolean {
+  if (rule.status !== 'active') return false;
+  if (!rule.nextRun || !parseDate(rule.nextRun)) return false;
+  if (isRuleEnded(rule, today)) return false;
+  if (rule.endDate && parseDate(rule.endDate) && rule.nextRun > rule.endDate) return false;
+  return true;
+}
+
 /** 批量模式下的全选 / 清空语义目标。 */
 export type BulkSelectTarget = 'all' | 'none' | 'invert';
 
@@ -231,7 +269,7 @@ export function ruleFields(rule: RecurrenceRule, today: string): RuleField[] {
   const fields: RuleField[] = [
     { key: 'frequency', label: '频率', value: cadenceLabel(rule) },
     { key: 'expression', label: '表达式', value: rule.expression || '未设置' },
-    { key: 'status', label: '状态', value: recurrenceStatusLabel(rule.status) },
+    { key: 'status', label: '状态', value: ruleStatusLabel(rule, today) },
     { key: 'nextRun', label: '下次执行', value: formatRuleDate(rule.nextRun) },
   ];
   if (rule.startDate) fields.push({ key: 'start', label: '开始日期', value: formatRuleDate(rule.startDate) });
@@ -257,6 +295,7 @@ export interface NewRuleDraft {
   status: RecurrenceStatus;
   estimatedMinutes?: number;
   startDate?: string;
+  endDate?: string;
 }
 
 export type RuleValidation =
@@ -270,6 +309,7 @@ export function validateNewRule(
   startDate: string,
   estimateText: string,
   today = todayLocal(new Date()),
+  endDate = '',
 ): RuleValidation {
   const cleanTitle = title.trim();
   if (!cleanTitle) return { ok: false, message: '请填写循环任务名称' };
@@ -284,6 +324,12 @@ export function validateNewRule(
       ok: false,
       message: '无法识别该循环表达式，例如 every week on Monday / every month on the last day',
     };
+  }
+
+  const cleanEnd = endDate.trim();
+  if (cleanEnd) {
+    if (!parseDate(cleanEnd)) return { ok: false, message: '结束日期格式应为 YYYY-MM-DD' };
+    if (cleanEnd < anchor) return { ok: false, message: '结束日期不能早于开始日期' };
   }
 
   let estimatedMinutes: number | undefined;
@@ -304,6 +350,7 @@ export function validateNewRule(
       status,
       estimatedMinutes,
       startDate: anchor,
+      endDate: cleanEnd || undefined,
     },
   };
 }

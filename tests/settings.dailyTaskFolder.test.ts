@@ -21,8 +21,8 @@ function fakePlugin() {
   const plugin = {
     settings: state.settings,
     app: new App(),
-    manifest: { version: '0.6.1' },
-    getVersion: () => '0.6.1',
+    manifest: { version: '0.6.7' },
+    getVersion: () => '0.6.7',
     async setSkinMode() {},
     async setNickname() {},
     async setMotto() {},
@@ -65,18 +65,27 @@ function settingNamed(root: HTMLElement, name: string): HTMLElement | null {
 }
 
 describe('设置页：每日任务目录', () => {
-  it('存储分组里按「Tend 根目录 → 每日任务目录 → Tasks 兼容」排列', () => {
+  it('存储分组按「根目录 → 每日任务目录 → 扫描包含 → 扫描排除 → 新建任务落点 → Tasks 兼容」排列', () => {
     const { tab } = mountTab();
     const root = settingNamed(tab.containerEl, 'Tend 根目录');
     const daily = settingNamed(tab.containerEl, '每日任务目录');
+    const include = settingNamed(tab.containerEl, '扫描包含');
+    const exclude = settingNamed(tab.containerEl, '扫描排除');
+    const landing = settingNamed(tab.containerEl, '新建任务落点');
     const compat = settingNamed(tab.containerEl, '兼容 Tasks 插件语法');
     expect(root).not.toBeNull();
     expect(daily).not.toBeNull();
+    expect(include).not.toBeNull();
+    expect(exclude).not.toBeNull();
+    expect(landing).not.toBeNull();
     expect(compat).not.toBeNull();
 
     const items = [...tab.containerEl.querySelectorAll<HTMLElement>('.setting-item')];
     expect(items.indexOf(daily!)).toBe(items.indexOf(root!) + 1);
-    expect(items.indexOf(compat!)).toBe(items.indexOf(daily!) + 1);
+    expect(items.indexOf(include!)).toBe(items.indexOf(daily!) + 1);
+    expect(items.indexOf(exclude!)).toBe(items.indexOf(include!) + 1);
+    expect(items.indexOf(landing!)).toBe(items.indexOf(exclude!) + 1);
+    expect(items.indexOf(compat!)).toBe(items.indexOf(landing!) + 1);
   });
 
   it('是文本输入：显示当前库内相对路径，placeholder 说明默认落点', () => {

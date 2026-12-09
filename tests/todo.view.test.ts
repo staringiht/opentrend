@@ -63,7 +63,7 @@ function createHost(overrides: Partial<TendSettings> = {}): TendPluginHost & {
   const host = {
     settings,
     repository: null as never,
-    getVersion: () => '0.6.1',
+    getVersion: () => '0.6.7',
     getStorageLabel: () => `存储：${settings.rootFolder}`,
     async setSkinMode() {},
     async setLastView() {},
@@ -96,6 +96,7 @@ async function mountTodo(
   repo: MarkdownTendRepository;
   port: MemoryVaultPort;
   root: HTMLElement;
+  host: TendPluginHost;
 }> {
   port = new MemoryVaultPort({ [INBOX]: TASKS, ...PROJECTS, ...files });
   const repo = new MarkdownTendRepository({ port, now: () => NOW });
@@ -114,7 +115,7 @@ async function mountTodo(
     initialView: 'todo',
   });
   await flush();
-  return { shell, repo, port, root: shell.root };
+  return { shell, repo, port, root: shell.root, host };
 }
 
 async function flush(times = 8): Promise<void> {
@@ -821,6 +822,18 @@ describe('任务编辑器（B6-B：dueDate / estimatedMinutes / projectId / quad
     return modal!;
   }
 
+  /** 按标题前缀打开任意任务行（标题 / 链接等用例用自己的 fixture）。 */
+  async function openEditorFor(root: HTMLElement, titlePrefix: string): Promise<HTMLElement> {
+    const row = [...root.querySelectorAll<HTMLElement>('.tend-todo-task')].find((item) =>
+      (item.querySelector('.tend-todo-tasktitle')?.textContent ?? '').startsWith(titlePrefix),
+    )!;
+    row.querySelector<HTMLButtonElement>('.tend-todo-edit')!.click();
+    await flush();
+    const modal = document.querySelector<HTMLElement>('.tend-modal');
+    expect(modal).not.toBeNull();
+    return modal!;
+  }
+
   function fieldInput<T extends HTMLElement>(modal: HTMLElement, field: string): T {
     return modal.querySelector<T>(`[data-tend-field="${field}"]`)!;
   }
@@ -885,6 +898,51 @@ describe('任务编辑器（B6-B：dueDate / estimatedMinutes / projectId / quad
     await save(modal);
 
     expect(lineOf(vault)).toBe(TOKEN_LINE.replace('⏱ 30m', '⏱ 45m'));
+  });
+
+  it('无单位 ⏱ 30：标题框只预填标题、估时框预填 30，只改标题不丢估时', async () => {
+    const line = '- [ ] OW-063-q-old 📅 2026-12-10 ⏳ 2026-12-05 ⏱ 30 #Q1 #项目/ow063';
+    const raw = `# 收件箱\n\n${line}\n`;
+    const { root, port: vault } = await mountTodo({ [INBOX]: raw });
+    const modal = await openEditorFor(root, 'OW-063-q-old');
+    const title = fieldInput<HTMLInputElement>(modal, 'title');
+    const estimate = fieldInput<HTMLInputElement>(modal, 'estimatedMinutes');
+    expect(title.value).toBe('OW-063-q-old');
+    expect(title.value).not.toContain('⏱');
+    expect(estimate.value).toBe('30');
+
+    title.value = 'OW-063-q-new';
+    await save(modal);
+
+    const saved = vault
+      .peek(INBOX)!
+      .split('\n')
+      .find((item) => item.includes('OW-063-q-new'))!;
+    expect(saved).toBe(line.replace('OW-063-q-old', 'OW-063-q-new'));
+    expect(saved).toMatch(/⏱️? 30m?(?:\s|$)/);
+    expect(saved).toContain('📅 2026-12-10');
+    expect(saved).toContain('⏳ 2026-12-05');
+    expect(saved).toContain('#Q1');
+    expect(saved).toContain('#项目/ow063');
+  });
+
+  it('⏱ 30m：标题框不含估时、估时框为 30，只改标题保留 ⏱ 30m', async () => {
+    const line = '- [ ] OW-063-q-old 📅 2026-12-10 ⏳ 2026-12-05 ⏱ 30m #Q1 #项目/ow063';
+    const raw = `# 收件箱\n\n${line}\n`;
+    const { root, port: vault } = await mountTodo({ [INBOX]: raw });
+    const modal = await openEditorFor(root, 'OW-063-q-old');
+    expect(fieldInput<HTMLInputElement>(modal, 'title').value).toBe('OW-063-q-old');
+    expect(fieldInput<HTMLInputElement>(modal, 'estimatedMinutes').value).toBe('30');
+
+    fieldInput<HTMLInputElement>(modal, 'title').value = 'OW-063-q-new';
+    await save(modal);
+
+    const saved = vault
+      .peek(INBOX)!
+      .split('\n')
+      .find((item) => item.includes('OW-063-q-new'))!;
+    expect(saved).toBe(line.replace('OW-063-q-old', 'OW-063-q-new'));
+    expect(saved).toContain('⏱ 30m');
   });
 
   it('只改 projectId：仅替换项目 slug', async () => {
@@ -990,10 +1048,187 @@ describe('任务编辑器（B6-B：dueDate / estimatedMinutes / projectId / quad
     const { root, port: vault } = await mountTodo({ [INBOX]: TOKEN_RAW });
     const before = vault.peek(INBOX);
     const modal = await openEditor(root);
+    const title = fieldInput<HTMLInputElement>(modal, 'title');
+    // 标题原样（只多出首尾空白）也不算改动。
+    title.value = `  ${title.value}  `;
     await save(modal);
 
     expect(vault.peek(INBOX)).toBe(before);
     expect(toastText(root)).toContain('没有需要保存的改动');
+  });
+
+  it('标题输入框在截止日期之前，预填 task.title，且不再显示只读副标题', async () => {
+    const { root } = await mountTodo({ [INBOX]: TOKEN_RAW });
+    const modal = await openEditor(root);
+    const title = fieldInput<HTMLInputElement>(modal, 'title');
+    const due = fieldInput<HTMLInputElement>(modal, 'dueDate');
+
+    expect(title.type).toBe('text');
+    expect(title.classList.contains('tend-input')).toBe(true);
+    expect(title.getAttribute('aria-label')).toBe('任务标题');
+    // 行尾 HTML 注释按既有解析契约属于 task.title。
+    expect(title.value).toBe('令牌写回任务 <!-- 行尾注释 -->');
+    expect(
+      title.closest('.tend-field')?.querySelector('.tend-field-label')?.textContent,
+    ).toBe('任务标题');
+    expect(
+      [...modal.querySelectorAll('[data-tend-field]')].slice(0, 4).map((element) =>
+        element.getAttribute('data-tend-field'),
+      ),
+    ).toEqual(['title', 'description', 'linkedNote', 'dueDate']);
+    expect(title.compareDocumentPosition(due) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(modal.querySelector('.tend-modal-title')?.textContent).toBe('编辑任务');
+    expect(modal.querySelector('.tend-modal-sub')).toBeNull();
+  });
+
+  it('铅笔按钮 tooltip 包含「任务标题」', async () => {
+    const { root } = await mountTodo({ [INBOX]: TOKEN_RAW });
+    const edit = tokenRow(root).querySelector<HTMLButtonElement>('.tend-todo-edit')!;
+    expect(edit.getAttribute('title')).toContain('任务标题');
+  });
+
+  it('只改标题：其余 token、双空格与行尾注释逐字节保留', async () => {
+    const { root, port: vault } = await mountTodo({ [INBOX]: TOKEN_RAW });
+    const modal = await openEditor(root);
+    const title = fieldInput<HTMLInputElement>(modal, 'title');
+    expect(title.value).toBe('令牌写回任务 <!-- 行尾注释 -->');
+    // title 包含行尾注释（解析契约）：改标题正文时注释仍作为标题文本写回。
+    title.value = '令牌写回任务（已改） <!-- 行尾注释 -->';
+    await save(modal);
+
+    expect(lineOf(vault)).toBe(
+      '- [ ] 令牌写回任务（已改） <!-- 行尾注释 -->  #Q1  ⏱ 30m  📅 2026-03-10  #项目/验收  ',
+    );
+  });
+
+  it('标题与 dueDate 一起改时只动这两处', async () => {
+    const { root, port: vault } = await mountTodo({ [INBOX]: TOKEN_RAW });
+    const modal = await openEditor(root);
+    fieldInput<HTMLInputElement>(modal, 'title').value =
+      '令牌写回任务（双改） <!-- 行尾注释 -->';
+    fieldInput<HTMLInputElement>(modal, 'dueDate').value = '2026-04-01';
+    await save(modal);
+
+    expect(lineOf(vault)).toBe(
+      '- [ ] 令牌写回任务（双改） <!-- 行尾注释 -->  #Q1  ⏱ 30m  📅 2026-04-01  #项目/验收  ',
+    );
+    expect(lineOf(vault)).toContain('⏱ 30m');
+    expect(lineOf(vault)).toContain('#项目/验收');
+  });
+
+  it('标题 trim 后为空：就地提示，模态保持打开且不写盘', async () => {
+    const { root, port: vault } = await mountTodo({ [INBOX]: TOKEN_RAW });
+    const before = vault.peek(INBOX);
+    const modal = await openEditor(root);
+    const title = fieldInput<HTMLInputElement>(modal, 'title');
+    title.value = '  \n\t  ';
+    await save(modal);
+
+    const error = modal.querySelector<HTMLElement>('[data-tend-error="title"]')!;
+    expect(error.textContent).toContain('请先输入任务标题');
+    expect(error.hidden).toBe(false);
+    expect(title.classList.contains('tend-input-error')).toBe(true);
+    expect(modal.isConnected).toBe(true);
+    expect(vault.peek(INBOX)).toBe(before);
+  });
+
+  it('标题里的换行写回后折成空格，仍是单行', async () => {
+    const { root, port: vault } = await mountTodo({ [INBOX]: TOKEN_RAW });
+    const modal = await openEditor(root);
+    const title = fieldInput<HTMLInputElement>(modal, 'title');
+    // 单行 input 的 value 会按 HTML 规则吞掉换行；直接覆盖实例属性模拟
+    // 程序化传入含换行的标题，验证编辑器仍走 sanitizeTitle 而不会拆行。
+    Object.defineProperty(title, 'value', {
+      configurable: true,
+      get: () => '令牌写回任务\n第二行 <!-- 行尾注释 -->',
+    });
+    await save(modal);
+
+    const line = lineOf(vault);
+    expect(line).toBe(
+      '- [ ] 令牌写回任务 第二行 <!-- 行尾注释 -->  #Q1  ⏱ 30m  📅 2026-03-10  #项目/验收  ',
+    );
+    expect(line).not.toContain('\n');
+  });
+
+  it('标题里的 [[链接]] / Markdown 链接按纯文本预填并写回', async () => {
+    const raw = '- [ ] 看 [[旧链接]] 和 [旧别名](https://example.com/old)  #Q1  ⏱ 30m\n';
+    const { root, port: vault } = await mountTodo({ [INBOX]: `# 收件箱\n\n${raw}` });
+    const modal = await openEditorFor(root, '看 [[旧链接]]');
+    const title = fieldInput<HTMLInputElement>(modal, 'title');
+    expect(title.value).toBe('看 [[旧链接]] 和 [旧别名](https://example.com/old)');
+
+    title.value = '看 [[新链接]] 和 [新别名](https://example.com/new)';
+    await save(modal);
+
+    const line = vault.peek(INBOX)!.split('\n').find((item) => item.includes('新链接'))!;
+    expect(line).toBe('- [ ] 看 [[新链接]] 和 [新别名](https://example.com/new)  #Q1  ⏱ 30m');
+  });
+
+  it('B4：编辑标题期间外部改写该行，保存按 expectedRaw 报冲突且不覆盖', async () => {
+    const { root, port: vault } = await mountTodo({ [INBOX]: TOKEN_RAW });
+    const modal = await openEditor(root);
+    fieldInput<HTMLInputElement>(modal, 'title').value = '令牌写回任务（冲突改）';
+    vault.externalEditBeforeRead = (path, content) =>
+      path === INBOX ? content.replace('令牌写回任务  #Q1', '令牌写回任务（外部改动）  #Q1') : null;
+
+    await save(modal);
+
+    const content = vault.peek(INBOX)!;
+    expect(toastText(root)).toContain('失败');
+    expect(content).toContain('令牌写回任务（外部改动）');
+    expect(content).not.toContain('令牌写回任务（冲突改）');
+  });
+
+  it('取消编辑标题不写盘', async () => {
+    const { root, port: vault } = await mountTodo({ [INBOX]: TOKEN_RAW });
+    const before = vault.peek(INBOX);
+    const modal = await openEditor(root);
+    fieldInput<HTMLInputElement>(modal, 'title').value = '取消的标题';
+    const cancel = [...modal.querySelectorAll<HTMLButtonElement>('.tend-modal-btn')].find(
+      (button) => button.textContent?.trim() === '取消',
+    )!;
+    cancel.click();
+    await flush();
+
+    expect(vault.peek(INBOX)).toBe(before);
+    expect(document.querySelector('.tend-modal')).toBeNull();
+  });
+
+  it('保存失败时不删除任务行或整篇笔记', async () => {
+    const { root, repo, port: vault } = await mountTodo({ [INBOX]: TOKEN_RAW });
+    const before = vault.peek(INBOX);
+    vi.spyOn(repo, 'updateTask').mockRejectedValueOnce(new Error('磁盘只读'));
+    const modal = await openEditor(root);
+    fieldInput<HTMLInputElement>(modal, 'title').value = '令牌写回任务（失败）';
+    await save(modal);
+
+    expect(toastText(root)).toContain('保存失败：磁盘只读');
+    expect(vault.peek(INBOX)).toBe(before);
+    expect(vault.peek(INBOX)).toContain('- [ ] 令牌写回任务');
+    expect(vault.peek(INBOX)).toContain('整理书架');
+  });
+
+  it('待分配列里的任务打开同一套编辑器，也能改标题', async () => {
+    const { root, port: vault } = await mountTodo();
+    const row = unassignedTasks(root).find(
+      (item) => item.querySelector('.tend-todo-tasktitle')?.textContent === '未分类任务',
+    )!;
+    row.querySelector<HTMLButtonElement>('.tend-todo-edit')!.click();
+    await flush();
+    const modal = document.querySelector<HTMLElement>('.tend-modal')!;
+    const title = fieldInput<HTMLInputElement>(modal, 'title');
+    expect(title.value).toBe('未分类任务');
+
+    title.value = '未分类任务（已改）';
+    await save(modal);
+
+    const line = vault
+      .peek(INBOX)!
+      .split('\n')
+      .find((item) => item.includes('未分类任务（已改）'))!;
+    expect(line).toBe('- [ ] 未分类任务（已改）');
+    expect(line).not.toContain('#Q');
   });
 
   it('点击编辑按钮不会切换完成状态，点击行本身仍会切换', async () => {
@@ -1322,5 +1557,472 @@ describe('任务行删除', () => {
     // 删除的 click 仍应打开确认框，但不应把任务拖到 Q1 或勾成完成
     expect(root.querySelector('.tend-modal')).not.toBeNull();
     await cancelConfirm(root);
+  });
+});
+
+describe('待分配页脚：扫描与删除已完成', () => {
+  const DIARY = '日记/2026-03-04.md';
+
+  function footerButtons(root: HTMLElement): HTMLButtonElement[] {
+    return [...unassignedBox(root).querySelectorAll<HTMLButtonElement>('.tend-todo-qadd')];
+  }
+
+  function scanButton(root: HTMLElement): HTMLButtonElement {
+    return unassignedBox(root).querySelector<HTMLButtonElement>('[data-tend-scan]')!;
+  }
+
+  function deleteDoneButton(root: HTMLElement): HTMLButtonElement {
+    return unassignedBox(root).querySelector<HTMLButtonElement>('[data-tend-delete-done]')!;
+  }
+
+  function rowByTitle(root: HTMLElement, title: string): HTMLElement | undefined {
+    return [...root.querySelectorAll<HTMLElement>('.tend-todo-task')].find(
+      (row) => row.querySelector('.tend-todo-tasktitle')?.textContent === title,
+    );
+  }
+
+  function unassignedTitles(root: HTMLElement): Array<string | null | undefined> {
+    return unassignedTasks(root).map(
+      (row) => row.querySelector('.tend-todo-tasktitle')?.textContent,
+    );
+  }
+
+  async function cancelConfirm(root: HTMLElement): Promise<void> {
+    const cancel = [...root.querySelectorAll<HTMLButtonElement>('.tend-modal .tend-modal-btn')].find(
+      (button) => !button.classList.contains('tend-modal-btn-danger'),
+    )!;
+    cancel.click();
+    await flush();
+  }
+
+  async function confirmDelete(root: HTMLElement): Promise<void> {
+    root.querySelector<HTMLButtonElement>('.tend-modal .tend-modal-btn-danger')!.click();
+    await flush();
+  }
+
+  it('待分配页脚依次是添加 / 扫描 / 删除已完成，四象限仍只有添加', async () => {
+    const { root } = await mountTodo();
+    const buttons = footerButtons(root);
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual([
+      '添加',
+      '扫描',
+      '删除已完成',
+    ]);
+    expect(buttons[1]!.getAttribute('data-tend-scan')).toBe('');
+    expect(buttons[2]!.getAttribute('data-tend-delete-done')).toBe('');
+    expect(buttons[1]!.hasAttribute('data-tend-add')).toBe(false);
+    expect(buttons[2]!.hasAttribute('data-tend-add')).toBe(false);
+    expect(buttons[1]!.querySelector('svg')).not.toBeNull();
+    expect(buttons[2]!.querySelector('svg')).not.toBeNull();
+    expect(buttons.every((button) => button.classList.contains('tend-todo-qadd'))).toBe(true);
+
+    for (const quadrant of ['Q1', 'Q2', 'Q3', 'Q4'] as const) {
+      const foot = qbox(root, quadrant).querySelector<HTMLElement>('.tend-todo-qfoot')!;
+      const only = [...foot.querySelectorAll<HTMLButtonElement>('.tend-todo-qadd')];
+      expect(only).toHaveLength(1);
+      expect(only[0]!.textContent?.trim()).toBe('添加');
+      expect(foot.querySelector('[data-tend-scan]')).toBeNull();
+      expect(foot.querySelector('[data-tend-delete-done]')).toBeNull();
+    }
+  });
+
+  it('扫描中按钮 disabled 并带 aria-busy，Promise settle 后恢复', async () => {
+    const { root, repo } = await mountTodo();
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const rebuild = vi.spyOn(repo, 'rebuild').mockImplementation(() => pending);
+
+    const scan = scanButton(root);
+    scan.click();
+    expect(scan.disabled).toBe(true);
+    expect(scan.getAttribute('aria-busy')).toBe('true');
+
+    // 扫描期间再次点击不能并发重入。
+    scan.click();
+    expect(rebuild).toHaveBeenCalledTimes(1);
+
+    release();
+    await flush();
+    expect(scan.disabled).toBe(false);
+    expect(scan.hasAttribute('aria-busy')).toBe(false);
+    expect(toastText(root)).toContain('已扫描，待分配任务已更新');
+  });
+
+  it('扫描失败时 toast 带原因，按钮恢复可用', async () => {
+    const { root, repo } = await mountTodo();
+    vi.spyOn(repo, 'rebuild').mockRejectedValueOnce(new Error('索引损坏'));
+
+    const scan = scanButton(root);
+    scan.click();
+    await flush();
+
+    expect(toastText(root)).toContain('扫描失败：索引损坏');
+    expect(scan.disabled).toBe(false);
+    expect(scan.hasAttribute('aria-busy')).toBe(false);
+  });
+
+  it('点击扫描复用已有的 repository.rebuild()', async () => {
+    const { root, repo } = await mountTodo();
+    const rebuild = vi.spyOn(repo, 'rebuild').mockResolvedValue(undefined);
+
+    scanButton(root).click();
+    await flush();
+
+    expect(rebuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('扫描全库：新增 / 修改 / 完成恢复 / 删除行与统计胶囊一起更新', async () => {
+    const { root, repo, port: vault } = await mountTodo({
+      [INBOX]: `${TASKS}- [ ] 待扫描完成\n- [x] 待扫描恢复\n`,
+    });
+    // seed 只改磁盘，不触发增量监听事件：证明「扫描」确实重新读了全库。
+    vault.seed(
+      DIARY,
+      '# 日记\n\n- [ ] 全库新增任务\n- [x] 全库新增已完成\n- [ ] 四象限保留 #Q3\n',
+    );
+    const before = vault.peek(INBOX)!;
+    vault.seed(
+      INBOX,
+      before
+        .replace(
+          '- [ ] 修复导出边界 #Q1 #项目/晨间工作台 ⏱ 90m',
+          '- [ ] 修复导出边界（改） #Q1 #项目/晨间工作台 ⏱ 90m',
+        )
+        .replace('- [ ] 待扫描完成', '- [x] 待扫描完成')
+        .replace('- [x] 待扫描恢复', '- [ ] 待扫描恢复')
+        .replace('- [ ] 整理书架 #Q4\n', ''),
+    );
+
+    // 增量索引还没收到事件，扫描前看不到这些变化。
+    expect((await repo.listTasks()).map((task) => task.title)).not.toContain('全库新增任务');
+
+    scanButton(root).click();
+    await flush();
+
+    const titles = unassignedTitles(root);
+    expect(titles).toContain('全库新增任务');
+    expect(titles).toContain('全库新增已完成');
+    expect(titles).toContain('待扫描完成');
+    expect(titles).toContain('待扫描恢复');
+    expect(titles).not.toContain('修复导出边界');
+    expect(titles).not.toContain('修复导出边界（改）');
+    expect(titles).not.toContain('整理书架');
+    expect(titles).not.toContain('四象限保留');
+
+    const q1Titles = tasksIn(root, 'Q1').map(
+      (row) => row.querySelector('.tend-todo-tasktitle')?.textContent,
+    );
+    expect(q1Titles).toContain('修复导出边界（改）');
+    expect(q1Titles).not.toContain('修复导出边界');
+
+    expect(
+      rowByTitle(root, '待扫描完成')!
+        .querySelector('.tend-todo-cb')
+        ?.getAttribute('aria-checked'),
+    ).toBe('true');
+    expect(
+      rowByTitle(root, '待扫描恢复')!
+        .querySelector('.tend-todo-cb')
+        ?.getAttribute('aria-checked'),
+    ).toBe('false');
+    expect(tasksIn(root, 'Q3').map((row) => row.querySelector('.tend-todo-tasktitle')?.textContent)).toContain(
+      '四象限保留',
+    );
+
+    const tasks = await repo.listTasks();
+    const byTitle = new Map(tasks.map((task) => [task.title, task]));
+    expect(byTitle.get('全库新增任务')?.filePath).toBe(DIARY);
+    expect(byTitle.get('修复导出边界（改）')).toBeTruthy();
+    expect(byTitle.has('修复导出边界')).toBe(false);
+    expect(byTitle.has('整理书架')).toBe(false);
+    expect(byTitle.get('待扫描完成')?.status).toBe('done');
+    expect(byTitle.get('待扫描恢复')?.status).toBe('open');
+
+    // rebuild 广播的既有 onChange 让顶栏统计胶囊也走原刷新路径。
+    const openCount = tasks.filter((task) => task.status !== 'done').length;
+    expect(Number(root.querySelector('[data-tend-chip="openTasks"] b')?.textContent)).toBe(
+      openCount,
+    );
+    expect(toastText(root)).toContain('已扫描，待分配任务已更新');
+    // 扫进来的已完成待分配任务让批量删除按钮变为可用。
+    expect(deleteDoneButton(root).disabled).toBe(false);
+  });
+
+  it('删除已完成按待分配已完成条数确认，取消不写盘', async () => {
+    const diary = `# 日记\n\n- [x] 待分配已完成甲\n- [x] 待分配已完成乙\n- [ ] 待分配未完成\n- [x] 四象限已完成 #Q3\n`;
+    const { root, port: vault } = await mountTodo({ [DIARY]: diary });
+    const writes = vault.writeCount;
+
+    const remove = deleteDoneButton(root);
+    expect(remove.disabled).toBe(false);
+    remove.click();
+    await flush();
+
+    const modal = root.querySelector<HTMLElement>('.tend-modal')!;
+    expect(modal.textContent).toContain(
+      '确定删除 2 条已完成的待分配任务？会从原笔记中去掉这些任务行，不会删除整篇笔记。',
+    );
+    expect(
+      modal.querySelector('.tend-modal-btn-danger')?.textContent?.trim(),
+    ).toBe('删除');
+
+    await cancelConfirm(root);
+    expect(vault.peek(DIARY)).toBe(diary);
+    expect(vault.writeCount).toBe(writes);
+    expect(unassignedTitles(root)).toContain('待分配已完成甲');
+    expect(unassignedTitles(root)).toContain('待分配已完成乙');
+  });
+
+  it('确认后只去掉待分配已完成行：笔记保留、非目标行与其它象限完成项都不动', async () => {
+    const { root, port: vault } = await mountTodo({
+      [DIARY]: `# 日记\n\n- [x] 待分配已完成甲\n- [x] 待分配已完成乙\n- [ ] 待分配未完成\n- [x] 四象限已完成 #Q3\n`,
+    });
+
+    deleteDoneButton(root).click();
+    await flush();
+    await confirmDelete(root);
+
+    expect(vault.exists(DIARY)).toBe(true);
+    expect(vault.trashedPaths).not.toContain(DIARY);
+    expect(vault.trashCalls).not.toContain(DIARY);
+    const content = vault.peek(DIARY)!;
+    expect(content).toContain('# 日记');
+    expect(content).not.toContain('待分配已完成甲');
+    expect(content).not.toContain('待分配已完成乙');
+    expect(content).toContain('待分配未完成');
+    expect(content).toContain('四象限已完成 #Q3');
+
+    expect(unassignedTitles(root)).not.toContain('待分配已完成甲');
+    expect(unassignedTitles(root)).not.toContain('待分配已完成乙');
+    expect(unassignedTitles(root)).toContain('待分配未完成');
+    expect(
+      tasksIn(root, 'Q3').map((row) => row.querySelector('.tend-todo-tasktitle')?.textContent),
+    ).toContain('四象限已完成');
+    // 四象限与收件箱里其它已完成任务不受影响。
+    expect(vault.peek(INBOX)).toContain('提交月度报表');
+    expect(tasksIn(root, 'Q1').map((row) => row.querySelector('.tend-todo-tasktitle')?.textContent)).toContain(
+      '提交月度报表',
+    );
+    expect(toastText(root)).toContain('已删除 2 条已完成任务');
+    expect(deleteDoneButton(root).disabled).toBe(true);
+  });
+
+  it('没有待分配已完成时按钮禁用；仍被触发则提示没有可删项', async () => {
+    const { root, port: vault } = await mountTodo();
+    const remove = deleteDoneButton(root);
+    expect(remove.disabled).toBe(true);
+
+    const writes = vault.writeCount;
+    // 绕过 disabled 直接触发监听器，验证空态守卫本身也不会写盘。
+    remove.disabled = false;
+    remove.click();
+    await flush();
+
+    expect(toastText(root)).toContain('没有可删除的已完成待分配任务');
+    expect(vault.writeCount).toBe(writes);
+  });
+});
+
+
+describe('任务描述与关联笔记（0.6.5）', () => {
+  const NOTE_TASKS = `# 收件箱
+
+- [ ] 四象限任务 #Q1 📝「原有描述」 📄 [[笔记/A]]
+- [ ] 待分配任务 📝「待分配说明」 📄 [[笔记/A]]
+- [ ] 只有描述 #Q2 📝「说明」
+- [ ] 只有笔记 #Q3 📄 [[笔记/B]]
+- [ ] 两者都有 #Q4 📝「说明」 📄 [[笔记/A]]
+- [ ] 两者都无
+`;
+  const NOTES: Record<string, string> = {
+    '笔记/A.md': '# A\n',
+    '笔记/B.md': '# B\n',
+    '笔记/子目录/同名.md': '# 同名 1\n',
+    '其它/同名.md': '# 同名 2\n',
+  };
+
+  function wireNotes(host: TendPluginHost, port: MemoryVaultPort): void {
+    host.listMarkdownFiles = () => port.listMarkdownFiles().map((file) => file.path);
+    host.resolveLink = (linkpath: string) =>
+      linkpath ? `${linkpath}.md` : null;
+    host.openFile = async () => true;
+  }
+
+  function taskRow(root: HTMLElement, prefix: string): HTMLElement {
+    return [...root.querySelectorAll<HTMLElement>('.tend-todo-task')].find((row) =>
+      (row.querySelector('.tend-todo-tasktitle')?.textContent ?? '').startsWith(prefix),
+    )!;
+  }
+
+  async function openTaskEditorFor(root: HTMLElement, prefix: string): Promise<HTMLElement> {
+    taskRow(root, prefix).querySelector<HTMLButtonElement>('.tend-todo-edit')!.click();
+    await flush();
+    return document.querySelector<HTMLElement>('.tend-modal')!;
+  }
+
+  async function saveEditor(modal: HTMLElement): Promise<void> {
+    const primary = [...modal.querySelectorAll<HTMLButtonElement>('.tend-modal-btn')].find(
+      (button) => button.classList.contains('tend-modal-btn-primary'),
+    )!;
+    primary.click();
+    await flush();
+  }
+
+  function lineWith(port: MemoryVaultPort, prefix: string): string {
+    return port.peek(INBOX)!.split('\n').find((line) => line.includes(prefix))!;
+  }
+
+  it('四象限与待分配都能读写描述与关联笔记；保存后写回同一行', async () => {
+    const { root, port: vault, host } = await mountTodo({ [INBOX]: NOTE_TASKS, ...NOTES });
+    wireNotes(host, vault);
+
+    // 四象限：预填已有值，改描述并换一篇笔记
+    const modal = await openTaskEditorFor(root, '四象限任务');
+    const description = modal.querySelector<HTMLTextAreaElement>(
+      '[data-tend-field="description"]',
+    )!;
+    const linked = modal.querySelector<HTMLInputElement>('[data-tend-field="linkedNote"]')!;
+    expect(description.classList.contains('tend-textarea')).toBe(true);
+    expect(description.value).toBe('原有描述');
+    expect(linked.value).toBe('A');
+    description.value = '四象限改过的描述';
+    linked.focus();
+    modal.querySelector<HTMLButtonElement>('[data-tend-note="笔记/B.md"]')!.click();
+    await saveEditor(modal);
+
+    let line = lineWith(vault, '四象限任务');
+    expect(line).toContain('📝「四象限改过的描述」');
+    expect(line).toContain('📄 [[笔记/B]]');
+    expect(line).not.toContain('笔记/A');
+
+    // 待分配：同一个 buildTaskRow / 同一个编辑器
+    const modal2 = await openTaskEditorFor(root, '待分配任务');
+    expect(modal2.querySelector('.tend-modal-title')?.textContent).toBe('编辑任务');
+    modal2.querySelector<HTMLTextAreaElement>('[data-tend-field="description"]')!.value =
+      '待分配描述';
+    const linked2 = modal2.querySelector<HTMLInputElement>('[data-tend-field="linkedNote"]')!;
+    linked2.focus();
+    modal2.querySelector<HTMLButtonElement>('[data-tend-note="笔记/子目录/同名.md"]')!.click();
+    await saveEditor(modal2);
+
+    line = lineWith(vault, '待分配任务');
+    expect(line).toContain('📝「待分配描述」');
+    expect(line).toContain('📄 [[笔记/子目录/同名]]');
+  });
+
+  it('清空描述与关联会删掉 token，不留下空括号或只剩 emoji', async () => {
+    const { root, port: vault, host } = await mountTodo({ [INBOX]: NOTE_TASKS, ...NOTES });
+    wireNotes(host, vault);
+    const modal = await openTaskEditorFor(root, '四象限任务');
+
+    modal.querySelector<HTMLTextAreaElement>('[data-tend-field="description"]')!.value = '   ';
+    modal.querySelector<HTMLButtonElement>('.tend-note-clear')!.click();
+    await saveEditor(modal);
+
+    const line = lineWith(vault, '四象限任务');
+    expect(line).not.toContain('📝');
+    expect(line).not.toContain('📄');
+    expect(line).not.toContain('「」');
+  });
+
+  it('角标显隐：描述 / 笔记可同时出现，都没有则都不出现，且排在路径之前', async () => {
+    const { root, host, port: vault } = await mountTodo({ [INBOX]: NOTE_TASKS, ...NOTES });
+    wireNotes(host, vault);
+
+    const texts = (prefix: string): string[] =>
+      [...taskRow(root, prefix).querySelectorAll<HTMLElement>('.tend-todo-pill')].map(
+        (pill) => pill.textContent ?? '',
+      );
+    expect(texts('只有描述')).toContain('描述');
+    expect(texts('只有描述')).not.toContain('笔记');
+    expect(texts('只有笔记')).toContain('笔记');
+    expect(texts('只有笔记')).not.toContain('描述');
+    expect(texts('两者都有')).toEqual(expect.arrayContaining(['描述', '笔记']));
+    expect(texts('两者都无')).not.toContain('描述');
+    expect(texts('两者都无')).not.toContain('笔记');
+
+    // 待分配列的路径角标仍在最后
+    const unassignedRow = taskRow(root, '待分配任务');
+    const unassignedPills = [
+      ...unassignedRow.querySelectorAll<HTMLElement>('.tend-todo-pill'),
+    ].map((pill) => pill.textContent ?? '');
+    expect(unassignedPills).toContain('描述');
+    expect(unassignedPills).toContain('笔记');
+    // 新角标插在「所在笔记路径」之前
+    expect(unassignedPills[unassignedPills.length - 1]).toBe('Tend/收件箱.md');
+  });
+
+  it('「描述」角标打开编辑并定位到描述框；铅笔进入仍聚焦标题', async () => {
+    const { root, host, port: vault } = await mountTodo({ [INBOX]: NOTE_TASKS, ...NOTES });
+    wireNotes(host, vault);
+
+    const descPill = taskRow(root, '只有描述').querySelector<HTMLButtonElement>(
+      '[data-tend-pill="description"]',
+    )!;
+    descPill.click();
+    await flush();
+    let modal = document.querySelector<HTMLElement>('.tend-modal')!;
+    expect(modal).not.toBeNull();
+    expect(document.activeElement?.getAttribute('data-tend-field')).toBe('description');
+    expect(lineWith(vault, '只有描述')).toMatch(/^- \[ \] 只有描述/);
+    modal.querySelector<HTMLButtonElement>('.tend-modal-x')!.click();
+    await flush();
+
+    taskRow(root, '四象限任务').querySelector<HTMLButtonElement>('.tend-todo-edit')!.click();
+    await flush();
+    modal = document.querySelector<HTMLElement>('.tend-modal')!;
+    expect(document.activeElement?.getAttribute('data-tend-field')).toBe('title');
+  });
+
+  it('「笔记」角标解析目标后走 openFile，点击不切换完成状态', async () => {
+    const { root, host, port: vault } = await mountTodo({ [INBOX]: NOTE_TASKS, ...NOTES });
+    wireNotes(host, vault);
+    const resolve = vi.fn((linkpath: string) => `${linkpath}.md`);
+    const open = vi.fn(async () => true);
+    host.resolveLink = resolve;
+    host.openFile = open;
+
+    taskRow(root, '只有笔记')
+      .querySelector<HTMLButtonElement>('[data-tend-pill="linkedNote"]')!
+      .click();
+    await flush();
+
+    expect(resolve).toHaveBeenCalledWith('笔记/B', INBOX);
+    expect(open).toHaveBeenCalledWith('笔记/B.md');
+    expect(lineWith(vault, '只有笔记')).toMatch(/^- \[ \] 只有笔记/);
+    expect(lineWith(vault, '只有笔记')).toContain('📄 [[笔记/B]]');
+  });
+
+  it('关联笔记解析失败时只 Toast，不删字段', async () => {
+    const { root, host, port: vault } = await mountTodo({ [INBOX]: NOTE_TASKS, ...NOTES });
+    wireNotes(host, vault);
+    host.resolveLink = () => null;
+
+    taskRow(root, '只有笔记')
+      .querySelector<HTMLButtonElement>('[data-tend-pill="linkedNote"]')!
+      .click();
+    await flush();
+
+    expect(toastText(root)).toContain('找不到关联笔记');
+    expect(lineWith(vault, '只有笔记')).toContain('📄 [[笔记/B]]');
+  });
+
+  it('只改描述不会删掉标题里原有的 [[wikilink]]，也不会把它升级为关联笔记', async () => {
+    const raw = '# 收件箱\n\n- [ ] 看 [[旧链接]] #Q1\n';
+    const { root, port: vault, host } = await mountTodo({ [INBOX]: raw, ...NOTES });
+    wireNotes(host, vault);
+    const modal = await openTaskEditorFor(root, '看');
+    expect(modal.querySelector<HTMLInputElement>('[data-tend-field="linkedNote"]')!.value).toBe(
+      '',
+    );
+    modal.querySelector<HTMLTextAreaElement>('[data-tend-field="description"]')!.value = '补充';
+    await saveEditor(modal);
+
+    const line = lineWith(vault, '看');
+    expect(line).toContain('[[旧链接]]');
+    expect(line).toContain('📝「补充」');
+    expect(line).not.toContain('📄');
   });
 });

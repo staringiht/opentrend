@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mountTendShell, type TendShell } from '../src/shell';
 import { NAV_GROUPS, VIEWS, type ViewId } from '../src/router';
-import { createDefaultSettings, type SkinMode, type TendSettings } from '../src/settings';
+import { createDefaultSettings, type Palette, type SkinMode, type TendSettings } from '../src/settings';
 import type { TendPluginHost } from '../src/host';
 import type { TendRepository } from '../src/model/repository';
 
@@ -11,19 +11,26 @@ function createHost(overrides: Partial<TendSettings> = {}): TendPluginHost & {
   settings: TendSettings;
   savedViews: ViewId[];
   savedSkins: SkinMode[];
+  savedPalettes: Palette[];
 } {
   const settings = { ...createDefaultSettings(), ...overrides };
   const savedViews: ViewId[] = [];
   const savedSkins: SkinMode[] = [];
+  const savedPalettes: Palette[] = [];
   const listeners = new Set<(next: TendSettings) => void>();
   const host = {
     settings,
     repository: {} as TendRepository,
-    getVersion: () => '0.6.1',
+    getVersion: () => '0.6.7',
     getStorageLabel: () => `存储：${settings.rootFolder}`,
     async setSkinMode(mode: SkinMode) {
       savedSkins.push(mode);
       host.settings = { ...host.settings, skinMode: mode };
+      listeners.forEach((listener) => listener(host.settings));
+    },
+    async setPalette(palette: Palette) {
+      savedPalettes.push(palette);
+      host.settings = { ...host.settings, palette };
       listeners.forEach((listener) => listener(host.settings));
     },
     async setLastView(view: ViewId) {
@@ -48,6 +55,7 @@ function createHost(overrides: Partial<TendSettings> = {}): TendPluginHost & {
     },
     savedViews,
     savedSkins,
+    savedPalettes,
   };
   return host;
 }
@@ -173,6 +181,55 @@ describe('shell: 10 个视图注册与切换', () => {
     expect(button!.getAttribute('data-tend-skin-mode')).toBe('dark');
     button!.click();
     expect(button!.getAttribute('data-tend-skin-mode')).toBe('follow');
+    expect(pluginHost.savedSkins).toEqual(['light', 'dark', 'follow']);
+  });
+
+  it('配色来自设置：根节点带 data-tend-palette，官方 B 不写属性', () => {
+    const { shell: mounted, container: host } = mount({ palette: 'huaqing' });
+    const root = host.querySelector<HTMLElement>('.tend-root')!;
+    expect(root).toBe(mounted.root);
+    expect(root.getAttribute('data-tend-palette')).toBe('huaqing');
+    shell?.destroy();
+    shell = null;
+    container?.remove();
+
+    const second = mount({ palette: 'official' });
+    expect(second.container.querySelector('.tend-root')?.hasAttribute('data-tend-palette')).toBe(
+      false,
+    );
+  });
+
+  it('花青 / 青杉 / 黛紫都能挂到视图根节点', () => {
+    for (const palette of ['huaqing', 'qingshan', 'daizi'] as const) {
+      const mounted = mount({ palette });
+      expect(mounted.shell.root.getAttribute('data-tend-palette')).toBe(palette);
+      mounted.shell.destroy();
+      shell = null;
+      mounted.container.remove();
+      container = null;
+    }
+  });
+
+  it('设置变化后已打开的视图立即换配色，皮肤按钮仍只循环三种模式', async () => {
+    const { shell: mounted, host: pluginHost, container: host } = mount({ palette: 'huaqing' });
+    const root = host.querySelector<HTMLElement>('.tend-root')!;
+    const button = host.querySelector<HTMLButtonElement>('.tend-skin-btn')!;
+
+    // 等价于设置页 setPalette 后的 emit：走宿主 subscribe，壳立即更新属性。
+    await pluginHost.setPalette!('daizi');
+    expect(root.getAttribute('data-tend-palette')).toBe('daizi');
+    expect(mounted.root.getAttribute('data-tend-palette')).toBe('daizi');
+    expect(pluginHost.savedPalettes).toEqual(['daizi']);
+
+    button.click();
+    expect(button.getAttribute('data-tend-skin-mode')).toBe('light');
+    expect(root.getAttribute('data-tend-palette')).toBe('daizi');
+    button.click();
+    expect(button.getAttribute('data-tend-skin-mode')).toBe('dark');
+    expect(root.classList.contains('tend-skin-dark')).toBe(true);
+    expect(root.getAttribute('data-tend-palette')).toBe('daizi');
+    button.click();
+    expect(button.getAttribute('data-tend-skin-mode')).toBe('follow');
     expect(pluginHost.savedSkins).toEqual(['light', 'dark', 'follow']);
   });
 

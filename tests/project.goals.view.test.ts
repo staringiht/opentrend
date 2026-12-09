@@ -135,7 +135,7 @@ async function mountGoals(
   const host = {
     settings,
     repository: repo as never,
-    getVersion: () => '0.6.1',
+    getVersion: () => '0.6.7',
     getStorageLabel: () => '存储：Tend',
     async setSkinMode() {},
     async setLastView() {},
@@ -671,8 +671,9 @@ describe('甘特泳道（F-84 / F-86–F-91）', () => {
     const { root } = await mountGoals({}, counted);
     try {
       await openGantt(root);
-      // 基线 = 壳级时钟订阅（状态栏 + 统计芯片 + 消息胶囊 + 汇总横幅）；项目视图的指针再 +1
-      const baseline = 4;
+      // 基线 = 壳级时钟订阅（状态栏 + 统计芯片 + 消息胶囊 + 汇总横幅）；
+      // 项目视图自己有一个跨日重算「该回顾」的订阅，再加上指针订阅。
+      const baseline = 5;
       expect(active.size).toBe(baseline + 1);
       const firstPointer = root.querySelector<HTMLElement>('[data-tend-now]')!;
       expect(firstPointer.querySelector('.tend-pjnow-capsule')?.textContent).toBe('09:30');
@@ -702,8 +703,8 @@ describe('甘特泳道（F-84 / F-86–F-91）', () => {
       const frozen = rebuilt.querySelector('.tend-pjnow-capsule')?.textContent;
       shell!.setView('home');
       await flush();
-      // 只剩状态栏 + 首页自己的时钟订阅；项目视图的指针监听已释放
-      expect(active.size).toBe(baseline + 1);
+      // 只剩状态栏 + 首页自己的时钟订阅；项目视图的选择订阅与指针监听都已释放
+      expect(active.size).toBe(baseline);
       current.setHours(12, 30);
       await new Promise((resolve) => setTimeout(resolve, 150));
       await flush();

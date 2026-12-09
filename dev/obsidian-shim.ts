@@ -55,6 +55,9 @@ export function installDomExtensions(): void {
   proto.createDiv = function createDiv(options?: any): HTMLElement {
     return this.createEl('div', options);
   };
+  proto.createSpan = function createSpan(options?: any): HTMLElement {
+    return this.createEl('span', options);
+  };
   proto.detach = function detach(): void {
     this.remove();
   };
@@ -328,6 +331,8 @@ export class Plugin extends Events {
   app = new App();
   manifest = { id: 'tend', name: 'Tend', version: '0.0.0' };
   private data: unknown = null;
+  /** 已注册命令；预览 / 测试用于确认命令面板条目。 */
+  readonly commands: Array<{ id: string; name: string; callback: () => any }> = [];
 
   constructor(app?: App, manifest?: { id: string; name: string; version: string }) {
     super();
@@ -343,8 +348,8 @@ export class Plugin extends Events {
     return document.createElement('div');
   }
 
-  addCommand(_command: { id: string; name: string; callback: () => any }): void {
-    /* 空实现 */
+  addCommand(command: { id: string; name: string; callback: () => any }): void {
+    this.commands.push(command);
   }
 
   addSettingTab(_tab: PluginSettingTab): void {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { applySkin, createSkinController, resolveSkin, type BodyThemeSource } from '../src/skin';
+import { applyPalette, applySkin, createSkinController, resolveSkin, type BodyThemeSource } from '../src/skin';
 
 /** 构造一个只回答指定 class 的 body 主题源。 */
 function bodyWith(classes: string[]): BodyThemeSource {
@@ -85,5 +85,47 @@ describe('skin: 皮肤模式解析', () => {
 
     controller.destroy();
     expect(listener).toBeNull();
+  });
+
+  it('applyPalette：官方 B 不写属性，新配色写对应 slug，非法值回落官方 B', () => {
+    const root = document.createElement('div');
+    applyPalette(root, 'huaqing');
+    expect(root.getAttribute('data-tend-palette')).toBe('huaqing');
+    applyPalette(root, 'qingshan');
+    expect(root.getAttribute('data-tend-palette')).toBe('qingshan');
+    applyPalette(root, 'daizi');
+    expect(root.getAttribute('data-tend-palette')).toBe('daizi');
+    applyPalette(root, 'official');
+    expect(root.hasAttribute('data-tend-palette')).toBe(false);
+    applyPalette(root, 'huaqing');
+    applyPalette(root, 'ivy' as never);
+    expect(root.hasAttribute('data-tend-palette')).toBe(false);
+  });
+
+  it('控制器初始应用配色，setPalette 即时切换且保留皮肤类', () => {
+    document.body.className = 'theme-dark';
+    const root = document.createElement('div');
+    const controller = createSkinController({
+      root,
+      mode: 'follow',
+      palette: 'huaqing',
+      doc: document,
+      onCssChange: () => () => {},
+    });
+    expect(root.getAttribute('data-tend-palette')).toBe('huaqing');
+    expect(root.classList.contains('tend-skin-dark')).toBe(true);
+
+    controller.setPalette('daizi');
+    expect(root.getAttribute('data-tend-palette')).toBe('daizi');
+    expect(root.classList.contains('tend-skin-dark')).toBe(true);
+
+    controller.setMode('light');
+    expect(root.getAttribute('data-tend-palette')).toBe('daizi');
+    expect(root.classList.contains('tend-skin-light')).toBe(true);
+    expect(root.classList.contains('tend-skin-dark')).toBe(false);
+
+    controller.setPalette('official');
+    expect(root.hasAttribute('data-tend-palette')).toBe(false);
+    controller.destroy();
   });
 });
