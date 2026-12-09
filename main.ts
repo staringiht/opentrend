@@ -19,6 +19,7 @@ import {
   Setting,
   TFile,
   WorkspaceLeaf,
+  requireApiVersion,
 } from 'obsidian';
 import { VIEW_TYPE } from './src/constants';
 import { DEFAULT_VIEW, type ViewId } from './src/router';
@@ -528,8 +529,24 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     if (!leaf) return false;
     await leaf.openFile(abstract as TFile);
     leaf.setEphemeralState({ line: Math.max(0, Math.floor(line)) });
-    await this.app.workspace.revealLeaf(leaf);
+    await this.revealCompat(leaf);
     return true;
+  }
+
+  /**
+   * 把 leaf 切到前台，兼容 minAppVersion 1.5.0。
+   *
+   * `Workspace.revealLeaf` 从 1.7.2 起返回 Promise（此前返回 void），社区审查按
+   * `await revealLeaf(...)` 判定需要 1.7.2。这里用 `requireApiVersion('1.7.2')` 守护：
+   * 1.7.2+ 仍 await revealLeaf，旧版回退到 `setActiveLeaf(leaf, { focus: true })`
+   * （对象参数形式从 0.16.3 起可用）。
+   */
+  private async revealCompat(leaf: WorkspaceLeaf): Promise<void> {
+    if (requireApiVersion('1.7.2')) {
+      await this.app.workspace.revealLeaf(leaf);
+    } else {
+      this.app.workspace.setActiveLeaf(leaf, { focus: true });
+    }
   }
 
   /**
@@ -563,13 +580,13 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     }
     const existing = this.findOpenNoteLeaf(path);
     if (existing) {
-      await this.app.workspace.revealLeaf(existing);
+      await this.revealCompat(existing);
       return true;
     }
     const leaf = this.app.workspace.getLeaf(false);
     if (!leaf) return false;
     await leaf.openFile(abstract as TFile);
-    await this.app.workspace.revealLeaf(leaf);
+    await this.revealCompat(leaf);
     return true;
   }
 
@@ -963,7 +980,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
       await created.setViewState({ type: VIEW_TYPE, active: true });
       leaf = created;
     }
-    await this.app.workspace.revealLeaf(leaf);
+    await this.revealCompat(leaf);
   }
 }
 
