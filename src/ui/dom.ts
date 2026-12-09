@@ -9,10 +9,27 @@
  * 动态文本一律走 `textContent`，不要把这些助手当成「任意 HTML 渲染器」。
  */
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/**
+ * 给 `<svg>` 根节点补上 `xmlns`。
+ *
+ * `src/icons.ts` 与各视图里的图标常量都是不带 `xmlns` 的片段。`DOMParser`
+ * 以 `image/svg+xml` 解析这种片段时，根节点会落在 null 命名空间，浏览器
+ * 不按 SVG 绘制（表现为只剩图标底色）。这里只调整解析输入，仍然走
+ * `DOMParser` + `importNode`，不经过 `innerHTML`。
+ */
+function withSvgNamespace(icon: string): string {
+  const openTag = /<svg\b[^>]*>/i.exec(icon);
+  if (!openTag || /(?:^|\s)xmlns\s*=/.test(openTag[0])) return icon;
+  const insertAt = openTag.index + '<svg'.length;
+  return `${icon.slice(0, insertAt)} xmlns="${SVG_NS}"${icon.slice(insertAt)}`;
+}
+
 /** 把静态 SVG 字符串解析成当前文档可插入的节点；解析失败时返回 null。 */
 export function createIcon(icon: string, doc: Document = document): SVGElement | null {
   if (!icon.trimStart().startsWith('<svg')) return null;
-  const parsed = new DOMParser().parseFromString(icon, 'image/svg+xml');
+  const parsed = new DOMParser().parseFromString(withSvgNamespace(icon), 'image/svg+xml');
   const root = parsed.documentElement;
   if (!root || root.localName !== 'svg') return null;
   return doc.importNode(root, true) as unknown as SVGElement;
