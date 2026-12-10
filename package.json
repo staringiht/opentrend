@@ -1,6 +1,6 @@
 {
   "name": "tend",
-  "version": "0.6.10",
+  "version": "0.6.11",
   "description": "A workspace for goals and tasks.",
   "main": "main.js",
   "private": true,
