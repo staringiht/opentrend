@@ -44,7 +44,8 @@ import {
   reviewFailureMessage,
   reviewOutcomeMessage,
 } from '../review';
-import { setIcon, setIconText } from '../ui/dom';
+import { setIcon, setIconText, createDivIn, createElIn, createSpanIn } from '../ui/dom';
+import { t } from '../i18n';
 import type { ViewRenderer } from './types';
 
 const CHECK_ICON =
@@ -68,10 +69,10 @@ interface TimerSession {
 }
 
 const QUADRANT_LABEL: Readonly<Record<Quadrant, string>> = {
-  Q1: '重要 · 紧急',
-  Q2: '重要 · 不紧急',
-  Q3: '不重要 · 紧急',
-  Q4: '不重要 · 不紧急',
+  Q1: t('day.quadrant.q1'),
+  Q2: t('day.quadrant.q2'),
+  Q3: t('day.quadrant.q3'),
+  Q4: t('day.quadrant.q4'),
 };
 
 /** 渲染日待办。 */
@@ -91,103 +92,103 @@ export const render: ViewRenderer = (container, ctx) => {
     resultTargetId: null as string | null,
   };
 
-  let focusTimer: ReturnType<typeof setTimeout> | null = null;
+  let focusTimer: number | null = null;
 
-  const root = doc.createElement('div');
+  const root = createDivIn(doc);
   root.className = 'tend-day';
   container.appendChild(root);
 
   // ---- F-34 标题栏 ----
-  const head = doc.createElement('section');
+  const head = createElIn(doc, 'section');
   head.className = 'tend-day-head';
 
-  const headText = doc.createElement('div');
+  const headText = createDivIn(doc);
   headText.className = 'tend-day-headtext';
-  const heading = doc.createElement('h2');
+  const heading = createElIn(doc, 'h2');
   heading.className = 'tend-day-title';
-  const headingDate = doc.createElement('span');
+  const headingDate = createSpanIn(doc);
   headingDate.className = 'tend-day-date';
-  const meta = doc.createElement('span');
+  const meta = createSpanIn(doc);
   meta.className = 'tend-day-meta';
   heading.append(headingDate, meta);
-  const sub = doc.createElement('p');
+  const sub = createElIn(doc, 'p');
   sub.className = 'tend-day-sub';
   // 原型用词：关键词加粗，不把 ⏳ / 📅 token 符号写进说明。
-  sub.append('按 ');
-  const todayScope = doc.createElement('b');
-  todayScope.textContent = '今日范围';
-  const targetDate = doc.createElement('b');
-  targetDate.textContent = '目标日期';
-  sub.append(todayScope, ' + ', targetDate, ' 聚合；未完成自动顺延（顺延次数 +1）');
+  sub.append(t('day.scope.prefix'));
+  const todayScope = createElIn(doc, 'b');
+  todayScope.textContent = t('day.scope.today');
+  const targetDate = createElIn(doc, 'b');
+  targetDate.textContent = t('day.scope.target');
+  sub.append(todayScope, ' + ', targetDate, t('day.scope.suffix'));
   headText.append(heading, sub);
 
-  const actions = doc.createElement('div');
+  const actions = createDivIn(doc);
   actions.className = 'tend-day-actions';
 
-  const addButton = doc.createElement('button');
+  const addButton = createElIn(doc, 'button');
   addButton.type = 'button';
   addButton.className = 'tend-day-btn';
   addButton.setAttribute('data-tend-day-add', '');
-  setIconText(addButton, PLUS_ICON, '任务');
-  addButton.setAttribute('title', '去四象限添加任务');
+  setIconText(addButton, PLUS_ICON, t('day.addTask'));
+  addButton.setAttribute('title', t('day.addTaskTitle'));
   addButton.addEventListener('click', () => addTask());
 
-  const focusButton = doc.createElement('button');
+  const focusButton = createElIn(doc, 'button');
   focusButton.type = 'button';
   focusButton.className = 'tend-day-btn';
   focusButton.setAttribute('data-tend-day-focus', '');
-  const focusIcon = doc.createElement('span');
+  const focusIcon = createSpanIn(doc);
   focusIcon.className = 'tend-day-btnico';
   setIcon(focusIcon, BOLT_ICON);
-  const focusLabel = doc.createElement('span');
-  focusLabel.textContent = '专注';
+  const focusLabel = createSpanIn(doc);
+  focusLabel.textContent = t('day.focus');
   focusButton.append(focusIcon, focusLabel);
   focusButton.addEventListener('click', () => void toggleFocus(undefined));
 
   // ---- M6-4 批量结转：只做「逾期 / 今日到期」这一件事 ----
-  const carryButton = doc.createElement('button');
+  const carryButton = createElIn(doc, 'button');
   carryButton.type = 'button';
   carryButton.className = 'tend-day-btn tend-day-btn-carry';
   carryButton.setAttribute('data-tend-day-carry-all', '');
-  carryButton.setAttribute('title', '把逾期和今日到期的未完成任务，计划日补成今天');
-  carryButton.textContent = '批量结转';
+  carryButton.setAttribute('title', t('day.carryoverTitle'));
+  carryButton.textContent = t('day.carryover');
   carryButton.addEventListener('click', () => void runCarryover());
 
-  const reviewButton = doc.createElement('button');
+  const reviewButton = createElIn(doc, 'button');
   reviewButton.type = 'button';
   reviewButton.className = 'tend-day-btn';
   reviewButton.setAttribute('data-tend-day-review', '');
-  reviewButton.setAttribute('title', '生成或打开日回顾');
-  reviewButton.setAttribute('aria-label', '生成或打开日回顾');
-  reviewButton.textContent = '回顾';
+  reviewButton.setAttribute('title', t('day.reviewTitle'));
+  reviewButton.setAttribute('aria-label', t('day.reviewTitle'));
+  reviewButton.textContent = t('day.review');
   reviewButton.addEventListener('click', () => void openReview());
 
   actions.append(addButton, carryButton, focusButton, reviewButton);
   head.append(headText, actions);
 
   // ---- F-38 时间轴列表 ----
-  const body = doc.createElement('div');
+  const body = createDivIn(doc);
   body.className = 'tend-day-body';
 
-  const listCard = doc.createElement('section');
+  const listCard = createElIn(doc, 'section');
   listCard.className = 'tend-day-card tend-day-listcard';
-  const listHead = doc.createElement('h3');
+  const listHead = createElIn(doc, 'h3');
   listHead.className = 'tend-day-cardhead';
-  listHead.textContent = '时间轴';
-  const list = doc.createElement('div');
+  listHead.textContent = t('day.timeline');
+  const list = createDivIn(doc);
   list.className = 'tend-day-list';
   list.setAttribute('role', 'list');
   listCard.append(listHead, list);
 
   // ---- F-40 / F-41 右侧：完成度 + 任务结果 ----
-  const side = doc.createElement('section');
+  const side = createElIn(doc, 'section');
   side.className = 'tend-day-card tend-day-side';
 
-  const progressHead = doc.createElement('h3');
+  const progressHead = createElIn(doc, 'h3');
   progressHead.className = 'tend-day-cardhead';
-  progressHead.textContent = '完成度';
+  progressHead.textContent = t('day.progressTitle');
 
-  const ringWrap = doc.createElement('div');
+  const ringWrap = createDivIn(doc);
   ringWrap.className = 'tend-day-ring';
   const svgNs = 'http://www.w3.org/2000/svg';
   const svg = doc.createElementNS(svgNs, 'svg');
@@ -214,56 +215,56 @@ export const render: ViewRenderer = (container, ctx) => {
   arc.setAttribute('data-tend-day-ring', '');
   svg.append(track, arc);
 
-  const ringText = doc.createElement('div');
+  const ringText = createDivIn(doc);
   ringText.className = 'tend-day-ringtext';
-  const ringPercent = doc.createElement('div');
+  const ringPercent = createDivIn(doc);
   ringPercent.className = 'tend-day-percent';
-  const ringCaption = doc.createElement('div');
+  const ringCaption = createDivIn(doc);
   ringCaption.className = 'tend-day-caption';
   ringText.append(ringPercent, ringCaption);
   ringWrap.append(svg, ringText);
 
-  const resultHead = doc.createElement('h3');
+  const resultHead = createElIn(doc, 'h3');
   resultHead.className = 'tend-day-cardhead tend-day-resulthead';
-  const resultHeadLabel = doc.createElement('span');
-  resultHeadLabel.textContent = '任务结果';
-  const resultHeadSub = doc.createElement('span');
+  const resultHeadLabel = createSpanIn(doc);
+  resultHeadLabel.textContent = t('day.result.title');
+  const resultHeadSub = createSpanIn(doc);
   resultHeadSub.className = 'tend-day-resultsub';
-  resultHeadSub.textContent = '完成情况';
+  resultHeadSub.textContent = t('day.result.sub');
   resultHead.append(resultHeadLabel, resultHeadSub);
 
   // 原型这组视觉只有「任务结果 完成情况」+ 编号汇总；「先选任务再点一档结果」的
   // 能力保留在一个只读屏的选择器里，不占可见版面（说明行同理去掉）。
-  const resultTarget = doc.createElement('select');
+  const resultTarget = createElIn(doc, 'select');
   resultTarget.className = 'tend-day-select';
-  resultTarget.setAttribute('aria-label', '选择要记录结果的任务');
+  resultTarget.setAttribute('aria-label', t('day.result.targetAria'));
   resultTarget.setAttribute('data-tend-day-result-target', '');
   resultTarget.addEventListener('change', () => {
     state.resultTargetId = resultTarget.value || null;
     paintResults();
   });
 
-  const resultPick = doc.createElement('div');
+  const resultPick = createDivIn(doc);
   resultPick.className = 'tend-day-resultpick tend-sr-only';
   resultPick.append(resultTarget);
 
-  const resultPills = doc.createElement('div');
+  const resultPills = createDivIn(doc);
   resultPills.className = 'tend-day-resultpills';
   const resultButtons = new Map<TaskResult, HTMLButtonElement>();
   TASK_RESULTS.forEach((result, index) => {
-    const button = doc.createElement('button');
+    const button = createElIn(doc, 'button');
     button.type = 'button';
     button.className = 'tend-day-resultpill';
     button.setAttribute('data-tend-day-result', result);
     button.setAttribute('aria-pressed', 'false');
     // 原型是「1 顺利 / 2 完成 / 3 部分 / 4 待定」的编号状态汇总。
-    const order = doc.createElement('i');
+    const order = createElIn(doc, 'i');
     order.className = 'tend-day-resultnum';
     order.setAttribute('aria-hidden', 'true');
     order.textContent = String(index + 1);
-    const label = doc.createElement('span');
+    const label = createSpanIn(doc);
     label.textContent = resultLabel(result);
-    const count = doc.createElement('b');
+    const count = createElIn(doc, 'b');
     count.textContent = '0';
     button.append(order, label, count);
     button.addEventListener('click', () => void applyResult(result));
@@ -276,10 +277,10 @@ export const render: ViewRenderer = (container, ctx) => {
   body.append(listCard, side);
 
   // ---- F-43 空态 ----
-  const empty = doc.createElement('section');
+  const empty = createElIn(doc, 'section');
   empty.className = 'tend-day-empty';
   empty.hidden = true;
-  const emptyIcon = doc.createElement('div');
+  const emptyIcon = createDivIn(doc);
   emptyIcon.className = 'tend-day-emptyico';
   setIcon(
     emptyIcon,
@@ -288,14 +289,14 @@ export const render: ViewRenderer = (container, ctx) => {
       '<rect x="3.4" y="4.6" width="17.2" height="15.4" rx="3.2"/><path d="M3.4 9.4h17.2"/>' +
       '<path d="M8.6 13.4h6.8M8.6 16.4h4.2"/></svg>',
   );
-  const emptyText = doc.createElement('p');
+  const emptyText = createElIn(doc, 'p');
   emptyText.className = 'tend-day-emptytext';
-  emptyText.textContent = '今天没有任务，去四象限挑一件';
-  const emptyButton = doc.createElement('button');
+  emptyText.textContent = t('day.empty.text');
+  const emptyButton = createElIn(doc, 'button');
   emptyButton.type = 'button';
   emptyButton.className = 'tend-day-btn tend-day-emptybtn';
   emptyButton.setAttribute('data-tend-day-empty-go', '');
-  emptyButton.textContent = '去四象限';
+  emptyButton.textContent = t('day.empty.action');
   emptyButton.addEventListener('click', () => ctx.navigate('todo'));
   empty.append(emptyIcon, emptyText, emptyButton);
 
@@ -330,7 +331,7 @@ export const render: ViewRenderer = (container, ctx) => {
       state.projects = projects;
       paint();
     } catch (error) {
-      if (!state.disposed) toast(`日待办加载失败：${(error as Error).message}`);
+      if (!state.disposed) toast(t('day.loadFailed', { error: (error as Error).message }));
     } finally {
       state.loading = false;
       if (state.pendingReload && !state.disposed) {
@@ -380,10 +381,7 @@ export const render: ViewRenderer = (container, ctx) => {
     const candidates = selectCarryoverCandidates(state.tasks, state.today);
     carryButton.textContent = formatCarryoverLabel(candidates);
     carryButton.disabled = candidates.length === 0;
-    carryButton.setAttribute(
-      'aria-label',
-      candidates.length ? formatCarryoverLabel(candidates) : '没有要结转的任务',
-    );
+    carryButton.setAttribute('aria-label', formatCarryoverLabel(candidates));
   }
 
   /** 批量结转：计划日补成今天，截止日原样保留（逾期事实不能抹掉）。 */
@@ -391,12 +389,12 @@ export const render: ViewRenderer = (container, ctx) => {
     if (!repository) return;
     if (carryButton.disabled) {
       // 没有候选时按钮是禁用的，这里再兜一层：键盘 / 程序触发也不该写盘
-      toast('没有要结转的任务');
+      toast(formatCarryoverLabel([]));
       return;
     }
     const candidates = selectCarryoverCandidates(state.tasks, state.today);
     if (!candidates.length) {
-      toast('没有要结转的任务');
+      toast(formatCarryoverLabel([]));
       return;
     }
     const today = state.today;
@@ -419,7 +417,7 @@ export const render: ViewRenderer = (container, ctx) => {
       toast(formatCarryoverResult(candidates.length, today));
       await refresh();
     } catch (error) {
-      toast(`批量结转失败：${(error as Error).message}`);
+      toast(t('day.carryoverFailed', { error: (error as Error).message }));
       await refresh();
     }
   }
@@ -441,7 +439,10 @@ export const render: ViewRenderer = (container, ctx) => {
     ringCaption.textContent = formatDayProgress(summary);
     svg.setAttribute(
       'aria-label',
-      `完成度 ${summary.percent}%，${formatDayProgress(summary)}`,
+      t('day.progressAria', {
+        percent: summary.percent,
+        progress: formatDayProgress(summary),
+      }),
     );
   }
 
@@ -459,9 +460,9 @@ export const render: ViewRenderer = (container, ctx) => {
     const previous = state.resultTargetId;
     resultTarget.textContent = '';
     if (!rows.length) {
-      const option = doc.createElement('option');
+      const option = createElIn(doc, 'option');
       option.value = '';
-      option.textContent = '今天没有可记录的任务';
+      option.textContent = t('day.result.empty');
       resultTarget.appendChild(option);
       resultTarget.disabled = true;
       resultButtons.forEach((button) => {
@@ -475,10 +476,12 @@ export const render: ViewRenderer = (container, ctx) => {
       state.resultTargetId = rows[0]?.task.id ?? null;
     }
     for (const entry of rows) {
-      const option = doc.createElement('option');
+      const option = createElIn(doc, 'option');
       option.value = entry.task.id;
       option.textContent =
-        entry.task.status === 'done' ? `${entry.task.title}（已完成）` : entry.task.title;
+        entry.task.status === 'done'
+          ? t('day.result.doneOption', { title: entry.task.title })
+          : entry.task.title;
       if (entry.task.id === state.resultTargetId) option.selected = true;
       resultTarget.appendChild(option);
     }
@@ -498,7 +501,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
   function buildRow(entry: DayEntry): HTMLElement {
     const task = entry.task;
-    const row = doc.createElement('article');
+    const row = createElIn(doc, 'article');
     row.className = 'tend-day-task';
     row.setAttribute('data-tend-day-task', task.id);
     row.setAttribute('data-tend-day-source', entry.source);
@@ -507,14 +510,16 @@ export const render: ViewRenderer = (container, ctx) => {
     if (task.status === 'done') row.classList.add('tend-day-task-done');
     if (entry.source === 'carryover') row.classList.add('tend-day-task-carry');
 
-    const checkbox = doc.createElement('button');
+    const checkbox = createElIn(doc, 'button');
     checkbox.type = 'button';
     checkbox.className = 'tend-day-cb';
     checkbox.setAttribute('role', 'checkbox');
     checkbox.setAttribute('aria-checked', task.status === 'done' ? 'true' : 'false');
     checkbox.setAttribute(
       'aria-label',
-      task.status === 'done' ? `取消完成：${task.title}` : `完成：${task.title}`,
+      task.status === 'done'
+        ? t('day.checkbox.uncheck', { title: task.title })
+        : t('day.checkbox.check', { title: task.title }),
     );
     setIcon(checkbox, CHECK_ICON);
     checkbox.addEventListener('click', (event) => {
@@ -522,48 +527,48 @@ export const render: ViewRenderer = (container, ctx) => {
       void toggleTask(task);
     });
 
-    const bodyEl = doc.createElement('div');
+    const bodyEl = createDivIn(doc);
     bodyEl.className = 'tend-day-taskbody';
 
-    const title = doc.createElement('div');
+    const title = createDivIn(doc);
     title.className = 'tend-day-tasktitle';
-    title.textContent = task.title || '（无标题任务）';
+    title.textContent = task.title || t('day.untitled');
 
-    const pills = doc.createElement('div');
+    const pills = createDivIn(doc);
     pills.className = 'tend-day-pills';
     if (task.quadrant) {
-      const quadrant = doc.createElement('span');
+      const quadrant = createSpanIn(doc);
       quadrant.className = `tend-day-pill tend-day-pill-q tend-day-pill-${task.quadrant.toLowerCase()}`;
       quadrant.textContent = task.quadrant;
       quadrant.setAttribute('title', QUADRANT_LABEL[task.quadrant]);
       pills.appendChild(quadrant);
     }
     if (task.estimatedMinutes !== undefined && task.estimatedMinutes > 0) {
-      const estimate = doc.createElement('span');
+      const estimate = createSpanIn(doc);
       estimate.className = 'tend-day-pill tend-day-pill-est';
       estimate.textContent = formatDuration(task.estimatedMinutes);
-      estimate.setAttribute('title', `估时 ${task.estimatedMinutes} 分钟`);
+      estimate.setAttribute('title', t('day.estimateTitle', { minutes: task.estimatedMinutes }));
       pills.appendChild(estimate);
     }
     const project = projectOf(task.projectId);
     if (project || task.projectId) {
-      const pill = doc.createElement('span');
+      const pill = createSpanIn(doc);
       pill.className = 'tend-day-pill tend-day-pill-project';
       pill.textContent = project?.name ?? task.projectId ?? '';
-      pill.setAttribute('title', `项目：${project?.name ?? task.projectId}`);
+      pill.setAttribute('title', t('day.projectTitle', { name: project?.name ?? task.projectId ?? '' }));
       pills.appendChild(pill);
     }
     const completed = formatCompletedAtLabel(task.completedAt);
     if (completed) {
-      const pill = doc.createElement('span');
+      const pill = createSpanIn(doc);
       pill.className = 'tend-day-pill tend-day-pill-done';
       pill.textContent = completed;
-      pill.setAttribute('title', `完成时间：${task.completedAt}`);
+      pill.setAttribute('title', t('day.completedTitle', { date: task.completedAt ?? '' }));
       pills.appendChild(pill);
     }
     const result = resultOf(task);
     if (result) {
-      const pill = doc.createElement('span');
+      const pill = createSpanIn(doc);
       pill.className = 'tend-day-pill tend-day-pill-result';
       pill.setAttribute('data-tend-day-row-result', result);
       pill.textContent = resultLabel(result);
@@ -572,26 +577,31 @@ export const render: ViewRenderer = (container, ctx) => {
     // 到期 / 逾期标记：与月 / 年视图同一套视觉词，已完成的结转项不再标记。
     const tone = dueTone(task, state.today);
     if (tone) {
-      const due = doc.createElement('span');
+      const due = createSpanIn(doc);
       due.className = `tend-day-pill tend-day-pill-${tone}`;
       due.setAttribute('data-tend-due-tone', tone);
       due.textContent = dueToneLabel(tone);
-      due.setAttribute('title', `${dueToneLabel(tone)}：${task.dueDate ?? ''}`);
+      due.setAttribute(
+        'title',
+        t('day.dueTitle', { label: dueToneLabel(tone), date: task.dueDate ?? '' }),
+      );
       pills.appendChild(due);
     }
     if (entry.source === 'carryover' && entry.carriedFrom) {
-      const carry = doc.createElement('span');
+      const carry = createSpanIn(doc);
       carry.className = 'tend-day-carry';
       carry.setAttribute('data-tend-day-carry', entry.carriedFrom);
-      carry.textContent = `承接自 ${formatMonthDay(entry.carriedFrom)}`;
-      carry.setAttribute('title', `截止日是 ${entry.carriedFrom}，未完成顺延到今天`);
+      carry.textContent = t('day.carryover.from', {
+        date: formatMonthDay(entry.carriedFrom),
+      });
+      carry.setAttribute('title', t('day.carryover.hint', { date: entry.carriedFrom }));
       pills.appendChild(carry);
     }
 
     bodyEl.append(title, pills);
     row.append(checkbox, bodyEl);
 
-    const focus = doc.createElement('button');
+    const focus = createElIn(doc, 'button');
     focus.type = 'button';
     focus.className = 'tend-day-focus';
     focus.setAttribute('data-tend-day-task-focus', task.id);
@@ -601,9 +611,11 @@ export const render: ViewRenderer = (container, ctx) => {
     focus.setAttribute('aria-pressed', running ? 'true' : 'false');
     focus.setAttribute(
       'aria-label',
-      running ? `停止专注：${task.title}` : `开始专注：${task.title}`,
+      running
+        ? t('day.focus.stopAria', { title: task.title })
+        : t('day.focus.startAria', { title: task.title }),
     );
-    focus.setAttribute('title', running ? '停止专注' : '开始专注');
+    focus.setAttribute('title', running ? t('day.focus.stop') : t('day.focus.start'));
     focus.addEventListener('click', (event) => {
       // 只控制计时，不切换完成（原型把闪电等同勾选，是桩）。
       event.stopPropagation();
@@ -630,10 +642,14 @@ export const render: ViewRenderer = (container, ctx) => {
     const next = task.status === 'done' ? 'open' : 'done';
     try {
       await repository.updateTask(task.id, { status: next }, task.raw);
-      toast(next === 'done' ? '已完成' : '已恢复');
+      toast(next === 'done' ? t('day.toast.done') : t('day.toast.reopened'));
       await refresh();
     } catch (error) {
-      toast(`${next === 'done' ? '完成' : '恢复'}失败：${(error as Error).message}`);
+      toast(
+        next === 'done'
+          ? t('day.toast.completeFailed', { error: (error as Error).message })
+          : t('day.toast.restoreFailed', { error: (error as Error).message }),
+      );
       await refresh();
     }
   }
@@ -642,10 +658,10 @@ export const render: ViewRenderer = (container, ctx) => {
 
   function addTask(): void {
     ctx.navigate('todo');
-    if (focusTimer !== null) clearTimeout(focusTimer);
+    if (focusTimer !== null) window.clearTimeout(focusTimer);
     // 视图在 navigate 后立刻被壳清理，因此这个定时器不能因为 disposed 而失效；
     // 落地前再确认四象限确实可见，避免用户在 80ms 内又切走时抢焦点。
-    focusTimer = setTimeout(() => {
+    focusTimer = window.setTimeout(() => {
       focusTimer = null;
       const doc2 = root.ownerDocument;
       const section = doc2.querySelector<HTMLElement>('.tend-view[data-tend-view="todo"]');
@@ -671,15 +687,17 @@ export const render: ViewRenderer = (container, ctx) => {
     focusButton.setAttribute('aria-pressed', running ? 'true' : 'false');
     const elapsed = running ? timerElapsedSeconds() : 0;
     focusLabel.textContent = running
-      ? `${state.timer?.taskId ? '专注中' : '今日专注'} ${formatTimer(elapsed)}`
-      : '专注';
+      ? state.timer?.taskId
+        ? t('day.timer.focusing', { time: formatTimer(elapsed) })
+        : t('day.timer.todayFocus', { time: formatTimer(elapsed) })
+      : t('day.focus');
     // 行内按钮与 header 的状态同步（不重建整行，避免点 ⚡ 时丢失焦点）
     for (const button of root.querySelectorAll<HTMLElement>('[data-tend-day-task-focus]')) {
       const taskId = button.getAttribute('data-tend-day-task-focus') ?? undefined;
       const on = isTimerFor(taskId);
       button.classList.toggle('tend-on', on);
       button.setAttribute('aria-pressed', on ? 'true' : 'false');
-      button.setAttribute('title', on ? '停止专注' : '开始专注');
+      button.setAttribute('title', on ? t('day.focus.stop') : t('day.focus.start'));
     }
   }
 
@@ -697,10 +715,14 @@ export const render: ViewRenderer = (container, ctx) => {
     try {
       await ctx.plugin.setTimerStatus?.('running');
     } catch (error) {
-      toast(`计时状态写入失败：${(error as Error).message}`);
+      toast(t('day.timer.statusFailed', { error: (error as Error).message }));
     }
     const task = taskId ? state.tasks.find((item) => item.id === taskId) : undefined;
-    toast(task ? `开始专注「${task.title}」` : '开始今日专注');
+    toast(
+      task
+        ? t('day.timer.startedTask', { title: task.title })
+        : t('day.timer.startedToday'),
+    );
     paintTimer();
   }
 
@@ -713,13 +735,20 @@ export const render: ViewRenderer = (container, ctx) => {
       if (elapsed > 0) await ctx.plugin.addTimerSeconds?.(elapsed);
       await ctx.plugin.setTimerStatus?.('idle');
     } catch (error) {
-      toast(`专注秒数累加失败：${(error as Error).message}`);
+      toast(t('day.timer.accumulateFailed', { error: (error as Error).message }));
     } finally {
       paintTimer();
     }
     const task = taskId ? state.tasks.find((item) => item.id === taskId) : undefined;
-    const name = task ? `「${task.title}」` : '今日专注';
-    toast(elapsed > 0 ? `${name}已记录 ${formatTimer(elapsed)}` : `${name}已停止`);
+    if (elapsed > 0) {
+      toast(
+        task
+          ? t('day.timer.recordedTask', { title: task.title, time: formatTimer(elapsed) })
+          : t('day.timer.recordedToday', { time: formatTimer(elapsed) }),
+      );
+    } else {
+      toast(task ? t('day.timer.stoppedTask', { title: task.title }) : t('day.timer.stoppedToday'));
+    }
   }
 
   // ---- F-41 任务结果写回 ----
@@ -728,21 +757,21 @@ export const render: ViewRenderer = (container, ctx) => {
     if (!repository) return;
     const id = state.resultTargetId;
     if (!id) {
-      toast('先选一条今日任务');
+      toast(t('day.result.pickFirst'));
       return;
     }
     const task = state.tasks.find((item) => item.id === id);
     if (!task) {
-      toast('任务已不在今日列表中');
+      toast(t('day.result.gone'));
       await refresh();
       return;
     }
     try {
       await repository.updateTask(id, { result }, task.raw);
-      toast(`已记录「${resultLabel(result)}」`);
+      toast(t('day.result.recorded', { result: resultLabel(result) }));
       await refresh();
     } catch (error) {
-      toast(`结果写入失败：${(error as Error).message}`);
+      toast(t('day.result.failed', { error: (error as Error).message }));
       await refresh();
     }
   }

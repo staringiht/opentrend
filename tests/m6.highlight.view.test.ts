@@ -84,7 +84,7 @@ async function flush(rounds = 3): Promise<void> {
 
 async function mount(view: 'day' | 'todo' | 'home', files: Record<string, string> = {}) {
   const context = await setup(files);
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   shell = mountTendShell({
     container,

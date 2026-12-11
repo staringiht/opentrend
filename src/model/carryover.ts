@@ -18,6 +18,7 @@
 import type { Task } from './types';
 import { isDueToday } from './home';
 import { parseDate } from '../storage/date';
+import { t } from '../i18n';
 
 /** 一条待结转任务。 */
 export interface CarryoverCandidate {
@@ -75,16 +76,16 @@ export function carryoverPatch(today: string): { scheduledDate: string } {
 /** 按钮文案：`结转逾期 3 项` / `结转到期 2 项` / `结转 5 项`。 */
 export function formatCarryoverLabel(candidates: readonly CarryoverCandidate[]): string {
   const total = candidates.length;
-  if (!total) return '没有要结转的任务';
+  if (!total) return t('carryover.label.none');
   const overdue = candidates.filter((item) => item.reason === 'overdue').length;
   const today = total - overdue;
-  if (overdue && today) return `结转 ${total} 项（逾期 ${overdue} · 今日到期 ${today}）`;
-  if (overdue) return `结转逾期 ${overdue} 项`;
-  return `结转今日到期 ${today} 项`;
+  if (overdue && today) return t('carryover.label.both', { total, overdue, today });
+  if (overdue) return t('carryover.label.overdue', { overdue });
+  return t('carryover.label.today', { today });
 }
 
 /** 结转完成后的提示文案。 */
 export function formatCarryoverResult(carried: number, today: string): string {
-  if (!carried) return '没有需要结转的任务';
-  return `已把 ${carried} 项的计划日补成 ${today}`;
+  if (!carried) return t('carryover.result.none');
+  return t('carryover.result.done', { carried, today });
 }

@@ -177,7 +177,7 @@ function countText(root: ParentNode, tone: 'due' | 'overdue' | 'inbox'): string 
 
 async function mount(view: 'day' | 'todo' | 'home', files: Record<string, string> = {}) {
   const context = await setup(files);
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   shell = mountTendShell({
     container,
@@ -203,7 +203,7 @@ describe('打开库汇总横幅', () => {
   });
 
   it('三项全 0 时不显示空横幅', async () => {
-    container = document.createElement('div');
+    container = createDiv();
     document.body.appendChild(container);
     const port = new MemoryVaultPort({
       'Tend/杂记.md': '- [ ] 没有日期的任务\n- [x] 已完成 📅 2026-01-01 ✅ 2026-01-02\n',
@@ -219,7 +219,7 @@ describe('打开库汇总横幅', () => {
 
   it('关闭后重挂壳不在本会话再次显示（shouldShow 只允一次）', async () => {
     const context = await setup();
-    container = document.createElement('div');
+    container = createDiv();
     document.body.appendChild(container);
     let allowed = true;
     const first = mountTendShell({
@@ -252,7 +252,7 @@ describe('打开库汇总横幅', () => {
 
   it('attention: false 时不挂横幅（测试与不需要汇总的宿主）', async () => {
     const context = await setup();
-    container = document.createElement('div');
+    container = createDiv();
     document.body.appendChild(container);
     const mounted = mountTendShell({
       container,
@@ -283,9 +283,9 @@ describe('打开库汇总横幅', () => {
     const host = createHost();
     (host as { repository: unknown }).repository = repo;
 
-    container = document.createElement('div');
+    container = createDiv();
     document.body.appendChild(container);
-    const bannerHost = document.createElement('div');
+    const bannerHost = createDiv();
     container.appendChild(bannerHost);
     const banner = mountAttentionBanner({
       container: bannerHost,
@@ -329,7 +329,7 @@ describe('打开库汇总横幅', () => {
     const repo = new MarkdownTendRepository({ port, now: () => NOW });
     await repo.initialize();
 
-    const bannerHost = document.createElement('div');
+    const bannerHost = createDiv();
     document.body.appendChild(bannerHost);
     const banner = mountAttentionBanner({ container: bannerHost, repository: repo, now: () => NOW });
     vi.useFakeTimers();
@@ -348,7 +348,7 @@ describe('打开库汇总横幅', () => {
   });
 
   it('一次偏小的快照不会冻成终态：仓库补全后计数与预览自动纠正', async () => {
-    const bannerHost = document.createElement('div');
+    const bannerHost = createDiv();
     document.body.appendChild(bannerHost);
     const overdue = task({ id: 'late', title: '逾期一项', dueDate: '2026-03-01', filePath: 'Tend/任务/2026-03.md' });
     const due = task({ id: 'due', title: '今天到期', dueDate: TODAY, filePath: 'Tend/临时.md' });
@@ -380,7 +380,7 @@ describe('打开库汇总横幅', () => {
   });
 
   it('首次快照为空不消耗「每会话一次」，补全后仍会显示', async () => {
-    const bannerHost = document.createElement('div');
+    const bannerHost = createDiv();
     document.body.appendChild(bannerHost);
     const stub = stubRepository([]);
     let shown = 0;
@@ -406,7 +406,7 @@ describe('打开库汇总横幅', () => {
 
   it('metadata 到上限后才就绪：先按当前索引出数，迟到 resolved 自动纠正', async () => {
     vi.useFakeTimers();
-    const bannerHost = document.createElement('div');
+    const bannerHost = createDiv();
     document.body.appendChild(bannerHost);
     let resolveMetadata!: () => void;
     const metadata = new Promise<void>((resolve) => {
@@ -451,7 +451,7 @@ describe('打开库汇总横幅', () => {
   });
 
   it('自然跨日：到期 / 逾期按新日期重算，不把昨天数字留到今天', async () => {
-    const bannerHost = document.createElement('div');
+    const bannerHost = createDiv();
     document.body.appendChild(bannerHost);
     const manual = manualClock(NOW);
     const stub = stubRepository([
@@ -486,7 +486,7 @@ describe('打开库汇总横幅', () => {
   it('壳注入的时钟跨日：横幅与顶栏「今日到期」芯片一起重算', async () => {
     const context = await setup();
     const manual = manualClock(NOW);
-    container = document.createElement('div');
+    container = createDiv();
     document.body.appendChild(container);
     shell = mountTendShell({
       container,
@@ -629,11 +629,11 @@ describe('顶栏「消息」胶囊', () => {
 
   it('关闭主视图再挂壳不会自动出示；之后点「消息」仍可重开（插件会话态接线）', async () => {
     const app = new App(buildPreviewFiles(NOW));
-    plugin = new TendPlugin(app as never, PLUGIN_MANIFEST as never);
+    plugin = new TendPlugin(app as never, PLUGIN_MANIFEST);
     await plugin.onload();
     await plugin.repository.whenTaskScanSettled?.();
 
-    const firstHost = document.createElement('div');
+    const firstHost = createDiv();
     document.body.appendChild(firstHost);
     const first = plugin.attachShell(firstHost);
     await flush(8);
@@ -643,7 +643,7 @@ describe('顶栏「消息」胶囊', () => {
 
     plugin.releaseShell();
 
-    const secondHost = document.createElement('div');
+    const secondHost = createDiv();
     document.body.appendChild(secondHost);
     const second = plugin.attachShell(secondHost);
     await flush(8);

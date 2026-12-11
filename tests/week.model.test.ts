@@ -102,7 +102,7 @@ describe('落列口径（PRD §5.4）', () => {
     ]);
     expect(board.columns.filter((column) => column.isToday)).toHaveLength(1);
     // 今天 = 周四；换成周三时高亮必须跟着走，不能停留在第 4 列
-    expect(board.columns[3]!.isToday).toBe(true);
+    expect(board.columns[3].isToday).toBe(true);
     const wednesday = buildWeek([], WEEK, '2026-11-11');
     expect(wednesday.columns.findIndex((column) => column.isToday)).toBe(2);
     // 本周之外的日子没有任何列亮起
@@ -119,9 +119,9 @@ describe('落列口径（PRD §5.4）', () => {
     ];
     const board = buildWeek(tasks, WEEK, '2026-11-09');
     expect(board.total).toBe(2);
-    expect(board.columns[0]!.entries.map((entry) => entry.task.title)).toEqual(['本周一']);
-    expect(board.columns[6]!.entries.map((entry) => entry.task.title)).toEqual(['本周日']);
-    expect(board.columns[1]!.entries).toHaveLength(0);
+    expect(board.columns[0].entries.map((entry) => entry.task.title)).toEqual(['本周一']);
+    expect(board.columns[6].entries.map((entry) => entry.task.title)).toEqual(['本周日']);
+    expect(board.columns[1].entries).toHaveLength(0);
   });
 
   it('已完成任务仍在对应列，但排在未完成之后', () => {
@@ -129,7 +129,7 @@ describe('落列口径（PRD §5.4）', () => {
       task({ title: '已完成', status: 'done', scheduledDate: '2026-11-09' }),
       task({ title: '未完成', scheduledDate: '2026-11-09' }),
     ];
-    const entries = buildWeek(tasks, WEEK, '2026-11-09').columns[0]!.entries;
+    const entries = buildWeek(tasks, WEEK, '2026-11-09').columns[0].entries;
     expect(entries.map((entry) => entry.task.title)).toEqual(['未完成', '已完成']);
   });
 

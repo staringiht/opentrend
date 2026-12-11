@@ -1,3 +1,4 @@
+import { createDivIn } from './dom';
 /**
  * Toast（F-11）：底部居中的轻提示。
  *
@@ -36,29 +37,29 @@ const DEFAULT_DURATION = 1400;
  * 由 `styles.css` 里的 `.tend-root .tend-toast` 规则接管。
  */
 export function createToast(options: ToastOptions = {}): ToastController {
-  const doc = options.doc ?? options.container?.ownerDocument ?? document;
+  const doc = options.doc ?? options.container?.ownerDocument ?? activeDocument;
   const host =
     options.container ?? doc.body ?? doc.documentElement;
   const defaultDuration = Math.max(200, options.durationMs ?? DEFAULT_DURATION);
 
   let element: HTMLElement | null = null;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let hideTimer: ReturnType<typeof setTimeout> | null = null;
+  let timer: number | null = null;
+  let hideTimer: number | null = null;
 
   const clearTimers = (): void => {
     if (timer !== null) {
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       timer = null;
     }
     if (hideTimer !== null) {
-      clearTimeout(hideTimer);
+      window.clearTimeout(hideTimer);
       hideTimer = null;
     }
   };
 
   const ensureElement = (): HTMLElement => {
     if (element && element.isConnected) return element;
-    const el = doc.createElement('div');
+    const el = createDivIn(doc);
     el.className = 'tend-toast';
     el.setAttribute('role', 'status');
     el.setAttribute('aria-live', 'polite');
@@ -79,13 +80,13 @@ export function createToast(options: ToastOptions = {}): ToastController {
       el.hidden = false;
       // 先排到下一帧再加样式，保证过渡生效（jsdom 里 rAF 不存在时同步执行）
       const reveal = (): void => el.classList.add('tend-toast-on');
-      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(reveal);
+      if (typeof requestAnimationFrame === 'function') window.requestAnimationFrame(reveal);
       else reveal();
 
       const duration = Math.max(200, durationMs ?? defaultDuration);
-      timer = setTimeout(() => {
+      timer = window.setTimeout(() => {
         el.classList.remove('tend-toast-on');
-        hideTimer = setTimeout(() => {
+        hideTimer = window.setTimeout(() => {
           el.hidden = true;
         }, 180);
       }, duration);
@@ -118,5 +119,5 @@ export function toastFrom(node: HTMLElement | null, message: string): void {
   // 兜底：没有壳时用一次性节点，保证提示不丢
   const fallback = createToast({ doc: node?.ownerDocument });
   fallback.show(message);
-  setTimeout(() => fallback.destroy(), 2000);
+  window.setTimeout(() => fallback.destroy(), 2000);
 }

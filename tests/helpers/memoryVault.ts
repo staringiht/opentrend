@@ -339,7 +339,7 @@ export class MemoryVaultPort implements VaultPort {
   /** 模拟 metadataCache 只给出空 frontmatter 对象（文件本身可直接读）。 */
   stubEmptyFrontMatter(path: string): void {
     const normalized = normalizePath(path);
-    const existing = this.metadata.get(normalized) ?? ({} as CachedMetadata);
+    const existing = this.metadata.get(normalized) ?? ({});
     this.metadata.set(normalized, { ...existing, frontmatter: {} });
   }
 

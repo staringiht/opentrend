@@ -4,7 +4,9 @@ Tend 是一个 [Obsidian](https://obsidian.md) 插件，用来在自己的笔记
 
 本文面向打算在本机加载本地构建的使用者。
 
-**当前版本：0.6.11**（见 `package.json` 与 `manifest.json`）。需要 Obsidian 1.5.0 或更高版本。`manifest.json` 中 `isDesktopOnly` 为 `false`，插件本身不是仅限桌面的二进制包。
+**English summary.** Tend is an Obsidian plugin for goals, projects, tasks, and day-to-day planning inside a plain Markdown vault. Tasks stay Markdown lines; projects, goals, notes, and recurrence rules are ordinary notes. Tend adds views and writes changes back safely without a separate database. The interface follows Obsidian's language: Chinese (including Simplified and Traditional) shows the Chinese UI, any other Obsidian language shows English, and an unknown language falls back to Chinese. Version 0.6.12 requires Obsidian 1.5.0 or newer and is not desktop-only. Command names, settings, navigation, buttons, dialogs, notices, and banners follow the same language rule. User-authored task titles, project names, notes, and fixed headings already written into vault files are never translated.
+
+**当前版本：0.6.12**（见 `package.json` 与 `manifest.json`）。需要 Obsidian 1.5.0 或更高版本。`manifest.json` 中 `isDesktopOnly` 为 `false`，插件本身不是仅限桌面的二进制包。
 
 ## 能做什么
 

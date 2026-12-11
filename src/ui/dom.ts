@@ -27,7 +27,7 @@ function withSvgNamespace(icon: string): string {
 }
 
 /** 把静态 SVG 字符串解析成当前文档可插入的节点；解析失败时返回 null。 */
-export function createIcon(icon: string, doc: Document = document): SVGElement | null {
+export function createIcon(icon: string, doc: Document = activeDocument): SVGElement | null {
   if (!icon.trimStart().startsWith('<svg')) return null;
   const parsed = new DOMParser().parseFromString(withSvgNamespace(icon), 'image/svg+xml');
   const root = parsed.documentElement;
@@ -59,10 +59,10 @@ export function setIconText(
 ): void {
   const doc = el.ownerDocument;
   const iconNode = createIcon(icon, doc);
-  const label = doc.createElement('span');
+  const label = createSpanIn(doc);
   label.textContent = text;
   if (iconClass) {
-    const iconEl = doc.createElement('span');
+    const iconEl = createSpanIn(doc);
     iconEl.className = iconClass;
     if (iconNode) iconEl.appendChild(iconNode);
     el.replaceChildren(iconEl, label);
@@ -70,4 +70,69 @@ export function setIconText(
   }
   if (iconNode) el.replaceChildren(iconNode, label);
   else el.replaceChildren(label);
+}
+
+/**
+ * 在**指定文档**里创建节点，但不挂到文档上。
+ *
+ * 2026-12-11 的官方宿主回归：`Document` 上同样继承了 Obsidian 的
+ * `createEl` / `createDiv` / `createSpan`（Node.prototype），实际实现会把
+ * 新节点 `appendChild` 到 `this`；在 `Document` 上调用就会抛
+ * `HierarchyRequestError: Only one element on document allowed`，整个视图空白。
+ *
+ * 这里统一封装「属于该 doc、但未挂载」的建法：
+ * 1. 优先用该文档自己的 `defaultView.createEl`（真实 Obsidian 每个窗口都有，
+ *    它用该窗口的 document 建节点，且不设 parent）；
+ * 2. 窗口上没有该方法时，退到该 doc 的 `DocumentFragment` 上建，再摘下来；
+ *    片段属于该 doc，节点建好后 `ownerDocument` 一定是传入的 doc。
+ *
+ * 不直接用全局 `createEl`：全局函数固定用**主窗口**的 document，
+ * 弹出窗口（popout）里会建出错误文档的节点。
+ */
+function createDetached<K extends keyof HTMLElementTagNameMap>(
+  doc: Document,
+  tag: K,
+  options?: DomElementInfo | string,
+  callback?: (el: HTMLElementTagNameMap[K]) => void,
+): HTMLElementTagNameMap[K] {
+  const view = doc.defaultView;
+  if (view && typeof view.createEl === 'function') {
+    const el = view.createEl(tag, options, callback);
+    // 正常情况下 defaultView 的 document 就是 doc；万一宿主实现不一致，
+    // 退回下面的片段路径，保证返回节点的 ownerDocument 正确。
+    if (el.ownerDocument === doc) return el;
+  }
+
+  const fragment = doc.createDocumentFragment();
+  const el = fragment.createEl(tag, options, callback);
+  fragment.removeChild(el);
+  return el;
+}
+
+/** 在 `doc` 里建一个未挂载的任意标签元素（参数语义同 Obsidian 的 `createEl`）。 */
+export function createElIn<K extends keyof HTMLElementTagNameMap>(
+  doc: Document,
+  tag: K,
+  options?: DomElementInfo | string,
+  callback?: (el: HTMLElementTagNameMap[K]) => void,
+): HTMLElementTagNameMap[K] {
+  return createDetached(doc, tag, options, callback);
+}
+
+/** 在 `doc` 里建一个未挂载的 `<div>`（参数语义同 Obsidian 的 `createDiv`）。 */
+export function createDivIn(
+  doc: Document,
+  options?: DomElementInfo | string,
+  callback?: (el: HTMLDivElement) => void,
+): HTMLDivElement {
+  return createDetached(doc, 'div', options, callback);
+}
+
+/** 在 `doc` 里建一个未挂载的 `<span>`（参数语义同 Obsidian 的 `createSpan`）。 */
+export function createSpanIn(
+  doc: Document,
+  options?: DomElementInfo | string,
+  callback?: (el: HTMLSpanElement) => void,
+): HTMLSpanElement {
+  return createDetached(doc, 'span', options, callback);
 }

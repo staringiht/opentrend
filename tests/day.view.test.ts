@@ -103,7 +103,7 @@ async function mountDay(files: Record<string, string> = {}): Promise<{
   const repo = new MarkdownTendRepository({ port, now: () => current });
   await repo.initialize();
 
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   const host = createHost();
   (host as { repository: unknown }).repository = repo;

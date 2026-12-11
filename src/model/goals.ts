@@ -14,6 +14,7 @@
 import type { Goal, GoalLevel, Project, Task } from './types';
 import { GOAL_LEVELS } from './types';
 import { addDays, compareDates, parseDate, weekdayOf } from '../storage/date';
+import { t } from '../i18n';
 
 /** 层级的展示信息。颜色照搬原型配色，写死在这里供甘特与树共用。 */
 export interface GoalLevelMeta {
@@ -25,11 +26,11 @@ export interface GoalLevelMeta {
 }
 
 export const GOAL_LEVEL_META: readonly GoalLevelMeta[] = [
-  { id: 'milestone', label: '里程碑', color: '#7c3aed', order: 0 },
-  { id: 'year', label: '年目标', color: '#0f766e', order: 1 },
-  { id: 'quarter', label: '季目标', color: '#0e7490', order: 2 },
-  { id: 'month', label: '月目标', color: '#b45309', order: 3 },
-  { id: 'week', label: '周目标', color: '#be123c', order: 4 },
+  { id: 'milestone', label: t('proj.goalLevel.milestone'), color: '#7c3aed', order: 0 },
+  { id: 'year', label: t('proj.goalLevel.year'), color: '#0f766e', order: 1 },
+  { id: 'quarter', label: t('proj.goalLevel.quarter'), color: '#0e7490', order: 2 },
+  { id: 'month', label: t('proj.goalLevel.month'), color: '#b45309', order: 3 },
+  { id: 'week', label: t('proj.goalLevel.week'), color: '#be123c', order: 4 },
 ] as const;
 
 const LEVEL_ORDER: Readonly<Record<GoalLevel, number>> = {
@@ -210,7 +211,15 @@ export function daysBetween(a: string, b: string): number {
 }
 
 /** 五天工作日的短标签。 */
-export const WEEKDAY_LABELS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] as const;
+export const WEEKDAY_LABELS: readonly string[] = [
+  t('date.weekday.mon'),
+  t('date.weekday.tue'),
+  t('date.weekday.wed'),
+  t('date.weekday.thu'),
+  t('date.weekday.fri'),
+  t('date.weekday.sat'),
+  t('date.weekday.sun'),
+];
 
 /** 某天在周内的序号；不在本周返回 -1。 */
 export function dayIndexInWeek(date: string, days: readonly string[]): number {

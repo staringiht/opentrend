@@ -8,6 +8,8 @@
  * 测试可注入 `now()`（固定时间）与 `intervalMs`（配合 fake timers）。
  */
 
+import { t } from '../i18n';
+
 /** 取消订阅函数。 */
 export type ClockUnsubscribe = () => void;
 
@@ -16,7 +18,7 @@ export type ClockListener = (now: Date) => void;
 
 export interface TendClock {
   /** 当前时间（每次调用都重新取，不缓存）。 */
-  now(): Date;
+  now: () => Date;
   /**
    * 订阅 tick；订阅时立即用当前时间回调一次，保证首帧不空白。
    * 返回取消订阅函数。
@@ -53,14 +55,14 @@ export function createClock(options: ClockOptions = {}): TendClock {
       try {
         listener(current);
       } catch (error) {
-        console.error('Tend: 时钟监听器出错', error);
+        console.error(t('ui.clock.listenerFailed'), error);
       }
     }
   };
 
   const start = (): void => {
     if (disposed || timer !== null || !win) return;
-    timer = win.setInterval(tick, intervalMs) as unknown as number;
+    timer = win.setInterval(tick, intervalMs);
   };
 
   const stop = (): void => {
@@ -78,7 +80,7 @@ export function createClock(options: ClockOptions = {}): TendClock {
       try {
         listener(now());
       } catch (error) {
-        console.error('Tend: 时钟监听器出错', error);
+        console.error(t('ui.clock.listenerFailed'), error);
       }
       return () => {
         listeners.delete(listener);

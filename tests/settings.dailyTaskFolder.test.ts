@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { App, installDomExtensions } from '../dev/obsidian-shim';
 import { TendSettingTab } from '../main';
-import { createDefaultSettings, type TendSettings } from '../src/settings';
+import { createDefaultSettings } from '../src/settings';
 
 installDomExtensions();
 
@@ -15,7 +15,7 @@ function fakePlugin() {
       ...createDefaultSettings(),
       rootFolder: '我的工作台/Tend',
       dailyTaskFolder: '日记/任务',
-    } as TendSettings,
+    },
     dailyFolderWrites: [] as string[],
   };
   const plugin = {

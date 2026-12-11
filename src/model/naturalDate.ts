@@ -13,6 +13,7 @@
  * 或紧贴整段输入的开头 / 结尾；被「的」夹住的词一律不当日期。
  */
 import { addDays, isDateString, todayLocal } from '../storage/date';
+import { t } from '../i18n';
 import { addWeeks, startOfIsoWeek } from './week';
 
 /** 解析单个完整日期说法的结果。 */
@@ -73,7 +74,7 @@ function baseToday(today?: string): string {
 function unknownPhrase(phrase: string, suffix = ''): NaturalDateResult {
   return {
     ok: false,
-    message: `无法识别「${phrase}」，请改用「明天」「下周一」这样的完整说法，或直接在月历里点选${suffix}`,
+    message: t('natural.unknown', { phrase, suffix }),
   };
 }
 
@@ -91,7 +92,7 @@ export function parseNaturalDatePhrase(
   // 中文说法内部允许空格（例如「3 天后」）；比较时统一去掉。
   const value = display.replace(/\s+/g, '');
   if (!value) {
-    return { ok: false, message: '请填写日期，例如「明天」「下周一」或 YYYY-MM-DD' };
+    return { ok: false, message: t('natural.empty') };
   }
 
   if (value === '今天' || value === '今日') return { ok: true, date: base };
@@ -111,7 +112,7 @@ export function parseNaturalDatePhrase(
   if (/^下下(?:周|星期)[一二三四五六日天]$/.test(value)) {
     return {
       ok: false,
-      message: `无法识别「${display}」，请改用「下周一」，或直接在月历里点选`,
+      message: t('natural.unknownWeek', { phrase: display }),
     };
   }
 
@@ -124,7 +125,7 @@ export function parseNaturalDatePhrase(
       if (!Number.isInteger(amount) || amount < 1 || amount > 366) {
         return {
           ok: false,
-          message: `「${display}」超出范围，请使用 1–366 天，例如「3天后」`,
+          message: t('natural.outOfRange', { phrase: display }),
         };
       }
     } else {
@@ -132,7 +133,7 @@ export function parseNaturalDatePhrase(
       if (amount === undefined) {
         return {
           ok: false,
-          message: `「${display}」里的中文数字暂时只支持一到十，请改用阿拉伯数字，例如「11天后」`,
+          message: t('natural.chineseNumber', { phrase: display }),
         };
       }
     }
@@ -142,13 +143,13 @@ export function parseNaturalDatePhrase(
   if (value === '大后天') {
     return {
       ok: false,
-      message: `无法识别「${display}」，请改用「后天」或「明天」，或直接在月历里点选`,
+      message: t('natural.bigAfter', { phrase: display }),
     };
   }
   if (value === '下下周') {
     return {
       ok: false,
-      message: `无法识别「${display}」，请改用「下周一」，或直接在月历里点选`,
+      message: t('natural.unknownWeek', { phrase: display }),
     };
   }
 
@@ -167,12 +168,12 @@ export function parseNaturalDateInput(
   today?: string,
 ): NaturalDateInputResult {
   const raw = (value ?? '').trim();
-  if (!raw) return { ok: false, message: '请填写日期' };
+  if (!raw) return { ok: false, message: t('natural.emptyShort') };
   const isYmd = isDateString(raw);
   if (isYmd) return { ok: true, date: raw, dueMarker: false };
   // 形如日期但日历上不存在的值仍按「格式错误」提示，保持原有文案。
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-    return { ok: false, message: '日期格式需为 YYYY-MM-DD，例如 2026-03-10' };
+    return { ok: false, message: t('natural.badFormat') };
   }
 
   let body: string = raw;
@@ -189,7 +190,7 @@ export function parseNaturalDateInput(
     body = body.slice(0, suffix.index).trim();
   }
   if (!body) {
-    return { ok: false, message: '请在「截止 / 到期」后写明日期，例如「截止明天」' };
+    return { ok: false, message: t('natural.duePrefix') };
   }
 
   const parsed = parseNaturalDatePhrase(body, today);
@@ -347,7 +348,7 @@ export function extractQuickDates(
       if (dueDate) {
         return {
           ok: false,
-          message: '一次只能有一个计划日、一个截止日，请检查日期说法',
+          message: t('natural.oneEach'),
         };
       }
       dueDate = parsed.date;
@@ -355,7 +356,7 @@ export function extractQuickDates(
       if (scheduledDate) {
         return {
           ok: false,
-          message: '一次只能有一个计划日、一个截止日，请检查日期说法',
+          message: t('natural.oneEach'),
         };
       }
       scheduledDate = parsed.date;
@@ -387,19 +388,19 @@ export function extractQuickDates(
 
 function incompleteMessage(token: string): string {
   if (/^下下/.test(token)) {
-    return `无法识别「${token}」，请改用「下周一」，或直接在月历里点选`;
+    return t('natural.unknownWeek', { phrase: token });
   }
   if (/^(?:本周|下周|本星期|下星期)$/.test(token)) {
-    return `无法识别「${token}」，请改用「本周一」或「下周一」这样的完整说法`;
+    return t('natural.incompleteWeek', { token });
   }
   if (/^(?:周|星期)[一二三四五六日天]$/.test(token)) {
-    return `无法识别「${token}」，请改用「本周一」或「下周一」这样的完整说法`;
+    return t('natural.incompleteWeek', { token });
   }
   if (/天/.test(token)) {
-    return `无法识别「${token}」，请改用「3天后」这样的完整说法`;
+    return t('natural.incompleteAfter', { token });
   }
   if (token === '大后天') {
-    return `无法识别「大后天」，请改用「后天」或「明天」`;
+    return t('natural.incompleteBig');
   }
-  return `暂不支持「${token}」，请改用「今天」「明天」这样的日期说法`;
+  return t('natural.unsupported', { token });
 }

@@ -14,6 +14,7 @@ import {
   type ViewId,
 } from './router';
 import { CHEVRON_ICON, LOGO_ICON, SKIN_ICONS, VIEW_ICONS } from './icons';
+import { t } from './i18n';
 import { createSkinController, type SkinController } from './skin';
 import { SKIN_MODES, normalizePalette, skinModeLabel, type Palette, type SkinMode } from './settings';
 import { getRenderer } from './views';
@@ -32,7 +33,7 @@ import { todayLocal } from './storage/date';
 import { openInboxPlanner } from './ui/inboxPlanner';
 import { openSearchPanel, openViewPalette, type PanelHandle } from './ui/panel';
 import { clearTaskLocate, requestTaskLocate } from './model/locate';
-import { appendIcon, setIcon } from './ui/dom';
+import { appendIcon, createDivIn, createElIn, createSpanIn, setIcon } from './ui/dom';
 import type { TodoListId } from './model/smartList';
 
 export interface TendShellOptions {
@@ -98,45 +99,45 @@ const CLOCK_INTERVAL_MS = 1000;
  * 挂载视图壳。
  */
 export function mountTendShell(options: TendShellOptions): TendShell {
-  const doc = options.doc ?? options.container.ownerDocument ?? document;
+  const doc = options.doc ?? options.container.ownerDocument ?? activeDocument;
   const host = options.host;
   const subscribeCssChange = options.subscribeCssChange ?? (() => () => {});
   const now = options.now ?? (() => new Date());
   const initialView = options.initialView ?? resolveViewId(host.settings.lastView);
 
-  const root = doc.createElement('div');
+  const root = createDivIn(doc);
   root.className = 'tend-root';
   root.setAttribute('data-tend-view', initialView);
 
   // ---- 顶栏：品牌 + 分组导航 + 皮肤切换 ----
-  const topnav = doc.createElement('header');
+  const topnav = createElIn(doc, 'header');
   topnav.className = 'tend-topnav';
 
-  const brand = doc.createElement('div');
+  const brand = createDivIn(doc);
   brand.className = 'tend-brand';
-  const logo = doc.createElement('span');
+  const logo = createSpanIn(doc);
   logo.className = 'tend-logo';
   setIcon(logo, LOGO_ICON);
-  const brandText = doc.createElement('span');
+  const brandText = createSpanIn(doc);
   brandText.className = 'tend-brand-text';
-  const brandRow = doc.createElement('span');
+  const brandRow = createSpanIn(doc);
   brandRow.className = 'tend-brand-row';
-  const brandName = doc.createElement('b');
+  const brandName = createElIn(doc, 'b');
   brandName.className = 'tend-brand-name';
   brandName.textContent = 'Tend';
-  const version = doc.createElement('span');
+  const version = createSpanIn(doc);
   version.className = 'tend-version';
   version.textContent = host.getVersion();
   brandRow.append(brandName, version);
-  const tagline = doc.createElement('span');
+  const tagline = createSpanIn(doc);
   tagline.className = 'tend-tagline';
   tagline.textContent = 'Tend to your goals';
   brandText.append(brandRow, tagline);
   brand.append(logo, brandText);
 
-  const menu = doc.createElement('nav');
+  const menu = createElIn(doc, 'nav');
   menu.className = 'tend-menu';
-  menu.setAttribute('aria-label', '主导航');
+  menu.setAttribute('aria-label', t('shell.mainNav'));
 
   const groupButtons = new Map<string, HTMLButtonElement>();
   const groupPanels = new Map<string, HTMLDivElement>();
@@ -165,21 +166,21 @@ export function mountTendShell(options: TendShellOptions): TendShell {
   };
 
   for (const group of NAV_GROUPS) {
-    const wrap = doc.createElement('div');
+    const wrap = createDivIn(doc);
     wrap.className = 'tend-gwrap';
 
-    const button = doc.createElement('button');
+    const button = createElIn(doc, 'button');
     button.type = 'button';
     button.className = 'tend-gbtn';
     button.setAttribute('aria-haspopup', 'menu');
     button.setAttribute('aria-expanded', 'false');
-    const groupLabel = doc.createElement('span');
+    const groupLabel = createSpanIn(doc);
     groupLabel.className = 'tend-gbtn-label';
     groupLabel.textContent = group.title;
     button.append(groupLabel);
     appendIcon(button, CHEVRON_ICON);
 
-    const panel = doc.createElement('div');
+    const panel = createDivIn(doc);
     panel.className = 'tend-dd';
     panel.setAttribute('role', 'menu');
     panel.setAttribute('aria-label', group.title);
@@ -188,20 +189,20 @@ export function mountTendShell(options: TendShellOptions): TendShell {
     for (const viewId of group.views) {
       const def = VIEWS.find((v) => v.id === viewId);
       if (!def) continue;
-      const item = doc.createElement('button');
+      const item = createElIn(doc, 'button');
       item.type = 'button';
       item.className = 'tend-nav-item';
       item.setAttribute('role', 'menuitem');
       item.setAttribute('data-tend-view', def.id);
-      const navIcon = doc.createElement('span');
+      const navIcon = createSpanIn(doc);
       navIcon.className = 'tend-nav-ico';
       setIcon(navIcon, VIEW_ICONS[def.id]);
-      const navText = doc.createElement('span');
+      const navText = createSpanIn(doc);
       navText.className = 'tend-nav-text';
-      const navTitle = doc.createElement('span');
+      const navTitle = createSpanIn(doc);
       navTitle.className = 'tend-nav-title';
       navTitle.textContent = navTitleOf(def);
-      const navHint = doc.createElement('span');
+      const navHint = createSpanIn(doc);
       navHint.className = 'tend-nav-hint';
       navHint.textContent = def.hint;
       navText.append(navTitle, navHint);
@@ -235,7 +236,7 @@ export function mountTendShell(options: TendShellOptions): TendShell {
   }
 
   // 顶栏右侧工具：搜索（Cmd/Ctrl+K）与视图跳转。不放评论 / 设置等原型桩。
-  const tools = doc.createElement('div');
+  const tools = createDivIn(doc);
   tools.className = 'tend-tools';
 
   const SEARCH_ICON =
@@ -250,23 +251,23 @@ export function mountTendShell(options: TendShellOptions): TendShell {
     '<rect x="3.4" y="13.6" width="7" height="7" rx="1.6"/>' +
     '<rect x="13.6" y="13.6" width="7" height="7" rx="1.6"/></svg>';
 
-  const searchButton = doc.createElement('button');
+  const searchButton = createElIn(doc, 'button');
   searchButton.type = 'button';
   searchButton.className = 'tend-tool-btn';
   searchButton.setAttribute('data-tend-search-open', '');
-  searchButton.setAttribute('aria-label', '搜索任务（Cmd/Ctrl+K）');
-  searchButton.setAttribute('title', '搜索任务（Cmd/Ctrl+K）');
+  searchButton.setAttribute('aria-label', t('shell.searchTasks'));
+  searchButton.setAttribute('title', t('shell.searchTasks'));
   setIcon(searchButton, SEARCH_ICON);
 
-  const paletteButton = doc.createElement('button');
+  const paletteButton = createElIn(doc, 'button');
   paletteButton.type = 'button';
   paletteButton.className = 'tend-tool-btn';
   paletteButton.setAttribute('data-tend-palette-open', '');
-  paletteButton.setAttribute('aria-label', '跳转到视图');
-  paletteButton.setAttribute('title', '跳转到视图');
+  paletteButton.setAttribute('aria-label', t('shell.jumpToView'));
+  paletteButton.setAttribute('title', t('shell.jumpToView'));
   setIcon(paletteButton, PALETTE_ICON);
 
-  const skinButton = doc.createElement('button');
+  const skinButton = createElIn(doc, 'button');
   skinButton.type = 'button';
   skinButton.className = 'tend-skin-btn';
   tools.append(searchButton, paletteButton, skinButton);
@@ -274,13 +275,13 @@ export function mountTendShell(options: TendShellOptions): TendShell {
   topnav.append(brand, menu, tools);
 
   // ---- 标题栏 ----
-  const topbar = doc.createElement('div');
+  const topbar = createDivIn(doc);
   topbar.className = 'tend-topbar';
-  const titleBox = doc.createElement('div');
+  const titleBox = createDivIn(doc);
   titleBox.className = 'tend-ttl';
-  const heading = doc.createElement('h1');
+  const heading = createElIn(doc, 'h1');
   heading.className = 'tend-view-title';
-  const subtitle = doc.createElement('span');
+  const subtitle = createSpanIn(doc);
   subtitle.className = 'tend-view-subtitle';
   titleBox.append(heading, subtitle);
   topbar.appendChild(titleBox);
@@ -310,7 +311,7 @@ export function mountTendShell(options: TendShellOptions): TendShell {
   });
 
   // ---- 内容区 ----
-  const content = doc.createElement('main');
+  const content = createElIn(doc, 'main');
   content.className = 'tend-content';
   content.setAttribute('role', 'main');
 
@@ -357,7 +358,7 @@ export function mountTendShell(options: TendShellOptions): TendShell {
     clock,
     onOpen: () => {
       const result = attention?.reopen();
-      if (result === 'empty') toast.show('暂无新消息');
+      if (result === 'empty') toast.show(t('shell.noMessages'));
     },
   });
 
@@ -412,17 +413,17 @@ export function mountTendShell(options: TendShellOptions): TendShell {
   }
 
   // ---- 底部状态栏 ----
-  const status = doc.createElement('footer');
+  const status = createElIn(doc, 'footer');
   status.className = 'tend-status';
-  const statusBrand = doc.createElement('span');
+  const statusBrand = createSpanIn(doc);
   statusBrand.className = 'tend-status-brand';
   statusBrand.textContent = 'Tend';
-  const statusRight = doc.createElement('div');
+  const statusRight = createDivIn(doc);
   statusRight.className = 'tend-status-right';
-  const clockEl = doc.createElement('span');
+  const clockEl = createSpanIn(doc);
   clockEl.className = 'tend-clock';
   clockEl.textContent = formatClock(now());
-  const storage = doc.createElement('span');
+  const storage = createSpanIn(doc);
   storage.className = 'tend-storage';
   storage.textContent = host.getStorageLabel();
   statusRight.append(clockEl, storage);
@@ -445,12 +446,12 @@ export function mountTendShell(options: TendShellOptions): TendShell {
   const renderSkinButton = (): void => {
     skinButton.replaceChildren();
     appendIcon(skinButton, SKIN_ICONS[skinMode]);
-    const skinLabel = doc.createElement('span');
+    const skinLabel = createSpanIn(doc);
     skinLabel.className = 'tend-skin-label';
     skinLabel.textContent = skinModeLabel(skinMode);
     skinButton.appendChild(skinLabel);
-    skinButton.setAttribute('aria-label', `皮肤：${skinModeLabel(skinMode)}（点击切换）`);
-    skinButton.setAttribute('title', `皮肤：${skinModeLabel(skinMode)}（点击切换）`);
+    skinButton.setAttribute('aria-label', t('shell.skinButton', { name: skinModeLabel(skinMode) }));
+    skinButton.setAttribute('title', t('shell.skinButton', { name: skinModeLabel(skinMode) }));
     skinButton.setAttribute('data-tend-skin-mode', skinMode);
   };
   renderSkinButton();
@@ -494,7 +495,7 @@ export function mountTendShell(options: TendShellOptions): TendShell {
       try {
         fn?.();
       } catch (error) {
-        console.error('Tend: 清理视图失败', error);
+        console.error(t('shell.cleanupFailed'), error);
       }
     }
     disposers.delete(id);
@@ -504,7 +505,7 @@ export function mountTendShell(options: TendShellOptions): TendShell {
     const existing = sections.get(id);
     if (existing) return existing;
 
-    const section = doc.createElement('section');
+    const section = createElIn(doc, 'section');
     section.className = `tend-view tend-view-${id}`;
     section.setAttribute('data-tend-view', id);
     section.hidden = true;
@@ -533,16 +534,16 @@ export function mountTendShell(options: TendShellOptions): TendShell {
       try {
         renderer(section, ctx);
       } catch (error) {
-        console.error(`Tend: 渲染视图 ${id} 失败`, error);
-        const message = doc.createElement('p');
+        console.error(t('shell.renderFailed', { id }), error);
+        const message = createElIn(doc, 'p');
         message.className = 'tend-view-error';
-        message.textContent = '视图加载失败';
+        message.textContent = t('shell.viewLoadFailed');
         section.appendChild(message);
       }
     } else {
-      const missing = doc.createElement('p');
+      const missing = createElIn(doc, 'p');
       missing.className = 'tend-view-error';
-      missing.textContent = '未注册的视图';
+      missing.textContent = t('shell.viewMissing');
       section.appendChild(missing);
     }
 
@@ -661,7 +662,7 @@ export function mountTendShell(options: TendShellOptions): TendShell {
         searchPanel = null;
         requestTaskLocate(task.id);
         setView('todo');
-        toast.show('已定位到任务');
+        toast.show(t('shell.taskLocated'));
       },
       onClose: () => {
         if (searchPanel === panel) searchPanel = null;

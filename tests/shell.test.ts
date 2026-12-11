@@ -64,7 +64,7 @@ let shell: TendShell | null = null;
 let container: HTMLElement | null = null;
 
 function mount(settings: Partial<TendSettings> = {}): { shell: TendShell; host: ReturnType<typeof createHost>; container: HTMLElement } {
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   const host = createHost(settings);
   shell = mountTendShell({ container, host, doc: document, now: () => new Date(2026, 2, 4, 9, 5, 0) });
@@ -160,7 +160,7 @@ describe('shell: 10 个视图注册与切换', () => {
     shell = null;
     container?.remove();
 
-    container = document.createElement('div');
+    container = createDiv();
     document.body.appendChild(container);
     const host = createHost({ lastView: 'bogus' as ViewId });
     shell = mountTendShell({ container, host, doc: document });

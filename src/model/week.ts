@@ -11,6 +11,8 @@
  */
 import type { Quadrant, Task } from './types';
 import { addDays, formatDate, parseDate, weekdayOf } from '../storage/date';
+import { t } from '../i18n';
+import { WEEKDAY_LABELS } from '../i18n/datetime';
 
 /** 列来源：计划日 / 截止日。 */
 export type WeekTaskSource = 'scheduled' | 'due';
@@ -54,7 +56,11 @@ export interface WeekBoard {
   total: number;
 }
 
-const WEEKDAY_NAMES = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] as const;
+/** 周一 … 周日（显示用，随界面语言）。 */
+const WEEKDAY_NAMES: readonly string[] = [
+  ...WEEKDAY_LABELS.slice(1),
+  WEEKDAY_LABELS[0] ?? '',
+];
 
 /** 任务用于落列的日期：`⏳` 优先，其次 `📅`。 */
 export function effectiveWeekDate(task: Task): { date: string; source: WeekTaskSource } | null {
@@ -108,12 +114,16 @@ export function formatShortDate(value: string): string {
 
 /** 周标题里的一行：`第 46 周 · 11/09 – 11/15`。 */
 export function formatWeekHeading(board: WeekBoard): string {
-  return `第 ${board.isoWeek} 周 · ${formatShortDate(board.start)} – ${formatShortDate(board.end)}`;
+  return t('week.heading', {
+    week: board.isoWeek,
+    start: formatShortDate(board.start),
+    end: formatShortDate(board.end),
+  });
 }
 
 /** 本周项数文案：`本周 7 项`。 */
 export function formatWeekCount(total: number): string {
-  return `本周 ${total} 项`;
+  return t('week.count', { total });
 }
 
 /**

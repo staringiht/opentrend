@@ -128,13 +128,13 @@ async function mountGoals(
   const repo = new MarkdownTendRepository({ port, now: () => NOW });
   await repo.initialize();
 
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   const settings = createDefaultSettings();
   const listeners = new Set<(next: typeof settings) => void>();
   const host = {
     settings,
-    repository: repo as never,
+    repository: repo,
     getVersion: () => '0.6.7',
     getStorageLabel: () => '存储：Tend',
     async setSkinMode() {},
@@ -770,7 +770,7 @@ describe('目标读写接口（Repository 加法）', () => {
   it('patchGoal 用 null 清空父目标 / 目标日期', async () => {
     const { repo } = await mountGoals();
     const path = 'Tend/目标/记录每天实际起床时间.md';
-    await repo.patchGoal!(path, { parentId: null, targetDate: null });
+    await repo.patchGoal(path, { parentId: null, targetDate: null });
     const goal = await repo.getGoal(path);
     expect(goal?.parentId).toBeUndefined();
     expect(goal?.targetDate).toBeUndefined();

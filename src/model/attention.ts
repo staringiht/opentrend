@@ -15,6 +15,7 @@
 import type { Task } from './types';
 import { isDueToday } from './home';
 import { parseDate } from '../storage/date';
+import { t } from '../i18n';
 
 /** 汇总结果。三个列表都按「先截止日、后标题」稳定排序。 */
 export interface VaultDigest {
@@ -106,15 +107,13 @@ export function formatDigestText(digest: VaultDigest): DigestText {
   const due = digest.dueToday.length;
   const late = digest.overdue.length;
   let headline: string;
-  if (due > 0 && late > 0) headline = `今日到期 ${due} 项，另有 ${late} 项已逾期`;
-  else if (due > 0) headline = `今日到期 ${due} 项`;
-  else if (late > 0) headline = `今天没有到期任务；${late} 项已逾期`;
-  else headline = '今天没有带截止日期的到期任务，也没有逾期任务';
+  if (due > 0 && late > 0) headline = t('attention.headline.both', { due, late });
+  else if (due > 0) headline = t('attention.headline.due', { due });
+  else if (late > 0) headline = t('attention.headline.late', { late });
+  else headline = t('attention.headline.none');
 
   const inbox = digest.inbox.length;
-  const detail = inbox > 0
-    ? `收件箱还有 ${inbox} 项没安排，可以顺手补上计划日。`
-    : '收件箱已清空。';
+  const detail = inbox > 0 ? t('attention.detail.inbox', { inbox }) : t('attention.detail.clear');
   return { headline, detail };
 }
 
@@ -135,5 +134,5 @@ export function dueTone(task: Task, today: string): DueTone | null {
 
 /** 标记文案。 */
 export function dueToneLabel(tone: DueTone): string {
-  return tone === 'due-today' ? '今日到期' : '逾期';
+  return tone === 'due-today' ? t('attention.tone.dueToday') : t('attention.tone.overdue');
 }

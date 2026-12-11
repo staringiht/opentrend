@@ -11,26 +11,212 @@ export function requireApiVersion(_version: string): boolean {
   return true;
 }
 
-interface DomElementOptions {
-  text?: string;
-  cls?: string;
-  attr?: Record<string, unknown>;
+/**
+ * 最小文件类型：真实 Obsidian 的 `TFile` / `TFolder` 有运行时构造器，
+ * 源码里按社区规则用 `instanceof TFile` 收窄；预览与测试宿主也必须提供，
+ * 否则这行检查会在无宿主环境里抛「Right-hand side of 'instanceof' is not an object」。
+ * 预览自己的文件是鸭子类型（`PreviewTFile`），仍可走 `extension` 回退。
+ */
+export abstract class TAbstractFile {
+  path = '';
+  name = '';
+  parent: TAbstractFile | null = null;
 }
 
-/** Obsidian 给 HTMLElement 挂的便捷方法；只在预览页补到原型上。 */
+export class TFile extends TAbstractFile {
+  basename = '';
+  extension = '';
+  stat = { ctime: 0, mtime: 0, size: 0 };
+}
+
+export class TFolder extends TAbstractFile {
+  children: TAbstractFile[] = [];
+}
+
+/**
+ * 界面语言探测：真实 Obsidian 从 `obsidian` 导出 moment，`moment.locale()`
+ * 跟随 Obsidian 的界面语言。测试默认中文；需要验证英文时用
+ * {@link setMomentLocale} 切换后再动态导入 i18n 模块。
+ */
+let currentMomentLocale = 'zh-cn';
+
+export function setMomentLocale(locale: string): void {
+  currentMomentLocale = locale;
+}
+
+export const moment = {
+  locale(): string {
+    return currentMomentLocale;
+  },
+};
+
+interface DomElementOptions {
+  text?: string | DocumentFragment;
+  cls?: string | string[];
+  attr?: Record<string, unknown>;
+  title?: string;
+  value?: string;
+  type?: string;
+  placeholder?: string;
+  href?: string;
+}
+
+/** Obsidian 给 DOM 节点挂的便捷方法；只在预览页补到原型上。 */
 type ObsidianDomElement = Omit<HTMLElement, 'createEl' | 'createDiv' | 'createSpan'> & {
   createEl(tag: string, options?: DomElementOptions): HTMLElement;
   createDiv(options?: DomElementOptions): HTMLElement;
   createSpan(options?: DomElementOptions): HTMLElement;
 };
 
+/** 按 Obsidian 的语义给新节点设置 cls / text / attr 等选项。 */
+function applyElementOptions(el: HTMLElement, options?: DomElementOptions | string): void {
+  if (typeof options === 'string') {
+    el.className = options;
+    return;
+  }
+  if (!options) return;
+  if (options.cls) el.className = Array.isArray(options.cls) ? options.cls.join(' ') : options.cls;
+  if (options.text !== undefined) {
+    if (typeof options.text === 'string') el.textContent = options.text;
+    else el.replaceChildren(options.text);
+  }
+  if (options.attr) {
+    for (const [key, value] of Object.entries(options.attr)) {
+      el.setAttribute(key, String(value));
+    }
+  }
+  if (options.title !== undefined) el.title = options.title;
+  if (options.value !== undefined) (el as HTMLElement & { value?: string }).value = options.value;
+  if (options.type !== undefined) (el as HTMLElement & { type?: string }).type = options.type;
+  if (options.placeholder !== undefined) {
+    (el as HTMLElement & { placeholder?: string }).placeholder = options.placeholder;
+  }
+  if (options.href !== undefined) (el as HTMLElement & { href?: string }).href = options.href;
+}
+
+/** 直接建一个不挂载的节点，用当前窗口的 document。 */
+function createDetachedElement(tag: string, options?: DomElementOptions | string): HTMLElement {
+  const el = document.createElementNS('http://www.w3.org/1999/xhtml', tag) as HTMLElement;
+  applyElementOptions(el, options);
+  return el;
+}
+
 /**
- * Obsidian 给 HTMLElement 挂了一批便捷方法，
+ * 给 Node.prototype 补 createEl / createDiv / createSpan（真实 Obsidian 也这么做）。
+ *
+ * 关键：真实 Obsidian 的实现会把新节点 appendChild 到 `this`。这里保持同样行为，
+ * **包括 `this` 是 Document 的情况** —— 对 Document appendChild 元素节点会抛
+ * HierarchyRequestError，和 2026-12-11 官方宿主的表现一致。测试环境不再为
+ * Document 特判跳过插入，否则「视图壳能开」的假绿会再次漏掉这个回归。
+ */
+function installCreateElHelpers(): void {
+  if (typeof Node === 'undefined') return;
+  const proto = Node.prototype as unknown as {
+    createEl?: unknown;
+    createDiv?: unknown;
+    createSpan?: unknown;
+  };
+  if (typeof proto.createEl === 'function') return;
+  proto.createEl = function createEl(
+    this: Node,
+    tag: string,
+    options?: DomElementOptions | string,
+    callback?: (el: HTMLElement) => void,
+  ): HTMLElement {
+    const doc =
+      this.nodeType === Node.DOCUMENT_NODE
+        ? (this as unknown as Document)
+        : (this.ownerDocument ?? document);
+    const el = doc.createElementNS('http://www.w3.org/1999/xhtml', tag) as HTMLElement;
+    applyElementOptions(el, options);
+    callback?.(el);
+    this.appendChild(el);
+    return el;
+  };
+  proto.createDiv = function createDiv(
+    this: Node & {
+      createEl(
+        tag: string,
+        options?: DomElementOptions | string,
+        callback?: (el: HTMLElement) => void,
+      ): HTMLElement;
+    },
+    options?: DomElementOptions | string,
+    callback?: (el: HTMLElement) => void,
+  ): HTMLElement {
+    return this.createEl('div', options, callback);
+  };
+  proto.createSpan = function createSpan(
+    this: Node & {
+      createEl(
+        tag: string,
+        options?: DomElementOptions | string,
+        callback?: (el: HTMLElement) => void,
+      ): HTMLElement;
+    },
+    options?: DomElementOptions | string,
+    callback?: (el: HTMLElement) => void,
+  ): HTMLElement {
+    return this.createEl('span', options, callback);
+  };
+}
+
+/** 把 Obsidian 的裸 createEl / createDiv / createSpan 与 activeDocument 补到全局。 */
+function installGlobalHelpers(): void {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  const scope = window as unknown as {
+    createEl?: (
+      tag: string,
+      options?: DomElementOptions | string,
+      callback?: (el: HTMLElement) => void,
+    ) => HTMLElement;
+    createDiv?: (
+      options?: DomElementOptions | string,
+      callback?: (el: HTMLElement) => void,
+    ) => HTMLElement;
+    createSpan?: (
+      options?: DomElementOptions | string,
+      callback?: (el: HTMLElement) => void,
+    ) => HTMLElement;
+    activeDocument?: Document;
+    activeWindow?: Window;
+  };
+  if (typeof scope.createEl !== 'function') {
+    // 全局 createEl 与真实 Obsidian 一样「不设 parent」，不能转去 doc.createEl，
+    // 否则 Document 开始抛错后全局调用也会被误伤。
+    scope.createEl = (tag, options, callback) => {
+      const el = createDetachedElement(tag, options);
+      callback?.(el);
+      return el;
+    };
+  }
+  if (typeof scope.createDiv !== 'function') {
+    scope.createDiv = (options, callback) => {
+      const el = createDetachedElement('div', options);
+      callback?.(el);
+      return el;
+    };
+  }
+  if (typeof scope.createSpan !== 'function') {
+    scope.createSpan = (options, callback) => {
+      const el = createDetachedElement('span', options);
+      callback?.(el);
+      return el;
+    };
+  }
+  if (!scope.activeDocument) scope.activeDocument = document;
+  if (!scope.activeWindow) scope.activeWindow = window;
+}
+
+/**
+ * Obsidian 给 DOM 节点挂了一批便捷方法，
  * 插件代码（含 main.ts 的 contentEl.empty()）依赖它们。
  * 预览环境需要在 shim 加载时补上，且只影响本页。
  */
 export function installDomExtensions(): void {
   if (typeof HTMLElement === 'undefined') return;
+  installCreateElHelpers();
+  installGlobalHelpers();
   const proto = HTMLElement.prototype as unknown as ObsidianDomElement;
   if ((proto as unknown as { empty?: unknown }).empty !== undefined) return;
 
@@ -55,24 +241,6 @@ export function installDomExtensions(): void {
   };
   proto.setAttr = function setAttr(name: string, value: string): void {
     this.setAttribute(name, value);
-  };
-  proto.createEl = function createEl(tag: string, options?: DomElementOptions): HTMLElement {
-    const el = document.createElement(tag);
-    if (options?.text) el.textContent = options.text;
-    if (options?.cls) el.className = options.cls;
-    if (options?.attr) {
-      for (const [key, value] of Object.entries(options.attr)) {
-        el.setAttribute(key, String(value));
-      }
-    }
-    this.appendChild(el);
-    return el;
-  };
-  proto.createDiv = function createDiv(options?: DomElementOptions): HTMLElement {
-    return this.createEl('div', options);
-  };
-  proto.createSpan = function createSpan(options?: DomElementOptions): HTMLElement {
-    return this.createEl('span', options);
   };
   proto.detach = function detach(): void {
     this.remove();
@@ -261,7 +429,7 @@ export class WorkspaceLeaf {
    */
   async openFile(file: { path: string }): Promise<void> {
     this.openedPath = file?.path ?? null;
-    if (!this.view) this.view = { containerEl: document.createElement('div') };
+    if (!this.view) this.view = { containerEl: createDiv() };
   }
 
   openedPath: string | null = null;
@@ -277,7 +445,7 @@ export class WorkspaceLeaf {
     }`;
     let banner = document.getElementById('tend-preview-jump');
     if (!banner) {
-      banner = document.createElement('div');
+      banner = createDiv();
       banner.id = 'tend-preview-jump';
       banner.className = 'tend-preview-jump';
       document.body.appendChild(banner);
@@ -324,10 +492,9 @@ export abstract class ItemView {
     this.leaf = leaf;
     this.app = new App();
     // 用真实 DOM 构造节点，方便预览页和测试直接断言
-    const doc = typeof document !== 'undefined' ? document : (undefined as unknown as Document);
-    this.containerEl = doc.createElement('div');
+    this.containerEl = createDetachedElement('div') as HTMLDivElement;
     this.containerEl.className = 'tend-preview-leaf';
-    this.contentEl = doc.createElement('div');
+    this.contentEl = createDetachedElement('div') as HTMLDivElement;
     this.containerEl.appendChild(this.contentEl);
   }
 
@@ -347,7 +514,7 @@ export abstract class ItemView {
   }
 
   addAction(_icon: string, _title: string, _callback: (evt: MouseEvent) => unknown): HTMLElement {
-    const button = document.createElement('button');
+    const button = createEl('button');
     this.containerEl.appendChild(button);
     return button;
   }
@@ -372,7 +539,7 @@ export class Plugin extends Events {
   }
 
   addRibbonIcon(_icon: string, _title: string, _callback: (evt: MouseEvent) => unknown): HTMLElement {
-    return document.createElement('div');
+    return createDiv();
   }
 
   addCommand(command: { id: string; name: string; callback: () => unknown }): void {
@@ -409,7 +576,7 @@ export class PluginSettingTab {
   constructor(app: App, plugin: Plugin) {
     this.app = app;
     this.plugin = plugin;
-    this.containerEl = document.createElement('div');
+    this.containerEl = createDiv();
   }
 
   display(): void {
@@ -425,7 +592,7 @@ export class PluginSettingTab {
 export class Notice {
   constructor(public message: string, public timeout?: number) {
     if (typeof document === 'undefined') return;
-    const el = document.createElement('div');
+    const el = createDiv();
     el.className = 'tend-preview-notice';
     el.textContent = message;
     document.body.appendChild(el);
@@ -469,13 +636,13 @@ export class Setting {
   controlEl: HTMLElement;
 
   constructor(containerEl: HTMLElement) {
-    this.settingEl = document.createElement('div');
+    this.settingEl = createDiv();
     this.settingEl.className = 'setting-item';
-    this.nameEl = document.createElement('div');
+    this.nameEl = createDiv();
     this.nameEl.className = 'setting-item-name';
-    this.descEl = document.createElement('div');
+    this.descEl = createDiv();
     this.descEl.className = 'setting-item-description';
-    this.controlEl = document.createElement('div');
+    this.controlEl = createDiv();
     this.controlEl.className = 'setting-item-control';
     this.settingEl.append(this.nameEl, this.descEl, this.controlEl);
     containerEl.appendChild(this.settingEl);
@@ -497,10 +664,10 @@ export class Setting {
   }
 
   addDropdown(callback: (dropdown: ShimDropdown) => unknown): this {
-    const select = document.createElement('select');
+    const select = createEl('select');
     const dropdown = {
       addOption(value: string, label: string) {
-        const option = document.createElement('option');
+        const option = createEl('option');
         option.value = value;
         option.textContent = label;
         select.appendChild(option);
@@ -521,7 +688,7 @@ export class Setting {
   }
 
   addText(callback: (text: ShimText) => unknown): this {
-    const input = document.createElement('input');
+    const input = createEl('input');
     const text = {
       setValue(value: string) {
         input.value = value;
@@ -542,7 +709,7 @@ export class Setting {
   }
 
   addToggle(callback: (toggle: ShimToggle) => unknown): this {
-    const input = document.createElement('input');
+    const input = createEl('input');
     input.type = 'checkbox';
     const toggle = {
       setValue(value: boolean) {
@@ -560,7 +727,7 @@ export class Setting {
   }
 
   addButton(callback: (button: ShimButton) => unknown): this {
-    const el = document.createElement('button');
+    const el = createEl('button');
     const button = {
       setButtonText(label: string) {
         el.textContent = label;
@@ -592,14 +759,13 @@ export class Modal {
 
   constructor(app: App) {
     this.app = app;
-    const doc = document;
-    this.containerEl = doc.createElement('div');
+    this.containerEl = createDetachedElement('div') as HTMLDivElement;
     this.containerEl.className = 'modal-container';
-    this.modalEl = doc.createElement('div');
+    this.modalEl = createDetachedElement('div') as HTMLDivElement;
     this.modalEl.className = 'modal';
-    this.titleEl = doc.createElement('div');
+    this.titleEl = createDetachedElement('div') as HTMLDivElement;
     this.titleEl.className = 'modal-title';
-    this.contentEl = doc.createElement('div');
+    this.contentEl = createDetachedElement('div') as HTMLDivElement;
     this.contentEl.className = 'modal-content';
     this.modalEl.append(this.titleEl, this.contentEl);
     this.containerEl.appendChild(this.modalEl);

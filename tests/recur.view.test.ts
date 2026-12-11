@@ -93,7 +93,7 @@ async function mountRecur(files: Record<string, string> = RULES): Promise<{
   const repo = new MarkdownTendRepository({ port, now: () => NOW });
   await repo.initialize();
 
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   const host = createHost();
   (host as { repository: unknown }).repository = repo;
@@ -303,7 +303,7 @@ describe('循环任务：新建（F-110 / F-112 / F-114）', () => {
     const rules = await repo.listRecurrenceRules();
     const created = rules.find((rule) => rule.title === '季度检查');
     expect(created?.expression).toBe('every quarter');
-    const paths = vault!.paths().filter((path) => path.startsWith('Tend/循环/'));
+    const paths = vault.paths().filter((path) => path.startsWith('Tend/循环/'));
     expect(paths.some((path) => path.includes('季度检查'))).toBe(true);
     expect(cards(root).some((card) => card.textContent?.includes('季度检查'))).toBe(true);
     expect(root.querySelector('[data-tend-recur-detail]')?.textContent).toContain('季度检查');
@@ -399,7 +399,7 @@ describe('循环任务：新建（F-110 / F-112 / F-114）', () => {
 
   it('标题为空时只提示，不写文件，模态保持打开', async () => {
     const { root, port: vault } = await mountRecur();
-    const before = vault!.paths().length;
+    const before = vault.paths().length;
     filterButton(root, 'paused').click();
     await flush();
 
@@ -409,7 +409,7 @@ describe('循环任务：新建（F-110 / F-112 / F-114）', () => {
     createButton(modal).click();
     await flush();
 
-    expect(vault!.paths().length).toBe(before);
+    expect(vault.paths().length).toBe(before);
     expect(root.querySelector('.tend-modal')).not.toBeNull();
     expect(toastText(root)).toContain('循环任务名称');
   });
@@ -426,7 +426,7 @@ describe('循环任务：新建（F-110 / F-112 / F-114）', () => {
     createButton(modal).click();
     await flush();
 
-    expect(vault!.paths().some((path) => path.includes('第一条规则'))).toBe(true);
+    expect(vault.paths().some((path) => path.includes('第一条规则'))).toBe(true);
     // 只写入用户新建的那一条，没有演示种子
     expect(cards(root)).toHaveLength(1);
   });
@@ -494,7 +494,7 @@ describe('循环任务：暂停 / 恢复与删除（F-120 / F-121）', () => {
     cancel!.click();
     await flush();
 
-    expect(vault!.paths()).toContain(path);
+    expect(vault.paths()).toContain(path);
     expect(cards(root)).toHaveLength(3);
     expect(root.querySelector('[data-tend-recur-detail]')).not.toBeNull();
   });
@@ -514,8 +514,8 @@ describe('循环任务：暂停 / 恢复与删除（F-120 / F-121）', () => {
     confirm!.click();
     await flush();
 
-    expect(vault!.paths()).not.toContain(path);
-    expect(vault!.trashedPaths).toContain(path);
+    expect(vault.paths()).not.toContain(path);
+    expect(vault.trashedPaths).toContain(path);
     expect(cards(root)).toHaveLength(2);
     expect(root.querySelector('[data-tend-recur-detail]')).toBeNull();
     expect(root.querySelector('[data-tend-recur-blank]')).not.toBeNull();
@@ -527,7 +527,7 @@ describe('循环任务：暂停 / 恢复与删除（F-120 / F-121）', () => {
     cardByName(root, '每周复盘').click();
     await flush();
     const path = 'Tend/循环/每周复盘.md';
-    vault!.trashBehavior = 'keep';
+    vault.trashBehavior = 'keep';
 
     root.querySelector<HTMLButtonElement>('[data-tend-recur-delete]')!.click();
     await flush();
@@ -538,9 +538,9 @@ describe('循环任务：暂停 / 恢复与删除（F-120 / F-121）', () => {
     await flush();
 
     // 文件还在库里，没有进回收站记录
-    expect(vault!.exists(path)).toBe(true);
-    expect(vault!.trashedPaths).not.toContain(path);
-    expect(vault!.trashCalls).toContain(path);
+    expect(vault.exists(path)).toBe(true);
+    expect(vault.trashedPaths).not.toContain(path);
+    expect(vault.trashCalls).toContain(path);
     // 卡片不会被假删除
     expect(cards(root)).toHaveLength(3);
     // 界面诚实：不出现成功文案，出现失败提示
@@ -555,7 +555,7 @@ describe('循环任务：暂停 / 恢复与删除（F-120 / F-121）', () => {
     cardByName(root, '每周复盘').click();
     await flush();
     const path = 'Tend/循环/每周复盘.md';
-    vault!.trashBehavior = 'throw';
+    vault.trashBehavior = 'throw';
 
     root.querySelector<HTMLButtonElement>('[data-tend-recur-delete]')!.click();
     await flush();
@@ -565,7 +565,7 @@ describe('循环任务：暂停 / 恢复与删除（F-120 / F-121）', () => {
       .click();
     await flush();
 
-    expect(vault!.exists(path)).toBe(true);
+    expect(vault.exists(path)).toBe(true);
     const text = toastText(root);
     expect(text).not.toContain('已移入回收站');
     expect(text).toContain('删除失败');
@@ -664,8 +664,8 @@ describe('循环任务：批量操作（F-110 `☰`）', () => {
     cancel!.click();
     await flush();
 
-    expect(vault!.paths()).toContain('Tend/循环/今日收尾.md');
-    expect(vault!.paths()).toContain('Tend/循环/月度整理.md');
+    expect(vault.paths()).toContain('Tend/循环/今日收尾.md');
+    expect(vault.paths()).toContain('Tend/循环/月度整理.md');
     expect(await repo.getRecurrenceRule('Tend/循环/今日收尾.md')).not.toBeNull();
     expect(cards(root)).toHaveLength(3);
     // 取消后仍留在批量模式与原有选择
@@ -689,10 +689,10 @@ describe('循环任务：批量操作（F-110 `☰`）', () => {
     confirm!.click();
     await flush();
 
-    expect(vault!.paths()).not.toContain('Tend/循环/今日收尾.md');
-    expect(vault!.paths()).not.toContain('Tend/循环/月度整理.md');
-    expect(vault!.trashedPaths).toContain('Tend/循环/今日收尾.md');
-    expect(vault!.trashedPaths).toContain('Tend/循环/月度整理.md');
+    expect(vault.paths()).not.toContain('Tend/循环/今日收尾.md');
+    expect(vault.paths()).not.toContain('Tend/循环/月度整理.md');
+    expect(vault.trashedPaths).toContain('Tend/循环/今日收尾.md');
+    expect(vault.trashedPaths).toContain('Tend/循环/月度整理.md');
     expect(cards(root)).toHaveLength(1);
     expect(toastText(root)).toContain('已将 2 条循环任务移入回收站');
 
@@ -896,7 +896,7 @@ describe('循环任务：按完成日计算与结束日（补强）', () => {
     const saved = await repo.getRecurrenceRule('Tend/循环/每周复盘.md');
     expect(saved?.status).toBe('active');
     expect(saved?.nextRun).toBe('2026-03-15');
-    const content = vault!.peek('Tend/循环/实例.md')!;
+    const content = vault.peek('Tend/循环/实例.md')!;
     expect(content).toContain('- [x] 每周复盘');
     expect(content).toContain('📅 2026-03-01');
     expect(content).not.toContain('📅 2026-03-08');
@@ -944,7 +944,7 @@ describe('循环任务：按完成日计算与结束日（补强）', () => {
     expect(saved?.expression).toBe('every week on Sunday when done');
     expect(saved?.whenDone).toBe(true);
     expect(saved?.startDate).toBe('2026-01-04');
-    const content = vault!.peek('Tend/循环/实例.md')!;
+    const content = vault.peek('Tend/循环/实例.md')!;
     expect(content).toContain('🔁 every week on Sunday when done');
     expect(content).toContain('- [x] 每周复盘');
     const doneLine = content.split('\n').find((line) => line.includes('📅 2026-03-01'))!;
@@ -996,7 +996,7 @@ describe('循环任务：按完成日计算与结束日（补强）', () => {
     expect(saved?.expression).toBe('every day');
     expect(saved?.whenDone).toBe(false);
     expect(saved?.startDate).toBe('2026-03-01');
-    const content = vault!.peek('Tend/循环/实例.md')!;
+    const content = vault.peek('Tend/循环/实例.md')!;
     const openLine = content.split('\n').find((line) => line.includes('📅 2026-03-04'))!;
     const doneLine = content.split('\n').find((line) => line.includes('📅 2026-03-01'))!;
     expect(openLine).toContain('- [ ]');

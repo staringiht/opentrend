@@ -42,7 +42,7 @@ function createHost(overrides: Partial<TendSettings> = {}, landing?: TaskLanding
     plannerOpened: 0,
   };
   const host = {
-    settings: { ...createDefaultSettings(), ...overrides } as TendSettings,
+    settings: { ...createDefaultSettings(), ...overrides },
     repository: null as never,
     getVersion: () => '0.6.7',
     getStorageLabel: () => '存储：Tend',
@@ -102,7 +102,7 @@ async function mount(
   const port = new MemoryVaultPort({ [INBOX]: INBOX_CONTENT, 'Tend/任务/2026-03-04.md': OTHER });
   const repo = new MarkdownTendRepository({ port, now: () => NOW });
   await repo.initialize();
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   const { host, state } = createHost(settings, options.landing);
   (host as { repository: unknown }).repository = repo;
@@ -259,7 +259,7 @@ describe('智能列表：成员口径', () => {
     const port = new MemoryVaultPort({ [INBOX]: '# 收件箱\n' });
     const repo = new MarkdownTendRepository({ port, now: () => NOW });
     await repo.initialize();
-    container = document.createElement('div');
+    container = createDiv();
     document.body.appendChild(container);
     const { host } = createHost();
     (host as { repository: unknown }).repository = repo;

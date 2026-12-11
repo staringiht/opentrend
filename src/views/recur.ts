@@ -25,6 +25,7 @@ import {
   estimateLabel,
   filterRecurrenceRules,
   formatRuleDate,
+  isRuleEnded,
   recurrenceStatusLabel,
   remainingLabel,
   ruleExpressionLabel,
@@ -39,16 +40,17 @@ import type { TendRepository } from '../model/repository';
 import { parseDate, todayLocal } from '../storage/date';
 import { applyWhenDone } from '../storage/recurrence';
 import { createDatePicker, type DatePickerHandle } from '../ui/datePicker';
-import { setIcon, setIconText } from '../ui/dom';
+import { setIcon, setIconText, createDivIn, createElIn, createSpanIn } from '../ui/dom';
+import { t } from '../i18n';
 import type { ViewRenderer } from './types';
 
-/** 循环频率点选项：中文标签 → 现有解析器接受的英文表达式。 */
+/** 循环频率点选项：本地化标签 → 现有解析器接受的英文表达式。 */
 const RECUR_FREQUENCIES = [
-  { id: 'day', label: '每天', expression: 'every day' },
-  { id: 'week', label: '每周', expression: 'every week' },
-  { id: 'month', label: '每月', expression: 'every month' },
-  { id: 'quarter', label: '每季', expression: 'every quarter' },
-  { id: 'year', label: '每年', expression: 'every year' },
+  { id: 'day', label: t('recur.freq.day'), expression: 'every day' },
+  { id: 'week', label: t('recur.freq.week'), expression: 'every week' },
+  { id: 'month', label: t('recur.freq.month'), expression: 'every month' },
+  { id: 'quarter', label: t('recur.freq.quarter'), expression: 'every quarter' },
+  { id: 'year', label: t('recur.freq.year'), expression: 'every year' },
 ] as const;
 
 type RecurFrequencyId = (typeof RECUR_FREQUENCIES)[number]['id'];
@@ -118,57 +120,57 @@ export const render: ViewRenderer = (container, ctx) => {
 
   const today = (): string => todayLocal(ctx.clock.now());
 
-  const root = doc.createElement('div');
+  const root = createDivIn(doc);
   root.className = 'tend-recur';
   container.appendChild(root);
 
   // ---- 骨架：左栏 + 主区（与项目管理同一套 .tend-pj 骨架） ----
-  const wrap = doc.createElement('div');
+  const wrap = createDivIn(doc);
   wrap.className = 'tend-pjwrap tend-recur-wrap';
 
-  const side = doc.createElement('aside');
+  const side = createElIn(doc, 'aside');
   side.className = 'tend-pjside tend-recur-side';
-  side.setAttribute('aria-label', '循环任务列表');
+  side.setAttribute('aria-label', t('recur.aria.list'));
 
-  const sideHead = doc.createElement('div');
+  const sideHead = createDivIn(doc);
   sideHead.className = 'tend-pjside-head';
-  const sideIcon = doc.createElement('span');
+  const sideIcon = createSpanIn(doc);
   sideIcon.className = 'tend-pjside-ico';
   setIcon(sideIcon, RULE_ICON);
-  const sideTitle = doc.createElement('span');
+  const sideTitle = createSpanIn(doc);
   sideTitle.className = 'tend-pjside-title';
-  sideTitle.textContent = '循环任务';
-  const sideActions = doc.createElement('span');
+  sideTitle.textContent = t('recur.title');
+  const sideActions = createSpanIn(doc);
   sideActions.className = 'tend-pjside-acts';
 
-  const addButton = iconButton(doc, 'tend-pjside-btn', '新建循环任务', PLUS_ICON);
+  const addButton = iconButton(doc, 'tend-pjside-btn', t('recur.create'), PLUS_ICON);
   addButton.setAttribute('data-tend-recur-add', '');
-  const bulkButton = iconButton(doc, 'tend-pjside-btn', '批量操作', MENU_ICON);
+  const bulkButton = iconButton(doc, 'tend-pjside-btn', t('recur.bulk.title'), MENU_ICON);
   bulkButton.setAttribute('data-tend-recur-bulk', '');
   bulkButton.setAttribute('aria-pressed', 'false');
-  const collapseButton = iconButton(doc, 'tend-pjside-btn', '折叠循环任务列表', '−');
+  const collapseButton = iconButton(doc, 'tend-pjside-btn', t('recur.collapse'), '−');
   collapseButton.setAttribute('data-tend-recur-collapse', '');
   sideActions.append(addButton, bulkButton, collapseButton);
   sideHead.append(sideIcon, sideTitle, sideActions);
 
-  const filters = doc.createElement('div');
+  const filters = createDivIn(doc);
   filters.className = 'tend-pjfilters';
   filters.setAttribute('role', 'group');
-  filters.setAttribute('aria-label', '循环任务筛选');
+  filters.setAttribute('aria-label', t('recur.aria.filters'));
   const filterButtons = new Map<RecurrenceFilter, HTMLButtonElement>();
   const filterCounts = new Map<RecurrenceFilter, HTMLElement>();
   for (const definition of RECURRENCE_FILTERS) {
-    const button = doc.createElement('button');
+    const button = createElIn(doc, 'button');
     button.type = 'button';
     button.className = 'tend-pjfilter';
     button.setAttribute('data-tend-recur-filter', definition.id);
-    const icon = doc.createElement('span');
+    const icon = createSpanIn(doc);
     icon.className = 'tend-pjfilter-ico';
     setIcon(icon, FILTER_ICONS[definition.id]);
-    const label = doc.createElement('span');
+    const label = createSpanIn(doc);
     label.className = 'tend-pjfilter-label';
     label.textContent = definition.label;
-    const count = doc.createElement('b');
+    const count = createElIn(doc, 'b');
     count.className = 'tend-pjfilter-count';
     count.textContent = '0';
     button.append(icon, label, count);
@@ -190,65 +192,65 @@ export const render: ViewRenderer = (container, ctx) => {
     filterCounts.set(definition.id, count);
   }
 
-  const list = doc.createElement('div');
+  const list = createDivIn(doc);
   list.className = 'tend-pjlist';
   list.setAttribute('role', 'list');
   list.setAttribute('data-tend-recur-list', '');
 
   // ---- 批量操作条（F-110 `☰`）：只在批量模式显示，动作都写回 Repository ----
-  const bulkBar = doc.createElement('div');
+  const bulkBar = createDivIn(doc);
   bulkBar.className = 'tend-rbulk';
   bulkBar.setAttribute('data-tend-recur-bulkbar', '');
   bulkBar.hidden = true;
 
-  const bulkHead = doc.createElement('div');
+  const bulkHead = createDivIn(doc);
   bulkHead.className = 'tend-rbulk-head';
-  const bulkCount = doc.createElement('span');
+  const bulkCount = createSpanIn(doc);
   bulkCount.className = 'tend-rbulk-count';
   bulkCount.setAttribute('data-tend-recur-bulkcount', '');
   bulkCount.setAttribute('aria-live', 'polite');
-  const bulkPick = doc.createElement('span');
+  const bulkPick = createSpanIn(doc);
   bulkPick.className = 'tend-rbulk-picks';
-  const allButton = miniButton(doc, '全选', '选择当前筛选下全部循环任务');
+  const allButton = miniButton(doc, t('recur.bulk.selectAll'), t('recur.bulk.selectAllTitle'));
   allButton.setAttribute('data-tend-recur-bulk-all', '');
-  const clearButton = miniButton(doc, '清空', '清空选择');
+  const clearButton = miniButton(doc, t('recur.bulk.clear'), t('recur.bulk.clearTitle'));
   clearButton.setAttribute('data-tend-recur-bulk-clear', '');
   bulkPick.append(allButton, clearButton);
   bulkHead.append(bulkCount, bulkPick);
 
-  const bulkActions = doc.createElement('div');
+  const bulkActions = createDivIn(doc);
   bulkActions.className = 'tend-rbulk-acts';
-  const pauseButton = miniButton(doc, '暂停', '批量暂停选中的循环任务');
+  const pauseButton = miniButton(doc, t('recur.pause'), t('recur.bulk.pauseTitle'));
   pauseButton.setAttribute('data-tend-recur-bulk-pause', '');
-  const resumeButton = miniButton(doc, '恢复', '批量恢复选中的循环任务');
+  const resumeButton = miniButton(doc, t('recur.resume'), t('recur.bulk.resumeTitle'));
   resumeButton.setAttribute('data-tend-recur-bulk-resume', '');
-  const deleteButton = miniButton(doc, '删除', '批量删除选中的循环任务');
+  const deleteButton = miniButton(doc, t('common.delete'), t('recur.bulk.deleteSelectedTitle'));
   deleteButton.classList.add('tend-rbulk-danger');
   deleteButton.setAttribute('data-tend-recur-bulk-delete', '');
-  const exitButton = miniButton(doc, '退出', '退出批量模式');
+  const exitButton = miniButton(doc, t('recur.bulk.exitShort'), t('recur.bulk.exitTitle'));
   exitButton.setAttribute('data-tend-recur-bulk-exit', '');
   bulkActions.append(pauseButton, resumeButton, deleteButton, exitButton);
 
-  const bulkHint = doc.createElement('div');
+  const bulkHint = createDivIn(doc);
   bulkHint.className = 'tend-rbulk-hint';
-  bulkHint.textContent = '暂停 / 恢复只作用于选中项；删除先确认再进回收站。';
+  bulkHint.textContent = t('recur.bulk.hint');
 
   bulkBar.append(bulkHead, bulkActions, bulkHint);
 
   side.append(sideHead, filters, bulkBar, list);
 
-  const main = doc.createElement('div');
+  const main = createDivIn(doc);
   main.className = 'tend-pjmain tend-recur-main';
 
-  const expandButton = doc.createElement('button');
+  const expandButton = createElIn(doc, 'button');
   expandButton.type = 'button';
   expandButton.className = 'tend-pj-expand';
-  setIconText(expandButton, RULE_ICON, '循环任务');
+  setIconText(expandButton, RULE_ICON, t('recur.title'));
   expandButton.hidden = true;
   expandButton.setAttribute('data-tend-recur-expand', '');
   expandButton.addEventListener('click', () => setSidebar(true));
 
-  const body = doc.createElement('div');
+  const body = createDivIn(doc);
   body.className = 'tend-recur-body';
   main.append(expandButton, body);
 
@@ -262,7 +264,7 @@ export const render: ViewRenderer = (container, ctx) => {
     side.hidden = !visible;
     expandButton.hidden = visible;
     collapseButton.setAttribute('aria-expanded', visible ? 'true' : 'false');
-    collapseButton.setAttribute('title', visible ? '折叠循环任务列表' : '展开循环任务列表');
+    collapseButton.setAttribute('title', visible ? t('recur.collapse') : t('recur.expand'));
   }
   collapseButton.addEventListener('click', () => setSidebar(!state.sidebar));
   addButton.addEventListener('click', () => openCreateModal());
@@ -277,9 +279,9 @@ export const render: ViewRenderer = (container, ctx) => {
     bulkButton.setAttribute('aria-pressed', on ? 'true' : 'false');
     bulkButton.setAttribute(
       'title',
-      on ? '退出批量操作' : '批量操作',
+      on ? t('recur.bulk.exit') : t('recur.bulk.title'),
     );
-    bulkButton.setAttribute('aria-label', on ? '退出批量操作' : '批量操作');
+    bulkButton.setAttribute('aria-label', on ? t('recur.bulk.exit') : t('recur.bulk.title'));
     side.classList.toggle('tend-recur-bulk-mode', on);
     if (!state.loaded) return;
     paint();
@@ -305,12 +307,12 @@ export const render: ViewRenderer = (container, ctx) => {
   async function bulkSetStatus(status: RecurrenceStatus): Promise<void> {
     const repo = repository();
     if (!repo) {
-      toast('数据源未就绪，暂时无法批量修改');
+      toast(t('recur.toast.repoBulkStatus'));
       return;
     }
     const chosen = state.rules.filter((rule) => state.selected.has(rule.id));
     if (!chosen.length) {
-      toast('请先选择要批量操作的循环任务');
+      toast(t('recur.toast.selectFirst'));
       return;
     }
     const targets = rulesNeedingStatus(state.rules, state.selected, status);
@@ -328,7 +330,7 @@ export const render: ViewRenderer = (container, ctx) => {
       status === 'paused' ? 'pause' : 'resume',
       bulkOutcome(done, chosen.length - targets.length, failed),
     );
-    toast(failed > 0 ? `${message}，请稍后重试` : message);
+    toast(failed > 0 ? t('recur.bulk.withRetry', { message }) : message);
     state.selected.clear();
     await refresh();
   }
@@ -337,18 +339,18 @@ export const render: ViewRenderer = (container, ctx) => {
   async function bulkDelete(): Promise<void> {
     const repo = repository();
     if (!repo) {
-      toast('数据源未就绪，暂时无法批量删除');
+      toast(t('recur.toast.repoBulkDelete'));
       return;
     }
     const chosen = state.rules.filter((rule) => state.selected.has(rule.id));
     if (!chosen.length) {
-      toast('请先选择要批量操作的循环任务');
+      toast(t('recur.toast.selectFirst'));
       return;
     }
     const confirmed = await ctx.confirm({
-      title: '批量删除循环任务',
+      title: t('recur.bulk.deleteTitle'),
       message: bulkDeleteMessage(chosen.map((rule) => rule.title ?? '')),
-      confirmLabel: '删除',
+      confirmLabel: t('common.delete'),
       danger: true,
     });
     if (!confirmed) return;
@@ -363,8 +365,8 @@ export const render: ViewRenderer = (container, ctx) => {
       }
     }
     state.selected.clear();
-    if (done > 0) toast(`已将 ${done} 条循环任务移入回收站`);
-    if (failed > 0) toast(`有 ${failed} 条删除失败，请稍后重试`);
+    if (done > 0) toast(t('recur.toast.bulkDeleted', { count: done }));
+    if (failed > 0) toast(t('recur.toast.bulkDeleteFailed', { count: failed }));
     await refresh();
   }
 
@@ -399,7 +401,7 @@ export const render: ViewRenderer = (container, ctx) => {
       for (const id of [...state.selected]) if (!alive.has(id)) state.selected.delete(id);
       paint();
     } catch (error) {
-      if (!state.disposed) toast(`循环任务加载失败：${(error as Error).message}`);
+      if (!state.disposed) toast(t('recur.toast.loadFailed', { error: (error as Error).message }));
     } finally {
       state.loading = false;
       if (state.pendingReload && !state.disposed) {
@@ -436,7 +438,7 @@ export const render: ViewRenderer = (container, ctx) => {
     const ids = new Set(state.rules.map((rule) => rule.id));
     for (const id of [...state.selected]) if (!ids.has(id)) state.selected.delete(id);
     const count = visible.filter((rule) => state.selected.has(rule.id)).length;
-    bulkCount.textContent = `已选 ${count} / ${visible.length}`;
+    bulkCount.textContent = t('recur.bulk.count', { count, total: visible.length });
     const none = count === 0;
     pauseButton.disabled = none;
     resumeButton.disabled = none;
@@ -463,22 +465,22 @@ export const render: ViewRenderer = (container, ctx) => {
 
   /** 真空库空态（F-112） vs 筛选空态（F-113）。 */
   function buildEmpty(): HTMLElement {
-    const box = doc.createElement('div');
+    const box = createDivIn(doc);
     box.className = 'tend-rempty';
-    const icon = doc.createElement('div');
+    const icon = createDivIn(doc);
     icon.className = 'tend-rempty-ico';
     setIcon(icon, CALENDAR_ICON);
-    const text = doc.createElement('div');
+    const text = createDivIn(doc);
     text.className = 'tend-rempty-text';
     const trulyEmpty = state.rules.length === 0;
-    text.textContent = trulyEmpty ? '暂无循环任务' : '该分类下暂无循环任务';
+    text.textContent = trulyEmpty ? t('recur.empty.library') : t('recur.empty.filter');
     box.append(icon, text);
     if (trulyEmpty) {
-      const button = doc.createElement('button');
+      const button = createElIn(doc, 'button');
       button.type = 'button';
       button.className = 'tend-rempty-btn';
       button.setAttribute('data-tend-recur-create', '');
-      button.textContent = '创建第一个循环任务';
+      button.textContent = t('recur.empty.create');
       button.addEventListener('click', () => openCreateModal());
       box.appendChild(button);
     }
@@ -487,7 +489,7 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   function buildCard(rule: RecurrenceRule, day: string): HTMLElement {
-    const card = doc.createElement('article');
+    const card = createElIn(doc, 'article');
     card.className = 'tend-rcard';
     card.setAttribute('data-tend-recur-rule', rule.id);
     card.setAttribute('role', 'listitem');
@@ -496,11 +498,11 @@ export const render: ViewRenderer = (container, ctx) => {
     if (rule.id === state.selectedId && !state.bulk) card.classList.add('tend-on');
     if (picked) card.classList.add('tend-picked');
 
-    const titleRow = doc.createElement('div');
+    const titleRow = createDivIn(doc);
     titleRow.className = 'tend-rcard-title';
     if (state.bulk) {
       // 批量模式：卡片头部出现勾选框，语义上是 checkbox，可键盘操作
-      const box = doc.createElement('span');
+      const box = createSpanIn(doc);
       box.className = 'tend-rpick';
       box.setAttribute('aria-hidden', 'true');
       box.textContent = picked ? '✓' : '';
@@ -508,32 +510,32 @@ export const render: ViewRenderer = (container, ctx) => {
       card.setAttribute('aria-checked', picked ? 'true' : 'false');
       titleRow.appendChild(box);
     }
-    const icon = doc.createElement('span');
+    const icon = createSpanIn(doc);
     icon.className = 'tend-rcard-ico';
     setIcon(icon, RULE_ICON);
-    const name = doc.createElement('span');
+    const name = createSpanIn(doc);
     name.className = 'tend-rcard-name';
-    name.textContent = rule.title?.trim() || '未命名循环任务';
+    name.textContent = rule.title?.trim() || t('recur.untitled');
     titleRow.append(icon, name);
 
-    const metaRow = doc.createElement('div');
+    const metaRow = createDivIn(doc);
     metaRow.className = 'tend-rcard-meta';
     metaRow.appendChild(buildStatusBadge(rule, day));
-    const expression = doc.createElement('span');
+    const expression = createSpanIn(doc);
     expression.className = 'tend-rcard-expr';
-    expression.textContent = rule.expression || '未设置表达式';
+    expression.textContent = rule.expression || t('recur.expression.empty');
     metaRow.appendChild(expression);
 
-    const footRow = doc.createElement('div');
+    const footRow = createDivIn(doc);
     footRow.className = 'tend-rcard-meta';
-    const remaining = doc.createElement('span');
+    const remaining = createSpanIn(doc);
     remaining.className = 'tend-rcard-remaining';
     remaining.setAttribute('data-tend-recur-remaining', rule.id);
     remaining.textContent = remainingLabel(rule.nextRun, day);
-    const dot = doc.createElement('span');
+    const dot = createSpanIn(doc);
     dot.className = 'tend-rcard-dot';
     dot.textContent = '·';
-    const completed = doc.createElement('span');
+    const completed = createSpanIn(doc);
     completed.className = 'tend-rcard-completed';
     completed.textContent = completionLabel(rule);
     footRow.append(remaining, dot, completed);
@@ -558,16 +560,22 @@ export const render: ViewRenderer = (container, ctx) => {
     card.setAttribute(
       'aria-label',
       state.bulk
-        ? `${name.textContent}，${picked ? '已选中' : '未选中'}`
-        : `${name.textContent}，${recurrenceStatusLabel(rule.status)}，${remainingLabel(rule.nextRun, day)}`,
+        ? t(picked ? 'recur.aria.cardSelected' : 'recur.aria.cardUnselected', {
+            name: name.textContent ?? '',
+          })
+        : t('recur.aria.card', {
+            name: name.textContent ?? '',
+            status: recurrenceStatusLabel(rule.status),
+            remaining: remainingLabel(rule.nextRun, day),
+          }),
     );
     return card;
   }
 
   function buildStatusBadge(rule: RecurrenceRule, day: string): HTMLElement {
-    const badge = doc.createElement('span');
+    const badge = createSpanIn(doc);
     badge.className = 'tend-rbadge';
-    badge.setAttribute('data-tend-recur-status', ruleStatusLabel(rule, day) === '已结束' ? 'ended' : rule.status);
+    badge.setAttribute('data-tend-recur-status', isRuleEnded(rule, day) ? 'ended' : rule.status);
     badge.textContent = ruleStatusLabel(rule, day);
     return badge;
   }
@@ -588,139 +596,139 @@ export const render: ViewRenderer = (container, ctx) => {
 
   /** 批量模式下的右侧说明（F-110）：不显示单条详情，避免误操作。 */
   function buildBulkBlank(): HTMLElement {
-    const box = doc.createElement('div');
+    const box = createDivIn(doc);
     box.className = 'tend-rblank';
     box.setAttribute('data-tend-recur-bulkblank', '');
-    const field = doc.createElement('div');
+    const field = createDivIn(doc);
     field.className = 'tend-rblank-ico';
     setIcon(field, FOLDER_ICON);
-    const heading = doc.createElement('h4');
+    const heading = createElIn(doc, 'h4');
     heading.className = 'tend-rblank-title';
-    heading.textContent = '批量操作';
-    const hint = doc.createElement('p');
+    heading.textContent = t('recur.bulk.title');
+    const hint = createElIn(doc, 'p');
     hint.className = 'tend-rblank-hint';
-    hint.textContent = '在左侧勾选循环任务，然后暂停、恢复或删除。删除会先二次确认。';
+    hint.textContent = t('recur.bulk.blankHint');
     box.append(field, heading, hint);
     return box;
   }
 
   /** 右侧空态（F-122）。 */
   function buildBlank(): HTMLElement {
-    const box = doc.createElement('div');
+    const box = createDivIn(doc);
     box.className = 'tend-rblank';
     box.setAttribute('data-tend-recur-blank', '');
-    const field = doc.createElement('div');
+    const field = createDivIn(doc);
     field.className = 'tend-rblank-ico';
     setIcon(field, FOLDER_ICON);
-    const heading = doc.createElement('h4');
+    const heading = createElIn(doc, 'h4');
     heading.className = 'tend-rblank-title';
-    heading.textContent = '选择一个循环任务开始';
-    const hint = doc.createElement('p');
+    heading.textContent = t('recur.blank.title');
+    const hint = createElIn(doc, 'p');
     hint.className = 'tend-rblank-hint';
-    hint.textContent = '从左侧列表中选择循环任务';
+    hint.textContent = t('recur.blank.hint');
     box.append(field, heading, hint);
     return box;
   }
 
   function buildDetail(rule: RecurrenceRule, day: string): HTMLElement {
-    const detail = doc.createElement('div');
+    const detail = createDivIn(doc);
     detail.className = 'tend-rdet';
     detail.setAttribute('data-tend-recur-detail', rule.id);
 
-    const heading = doc.createElement('h3');
+    const heading = createElIn(doc, 'h3');
     heading.className = 'tend-rdet-title';
-    const headIcon = doc.createElement('span');
+    const headIcon = createSpanIn(doc);
     headIcon.className = 'tend-rdet-ico';
     setIcon(headIcon, RULE_ICON);
-    const headText = doc.createElement('span');
-    headText.textContent = rule.title?.trim() || '未命名循环任务';
+    const headText = createSpanIn(doc);
+    headText.textContent = rule.title?.trim() || t('recur.untitled');
     heading.append(headIcon, headText, buildStatusBadge(rule, day));
 
     // 三卡（F-116）：重复规则 / 目标时间 / 下次执行
-    const grid = doc.createElement('div');
+    const grid = createDivIn(doc);
     grid.className = 'tend-rgrid';
     grid.append(
-      buildBox('重复规则', ruleExpressionLabel(rule)),
-      buildBox('目标时间', estimateLabel(rule.estimatedMinutes)),
-      buildBox('下次执行', `${formatRuleDate(rule.nextRun)} · ${remainingLabel(rule.nextRun, day)}`),
+      buildBox(t('recur.box.expression'), ruleExpressionLabel(rule)),
+      buildBox(t('recur.box.estimate'), estimateLabel(rule.estimatedMinutes)),
+      buildBox(t('recur.field.nextRun'), `${formatRuleDate(rule.nextRun)} · ${remainingLabel(rule.nextRun, day)}`),
     );
 
     // 完成情况（F-117）：只有真实完成次数，不编造总次数与百分比
-    const progress = doc.createElement('div');
+    const progress = createDivIn(doc);
     progress.className = 'tend-rbox tend-rbox-progress';
-    const progressLabel = doc.createElement('div');
+    const progressLabel = createDivIn(doc);
     progressLabel.className = 'tend-rbox-k';
     const count = completedCount(rule);
     progressLabel.textContent =
-      count > 0 ? `完成情况 · 已完成 ${count} 次` : '完成情况 · 尚无完成记录';
-    const progressHint = doc.createElement('div');
+      count > 0 ? t('recur.progress.count', { count }) : t('recur.progress.none');
+    const progressHint = createDivIn(doc);
     progressHint.className = 'tend-rbox-note';
     progressHint.textContent = count > 0
-      ? '规则笔记只记录已生成并完成的次数，没有计划总次数，因此不显示百分比。'
-      : '这条规则还没有已完成的实例，生成后会在规则笔记里累计次数。';
+      ? t('recur.progress.hintCount')
+      : t('recur.progress.hintNone');
     progress.append(progressLabel, progressHint);
 
     // 规则字段（F-118）：中文标签 + 真实值
-    const fields = doc.createElement('div');
+    const fields = createDivIn(doc);
     fields.className = 'tend-rfields';
     for (const field of ruleFields(rule, day)) {
-      const chip = doc.createElement('span');
+      const chip = createSpanIn(doc);
       chip.className = 'tend-rfield';
       chip.setAttribute('data-tend-recur-field', field.key);
-      chip.textContent = `${field.label}：${field.value}`;
+      chip.textContent = t('recur.field.pair', { label: field.label, value: field.value });
       fields.appendChild(chip);
     }
 
     // 备注（F-119）：规则笔记正文即备注，没有正文时说明暂无
-    const note = doc.createElement('div');
+    const note = createDivIn(doc);
     note.className = 'tend-rbox tend-rbox-note';
-    const noteLabel = doc.createElement('div');
+    const noteLabel = createDivIn(doc);
     noteLabel.className = 'tend-rbox-k';
-    noteLabel.textContent = '备注';
-    const noteText = doc.createElement('div');
+    noteLabel.textContent = t('recur.note.label');
+    const noteText = createDivIn(doc);
     noteText.className = 'tend-rbox-v tend-rbox-note-text';
-    noteText.textContent = rule.note?.trim() || '暂无备注（写在规则笔记正文里会显示在这里）';
+    noteText.textContent = rule.note?.trim() || t('recur.note.empty');
     note.append(noteLabel, noteText);
 
     // 动作（F-120 暂停 / 恢复，F-121 删除）
-    const actions = doc.createElement('div');
+    const actions = createDivIn(doc);
     actions.className = 'tend-ractions';
-    const toggle = doc.createElement('button');
+    const toggle = createElIn(doc, 'button');
     toggle.type = 'button';
     toggle.className = 'tend-rbtn';
     toggle.setAttribute('data-tend-recur-toggle', '');
-    toggle.textContent = rule.status === 'active' ? '暂停' : '恢复';
+    toggle.textContent = rule.status === 'active' ? t('recur.pause') : t('recur.resume');
     toggle.addEventListener('click', () => void toggleStatus(rule));
 
-    const skip = doc.createElement('button');
+    const skip = createElIn(doc, 'button');
     skip.type = 'button';
     skip.className = 'tend-rbtn';
     skip.setAttribute('data-tend-recur-skip', '');
-    skip.textContent = '跳过本次';
+    skip.textContent = t('recur.skip');
     const skipAllowed = canSkipRule(rule, day);
     skip.disabled = !skipAllowed;
     skip.setAttribute(
       'title',
       skipAllowed
-        ? '跳过下一次，规则继续'
+        ? t('recur.skip.title')
         : rule.status !== 'active'
-          ? '已暂停的规则不能跳过本次'
-          : '规则已结束，没有可跳过的本次',
+          ? t('recur.skip.disabledPaused')
+          : t('recur.skip.disabledEnded'),
     );
     skip.addEventListener('click', () => void skipOccurrence(rule));
 
-    const endEdit = doc.createElement('button');
+    const endEdit = createElIn(doc, 'button');
     endEdit.type = 'button';
     endEdit.className = 'tend-rbtn';
     endEdit.setAttribute('data-tend-recur-end-edit', '');
-    endEdit.textContent = rule.endDate ? '修改结束日期' : '设置结束日期';
+    endEdit.textContent = rule.endDate ? t('recur.endDate.edit') : t('recur.endDate.set');
     endEdit.addEventListener('click', () => openEndDateModal(rule));
 
-    const remove = doc.createElement('button');
+    const remove = createElIn(doc, 'button');
     remove.type = 'button';
     remove.className = 'tend-rbtn tend-rbtn-danger';
     remove.setAttribute('data-tend-recur-delete', '');
-    remove.textContent = '删除';
+    remove.textContent = t('common.delete');
     remove.addEventListener('click', () => void confirmDelete(rule));
 
     actions.append(toggle, skip, endEdit, remove);
@@ -742,32 +750,31 @@ export const render: ViewRenderer = (container, ctx) => {
     row: HTMLLabelElement;
     input: HTMLInputElement;
   } {
-    const row = doc.createElement('label');
+    const row = createElIn(doc, 'label');
     row.className = 'tend-rswitch';
-    const input = doc.createElement('input');
+    const input = createElIn(doc, 'input');
     input.type = 'checkbox';
     input.checked = options.checked;
     input.setAttribute(options.testId, '');
-    input.setAttribute('aria-label', '下次按完成日计算');
-    const text = doc.createElement('span');
+    input.setAttribute('aria-label', t('recur.whenDone.label'));
+    const text = createSpanIn(doc);
     text.className = 'tend-rswitch-text';
-    const title = doc.createElement('b');
-    title.textContent = '下次按完成日计算';
-    const hint = doc.createElement('small');
-    hint.textContent =
-      '勾选后，下一次日期从完成那天起算；漏做时不会在过去堆积多条。默认按计划日补齐到今天。';
+    const title = createElIn(doc, 'b');
+    title.textContent = t('recur.whenDone.label');
+    const hint = createElIn(doc, 'small');
+    hint.textContent = t('recur.whenDone.hint');
     text.append(title, hint);
     row.append(input, text);
     return { row, input };
   }
 
   function buildBox(label: string, value: string): HTMLElement {
-    const box = doc.createElement('div');
+    const box = createDivIn(doc);
     box.className = 'tend-rbox';
-    const key = doc.createElement('div');
+    const key = createDivIn(doc);
     key.className = 'tend-rbox-k';
     key.textContent = label;
-    const text = doc.createElement('div');
+    const text = createDivIn(doc);
     text.className = 'tend-rbox-v';
     text.textContent = value;
     box.append(key, text);
@@ -776,22 +783,22 @@ export const render: ViewRenderer = (container, ctx) => {
 
   // ---- 新建（F-110 `＋` / F-112 主按钮 / F-114）：真写入规则 md ----
   function openCreateModal(): void {
-    const form = doc.createElement('div');
+    const form = createDivIn(doc);
     form.className = 'tend-pjform';
 
-    const titleInput = textInput(doc, '循环任务名称', '例如：每周复盘');
+    const titleInput = textInput(doc, t('recur.form.title'), t('recur.form.titlePlaceholder'));
 
     // 频率点选（每天 / 每周 / 每月 / 每季 / 每年）：映射成现有解析器接受的英文表达式，
     // 不再给用户英文自由输入。默认「每天」，填个标题就能创建。
     let frequency: RecurFrequencyId = 'day';
-    const frequencyGroup = doc.createElement('div');
+    const frequencyGroup = createDivIn(doc);
     frequencyGroup.className = 'tend-recur-freq';
     frequencyGroup.setAttribute('role', 'radiogroup');
-    frequencyGroup.setAttribute('aria-label', '循环频率');
+    frequencyGroup.setAttribute('aria-label', t('recur.form.frequency'));
     frequencyGroup.setAttribute('data-tend-recur-freq-group', '');
     const frequencyButtons = new Map<RecurFrequencyId, HTMLButtonElement>();
     for (const option of RECUR_FREQUENCIES) {
-      const button = doc.createElement('button');
+      const button = createElIn(doc, 'button');
       button.type = 'button';
       button.className = 'tend-recur-freqbtn';
       button.setAttribute('role', 'radio');
@@ -812,11 +819,11 @@ export const render: ViewRenderer = (container, ctx) => {
       });
     };
 
-    const statusSelect = doc.createElement('select');
+    const statusSelect = createElIn(doc, 'select');
     statusSelect.className = 'tend-pjselect';
-    statusSelect.setAttribute('aria-label', '初始状态');
+    statusSelect.setAttribute('aria-label', t('recur.form.initialStatus'));
     for (const status of ['active', 'paused'] as const) {
-      const option = doc.createElement('option');
+      const option = createElIn(doc, 'option');
       option.value = status;
       option.textContent = recurrenceStatusLabel(status);
       statusSelect.appendChild(option);
@@ -824,7 +831,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
     const startPicker = createDatePicker({
       doc,
-      label: '开始日期',
+      label: t('recur.field.start'),
       value: today(),
       today: today(),
       inputClass: 'tend-pjdate',
@@ -833,7 +840,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
     const endPicker = createDatePicker({
       doc,
-      label: '结束日期',
+      label: t('recur.field.end'),
       value: '',
       today: today(),
       clearable: true,
@@ -849,42 +856,41 @@ export const render: ViewRenderer = (container, ctx) => {
     const whenDoneRow = whenDone.row;
     const whenDoneInput = whenDone.input;
 
-    const estimateInput = textInput(doc, '估时（分钟）', '例如：30');
+    const estimateInput = textInput(doc, t('recur.form.estimate'), t('recur.form.estimatePlaceholder'));
     estimateInput.setAttribute('inputmode', 'numeric');
     estimateInput.spellcheck = false;
 
-    const row = doc.createElement('div');
+    const row = createDivIn(doc);
     row.className = 'tend-pjform-row tend-rform-row3';
     row.append(
-      field(doc, '初始状态', statusSelect),
-      dateField(doc, '开始日期', startPicker),
-      dateField(doc, '结束日期（可选）', endPicker),
+      field(doc, t('recur.form.initialStatus'), statusSelect),
+      dateField(doc, t('recur.field.start'), startPicker),
+      dateField(doc, t('recur.form.endOptional'), endPicker),
     );
 
-    const hint = doc.createElement('p');
+    const hint = createElIn(doc, 'p');
     hint.className = 'tend-rform-hint';
-    hint.textContent =
-      '点选频率即可：每周 / 每月 / 每年会按开始日期推导星期与日期。规则保存为 Tend/循环 下的一篇笔记。';
+    hint.textContent = t('recur.form.hint');
 
     form.append(
-      field(doc, '循环任务名称', titleInput),
-      field(doc, '循环频率', frequencyGroup),
+      field(doc, t('recur.form.title'), titleInput),
+      field(doc, t('recur.form.frequency'), frequencyGroup),
       row,
       whenDoneRow,
-      field(doc, '估时（分钟，可选）', estimateInput),
+      field(doc, t('recur.form.estimateOptional'), estimateInput),
       hint,
     );
     paintFrequency();
 
     ctx.openModal({
-      title: '新建循环任务',
-      subtitle: '保存到 Tend/循环',
+      title: t('recur.create'),
+      subtitle: t('recur.form.subtitle'),
       width: 520,
       body: form,
       buttons: [
-        { label: '取消' },
+        { label: t('common.cancel') },
         {
-          label: '创建',
+          label: t('recur.createButton'),
           primary: true,
           onClick: async () => {
             const baseExpression =
@@ -907,7 +913,7 @@ export const render: ViewRenderer = (container, ctx) => {
             }
             const repo = repository();
             if (!repo) {
-              toast('数据源未就绪，暂时无法创建');
+              toast(t('recur.toast.repoCreate'));
               return false;
             }
             try {
@@ -925,11 +931,11 @@ export const render: ViewRenderer = (container, ctx) => {
               if (state.filter === 'today' && created.nextRun !== today()) state.filter = 'all';
               if (state.filter === 'paused' && created.status !== 'paused') state.filter = 'all';
               if (state.filter === 'active' && created.status !== 'active') state.filter = 'all';
-              toast(`已创建循环任务「${created.title ?? result.draft.title}」`);
+              toast(t('recur.toast.created', { title: created.title ?? result.draft.title }));
               await refresh();
               return true;
             } catch (error) {
-              toast(`创建失败：${(error as Error).message}`);
+              toast(t('recur.toast.createFailed', { error: (error as Error).message }));
               return false;
             }
           },
@@ -942,33 +948,34 @@ export const render: ViewRenderer = (container, ctx) => {
   async function skipOccurrence(rule: RecurrenceRule): Promise<void> {
     const repo = repository();
     if (!repo) {
-      toast('数据源未就绪，暂时无法跳过');
+      toast(t('recur.toast.repoSkip'));
       return;
     }
     if (typeof repo.skipRecurrenceOccurrence !== 'function') {
-      toast('当前数据源暂不支持跳过本次');
+      toast(t('recur.toast.skipUnsupported'));
       return;
     }
     const confirmed = await ctx.confirm({
-      title: '跳过本次',
-      message:
-        `将跳过 ${formatRuleDate(rule.nextRun)} 这一次，规则继续；` +
-        '已完成的实例不会改动。',
-      confirmLabel: '跳过本次',
+      title: t('recur.skip'),
+      message: t('recur.skip.message', { date: formatRuleDate(rule.nextRun) }),
+      confirmLabel: t('recur.skip'),
     });
     if (!confirmed) return;
     try {
       const result = await repo.skipRecurrenceOccurrence(rule.id, today());
       if (result.ended || !result.nextDate) {
-        toast(`已跳过 ${formatRuleDate(result.skippedDate)}，规则已结束`);
+        toast(t('recur.toast.skippedEnded', { date: formatRuleDate(result.skippedDate) }));
       } else {
         toast(
-          `已跳过 ${formatRuleDate(result.skippedDate)}，下一次：${formatRuleDate(result.nextDate)}`,
+          t('recur.toast.skippedNext', {
+            date: formatRuleDate(result.skippedDate),
+            next: formatRuleDate(result.nextDate),
+          }),
         );
       }
       await refresh();
     } catch (error) {
-      toast(`跳过失败：${(error as Error).message}`);
+      toast(t('recur.toast.skipFailed', { error: (error as Error).message }));
       await refresh();
     }
   }
@@ -977,32 +984,32 @@ export const render: ViewRenderer = (container, ctx) => {
   async function setWhenDone(rule: RecurrenceRule, whenDone: boolean): Promise<void> {
     const repo = repository();
     if (!repo) {
-      toast('数据源未就绪，暂时无法保存');
+      toast(t('recur.toast.repoSave'));
       await refresh();
       return;
     }
     if (typeof repo.setRecurrenceWhenDone !== 'function') {
-      toast('当前数据源暂不支持修改此项');
+      toast(t('recur.toast.whenDoneUnsupported'));
       await refresh();
       return;
     }
     try {
       await repo.setRecurrenceWhenDone(rule.id, whenDone);
-      toast(whenDone ? '已改为按完成日计算下一次' : '已改为按计划日补齐到今天');
+      toast(whenDone ? t('recur.toast.whenDoneOn') : t('recur.toast.whenDoneOff'));
       await refresh();
     } catch (error) {
-      toast(`保存失败：${(error as Error).message}`);
+      toast(t('recur.toast.saveFailed', { error: (error as Error).message }));
       await refresh();
     }
   }
 
   // ---- 结束日期：给已有规则补上 / 修改 / 清空 ----
   function openEndDateModal(rule: RecurrenceRule): void {
-    const form = doc.createElement('div');
+    const form = createDivIn(doc);
     form.className = 'tend-pjform';
     const picker = createDatePicker({
       doc,
-      label: '结束日期',
+      label: t('recur.field.end'),
       value: rule.endDate ?? '',
       today: today(),
       clearable: true,
@@ -1010,44 +1017,43 @@ export const render: ViewRenderer = (container, ctx) => {
       inputAttributes: { 'data-tend-recur-end-edit-input': '' },
       clearAttributes: { 'data-tend-recur-end-edit-clear': '' },
     });
-    const hint = doc.createElement('p');
+    const hint = createElIn(doc, 'p');
     hint.className = 'tend-rform-hint';
-    hint.textContent =
-      '留空表示没有结束日；结束日当天仍可生成实例，晚于结束日的实例不会再写出。只改结束日期，不改频率和开始日期。';
-    form.append(dateField(doc, '结束日期（可清空）', picker), hint);
+    hint.textContent = t('recur.endDate.hint');
+    form.append(dateField(doc, t('recur.endDate.labelClearable'), picker), hint);
 
     const modal = ctx.openModal({
-      title: rule.endDate ? '修改结束日期' : '设置结束日期',
-      subtitle: '规则继续按现有频率生成',
+      title: rule.endDate ? t('recur.endDate.edit') : t('recur.endDate.set'),
+      subtitle: t('recur.endDate.subtitle'),
       width: 420,
       body: form,
       buttons: [
-        { label: '取消' },
+        { label: t('common.cancel') },
         {
-          label: '保存',
+          label: t('common.save'),
           primary: true,
           onClick: async () => {
             const value = picker.getValue().trim();
             if (value && !parseDate(value)) {
-              toast('结束日期格式应为 YYYY-MM-DD');
+              toast(t('recur.validate.endFormat'));
               return false;
             }
             if (value && rule.startDate && value < rule.startDate) {
-              toast('结束日期不能早于开始日期');
+              toast(t('recur.validate.endBeforeStart'));
               return false;
             }
             const repo = repository();
             if (!repo) {
-              toast('数据源未就绪，暂时无法保存');
+              toast(t('recur.toast.repoSave'));
               return false;
             }
             try {
               await repo.updateRecurrenceRule(rule.id, { endDate: value });
-              toast(value ? '已设置结束日期' : '已清除结束日期');
+              toast(value ? t('recur.toast.endSet') : t('recur.toast.endCleared'));
               await refresh();
               return true;
             } catch (error) {
-              toast(`结束日期保存失败：${(error as Error).message}`);
+              toast(t('recur.toast.endSaveFailed', { error: (error as Error).message }));
               return false;
             }
           },
@@ -1064,10 +1070,10 @@ export const render: ViewRenderer = (container, ctx) => {
     const next: RecurrenceStatus = rule.status === 'active' ? 'paused' : 'active';
     try {
       await repo.updateRecurrenceRule(rule.id, { status: next });
-      toast(next === 'active' ? '循环任务已恢复' : '循环任务已暂停');
+      toast(next === 'active' ? t('recur.toast.resumed') : t('recur.toast.paused'));
       await refresh();
     } catch (error) {
-      toast(`状态切换失败：${(error as Error).message}`);
+      toast(t('recur.toast.statusFailed', { error: (error as Error).message }));
       await refresh();
     }
   }
@@ -1075,9 +1081,9 @@ export const render: ViewRenderer = (container, ctx) => {
   // ---- 删除（F-121）：二次确认 + 回收站 ----
   async function confirmDelete(rule: RecurrenceRule): Promise<void> {
     const confirmed = await ctx.confirm({
-      title: '删除循环任务',
-      message: `确定删除「${rule.title ?? '未命名循环任务'}」？规则笔记会移入回收站，已生成的实例任务行保持不变。`,
-      confirmLabel: '删除',
+      title: t('recur.delete.title'),
+      message: t('recur.delete.message', { title: rule.title ?? t('recur.untitled') }),
+      confirmLabel: t('common.delete'),
       danger: true,
     });
     if (!confirmed) return;
@@ -1086,10 +1092,10 @@ export const render: ViewRenderer = (container, ctx) => {
     try {
       await repo.deleteRecurrenceRule(rule.id);
       if (state.selectedId === rule.id) state.selectedId = null;
-      toast('循环任务已移入回收站');
+      toast(t('recur.toast.deleted'));
       await refresh();
     } catch (error) {
-      toast(`删除失败：${(error as Error).message}`);
+      toast(t('recur.toast.deleteFailed', { error: (error as Error).message }));
       await refresh();
     }
   }
@@ -1123,7 +1129,7 @@ function iconButton(
   label: string,
   inner: string,
 ): HTMLButtonElement {
-  const button = doc.createElement('button');
+  const button = createElIn(doc, 'button');
   button.type = 'button';
   button.className = className;
   button.setAttribute('title', label);
@@ -1137,7 +1143,7 @@ function iconButton(
 }
 
 function miniButton(doc: Document, label: string, title: string): HTMLButtonElement {
-  const button = doc.createElement('button');
+  const button = createElIn(doc, 'button');
   button.type = 'button';
   button.className = 'tend-rbulk-btn';
   button.textContent = label;
@@ -1147,9 +1153,9 @@ function miniButton(doc: Document, label: string, title: string): HTMLButtonElem
 
 /** 日期字段：label 指向真正承载值的输入框，而不是选择器外壳。 */
 function dateField(doc: Document, label: string, picker: DatePickerHandle): HTMLElement {
-  const wrap = doc.createElement('div');
+  const wrap = createDivIn(doc);
   wrap.className = 'tend-pjfield';
-  const text = doc.createElement('label');
+  const text = createElIn(doc, 'label');
   text.className = 'tend-pjfield-label';
   text.textContent = label;
   const id = `tend-rule-date-${Math.random().toString(36).slice(2, 8)}`;
@@ -1160,9 +1166,9 @@ function dateField(doc: Document, label: string, picker: DatePickerHandle): HTML
 }
 
 function field(doc: Document, label: string, control: HTMLElement): HTMLElement {
-  const wrap = doc.createElement('div');
+  const wrap = createDivIn(doc);
   wrap.className = 'tend-pjfield';
-  const text = doc.createElement('label');
+  const text = createElIn(doc, 'label');
   text.className = 'tend-pjfield-label';
   text.textContent = label;
   const id = `tend-rule-field-${Math.random().toString(36).slice(2, 8)}`;
@@ -1173,7 +1179,7 @@ function field(doc: Document, label: string, control: HTMLElement): HTMLElement 
 }
 
 function textInput(doc: Document, label: string, placeholder: string): HTMLInputElement {
-  const input = doc.createElement('input');
+  const input = createElIn(doc, 'input');
   input.type = 'text';
   input.className = 'tend-pjtext';
   input.placeholder = placeholder;

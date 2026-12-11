@@ -1084,7 +1084,7 @@ function setDescription(raw: string, description: string | null | undefined): st
   if (!tokens.length) return insertToken(raw, parsed, `📝「${encoded}」`);
   const [first, ...rest] = tokens;
   const edits = [
-    { start: first!.valueStart, end: first!.valueEnd, text: encoded },
+    { start: first.valueStart, end: first.valueEnd, text: encoded },
     ...rest.map((token) => ({ ...tokenRemovalRange(parsed, token), text: '' })),
   ];
   return applyEdits(raw, edits);
@@ -1100,7 +1100,7 @@ function setLinkedNote(raw: string, linkedNote: string | null | undefined): stri
   if (!tokens.length) return insertToken(raw, parsed, `📄 [[${target}]]`);
   const [first, ...rest] = tokens;
   const edits = [
-    { start: first!.valueStart, end: first!.valueEnd, text: target },
+    { start: first.valueStart, end: first.valueEnd, text: target },
     ...rest.map((token) => ({ ...tokenRemovalRange(parsed, token), text: '' })),
   ];
   return applyEdits(raw, edits);

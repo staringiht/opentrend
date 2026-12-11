@@ -44,7 +44,7 @@ function hostFor(repository: TendRepository): TendPluginHost {
 }
 
 function mount(view: 'home' | 'todo' | 'day' = 'home'): TendShell {
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   shell = mountTendShell({
     container,
@@ -77,7 +77,7 @@ describe('快捷命令：注册', () => {
     await plugin.onload();
     const commands = (plugin as unknown as { commands: Array<{ id: string; name: string }> }).commands;
     expect(commands.map((command) => command.name)).toEqual([
-      '打开 Tend',
+      '打开工作台',
       '撤销上一次写回',
       '生成循环任务实例',
       '生成或打开日回顾',

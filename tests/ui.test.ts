@@ -36,7 +36,7 @@ describe('全局时钟（F-09）', () => {
 
   it('多个订阅共用一个定时器，最后一个退订后停表', () => {
     vi.useFakeTimers();
-    const setSpy = vi.spyOn(globalThis, 'setInterval');
+    const setSpy = vi.spyOn(window, 'setInterval');
     const clock = createClock({ now: () => new Date(2026, 2, 4, 9, 0, 0), intervalMs: 1000 });
     const a = clock.subscribe(() => undefined);
     const b = clock.subscribe(() => undefined);
@@ -78,7 +78,7 @@ describe('全局时钟（F-09）', () => {
 describe('Toast（F-11）', () => {
   it('显示在宿主内、可被新消息覆盖、超时后隐藏', () => {
     vi.useFakeTimers();
-    const host = document.createElement('div');
+    const host = createDiv();
     host.className = 'tend-root';
     document.body.appendChild(host);
     const toast = createToast({ container: host, durationMs: 400 });
@@ -101,7 +101,7 @@ describe('Toast（F-11）', () => {
 
   it('destroy 清掉定时器，不会再往宿主里插节点', () => {
     vi.useFakeTimers();
-    const host = document.createElement('div');
+    const host = createDiv();
     const toast = createToast({ container: host, durationMs: 100 });
     toast.show('x');
     toast.destroy();
@@ -112,12 +112,12 @@ describe('Toast（F-11）', () => {
 
 describe('通用模态与确认框（F-12）', () => {
   it('渲染标题 / 内容 / 按钮，点主按钮后关闭并回调', async () => {
-    const host = document.createElement('div');
+    const host = createDiv();
     host.className = 'tend-root';
     document.body.appendChild(host);
     const onClick = vi.fn();
     const onClose = vi.fn();
-    const body = document.createElement('p');
+    const body = createEl('p');
     body.textContent = '内容';
 
     const handle = openModal({
@@ -147,9 +147,9 @@ describe('通用模态与确认框（F-12）', () => {
   });
 
   it('点遮罩与 Esc 都关闭；点卡片内部不关', () => {
-    const host = document.createElement('div');
+    const host = createDiv();
     document.body.appendChild(host);
-    const first = openModal({ container: host, title: 'A', body: document.createElement('div') });
+    const first = openModal({ container: host, title: 'A', body: createDiv() });
     const overlay = first.root;
     first.card.click();
     expect(first.isOpen).toBe(true);
@@ -162,7 +162,7 @@ describe('通用模态与确认框（F-12）', () => {
   });
 
   it('按钮回调返回 false 时保持打开（表单校验失败）', async () => {
-    const host = document.createElement('div');
+    const host = createDiv();
     document.body.appendChild(host);
     const handle = openModal({
       container: host,
@@ -176,7 +176,7 @@ describe('通用模态与确认框（F-12）', () => {
   });
 
   it('确认框：确认返回 true，取消 / 遮罩返回 false', async () => {
-    const host = document.createElement('div');
+    const host = createDiv();
     document.body.appendChild(host);
 
     const yes = confirmDialog({ container: host, message: '删除？', danger: true });
@@ -266,7 +266,7 @@ describe('统计胶囊（F-06）', () => {
         { id: 'q', filePath: 'q', name: 'q', slug: 'q', status: 'closed' },
       ],
     });
-    const host = document.createElement('div');
+    const host = createDiv();
     document.body.appendChild(host);
     const visited: string[] = [];
     const toasts: string[] = [];
@@ -300,7 +300,7 @@ describe('统计胶囊（F-06）', () => {
 
   it('仓库变更后自动重算，且并发变更合并成有限次刷新', async () => {
     const repository = fakeRepository({ tasks: [task('a')] });
-    const host = document.createElement('div');
+    const host = createDiv();
     document.body.appendChild(host);
     const chips = mountStatsChips(host, {
       repository,

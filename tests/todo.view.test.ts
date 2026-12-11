@@ -102,7 +102,7 @@ async function mountTodo(
   const repo = new MarkdownTendRepository({ port, now: () => NOW });
   await repo.initialize();
 
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   const host = createHost();
   (host as { repository: unknown }).repository = repo;
@@ -161,7 +161,7 @@ function stubElementFromPoint(hit: Element | null): { restore(): void } {
   const doc = document as Document & {
     elementFromPoint?: (x: number, y: number) => Element | null;
   };
-  const original = doc.elementFromPoint;
+  const original = doc.elementFromPoint?.bind(doc);
   doc.elementFromPoint = () => hit;
   return {
     restore(): void {
@@ -1608,19 +1608,19 @@ describe('待分配页脚：扫描与删除已完成', () => {
       '扫描',
       '删除已完成',
     ]);
-    expect(buttons[1]!.getAttribute('data-tend-scan')).toBe('');
-    expect(buttons[2]!.getAttribute('data-tend-delete-done')).toBe('');
-    expect(buttons[1]!.hasAttribute('data-tend-add')).toBe(false);
-    expect(buttons[2]!.hasAttribute('data-tend-add')).toBe(false);
-    expect(buttons[1]!.querySelector('svg')).not.toBeNull();
-    expect(buttons[2]!.querySelector('svg')).not.toBeNull();
+    expect(buttons[1].getAttribute('data-tend-scan')).toBe('');
+    expect(buttons[2].getAttribute('data-tend-delete-done')).toBe('');
+    expect(buttons[1].hasAttribute('data-tend-add')).toBe(false);
+    expect(buttons[2].hasAttribute('data-tend-add')).toBe(false);
+    expect(buttons[1].querySelector('svg')).not.toBeNull();
+    expect(buttons[2].querySelector('svg')).not.toBeNull();
     expect(buttons.every((button) => button.classList.contains('tend-todo-qadd'))).toBe(true);
 
     for (const quadrant of ['Q1', 'Q2', 'Q3', 'Q4'] as const) {
       const foot = qbox(root, quadrant).querySelector<HTMLElement>('.tend-todo-qfoot')!;
       const only = [...foot.querySelectorAll<HTMLButtonElement>('.tend-todo-qadd')];
       expect(only).toHaveLength(1);
-      expect(only[0]!.textContent?.trim()).toBe('添加');
+      expect(only[0].textContent?.trim()).toBe('添加');
       expect(foot.querySelector('[data-tend-scan]')).toBeNull();
       expect(foot.querySelector('[data-tend-delete-done]')).toBeNull();
     }

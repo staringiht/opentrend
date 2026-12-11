@@ -17,6 +17,8 @@ import {
   Plugin,
   PluginSettingTab,
   Setting,
+  type SettingDefinitionItem,
+  TAbstractFile,
   TFile,
   WorkspaceLeaf,
   requireApiVersion,
@@ -59,6 +61,7 @@ import { createDatePicker } from './src/ui/datePicker';
 import { waitForMetadata } from './src/ui/digest';
 import { createAttentionSession } from './src/ui/attentionSession';
 import { DONATE_HINT, DONATE_TITLE, openDonateModal } from './src/ui/donate';
+import { t } from './src/i18n';
 import {
   openDailyReviewNote,
   openWeeklyReviewNote,
@@ -67,11 +70,12 @@ import {
 } from './src/review';
 
 /** 自动与命令共用同一套提示文案，避免两条路径口径漂移。 */
-const NOTICE_STORAGE_NOT_READY = 'Tend：存储层尚未就绪';
-const NOTICE_RECURRENCE_NONE = 'Tend：没有需要生成的新实例';
-const noticeRecurrenceGenerated = (count: number): string => `Tend：已生成 ${count} 条循环实例`;
+const NOTICE_STORAGE_NOT_READY = t('main.notice.storageNotReady');
+const NOTICE_RECURRENCE_NONE = t('main.notice.recurrenceNone');
+const noticeRecurrenceGenerated = (count: number): string =>
+  t('main.notice.recurrenceGenerated', { count });
 const noticeRecurrenceFailed = (error: unknown): string =>
-  `Tend：生成循环实例失败 — ${(error as Error).message}`;
+  t('main.notice.recurrenceFailed', { error: (error as Error).message });
 
 /**
  * 确认「本会话会挂打开库汇总横幅宿主」的短宽限。
@@ -139,6 +143,20 @@ function layoutMentionsView(value: unknown, viewType: string): boolean {
   return false;
 }
 
+/**
+ * 把库内抽象条目收窄成文件。
+ *
+ * 真实 Obsidian 的 TFile 一定带 `extension`；预览 / 测试宿主的文件对象是
+ * 鸭子类型（见 `dev/obsidian-shim.ts`），不能用单一 `instanceof` 排除。
+ * 文件夹没有 `extension`，因此这个判断对两种宿主都成立。
+ */
+function isTFileLike(file: TAbstractFile | null | undefined): file is TFile {
+  return (
+    file instanceof TFile ||
+    (Boolean(file) && typeof (file as { extension?: unknown }).extension === 'string')
+  );
+}
+
 export default class TendPlugin extends Plugin implements TendPluginHost {
   settings: TendSettings = mergeSettings(null);
 
@@ -195,7 +213,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     this.repository = this.store;
     // 不阻塞插件加载：索引在后台建，视图第 1 阶段不读数据。
     void this.store.initialize().catch((error) => {
-      console.error('Tend: 任务索引初始化失败', error);
+      console.error(t('main.notice.indexInitFailed'), error);
     });
 
     this.registerView(VIEW_TYPE, (leaf: WorkspaceLeaf) => {
@@ -218,17 +236,17 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
       this.openGenerationTask = task;
       // 内部已经按路径提示失败；这里只兜住 Promise，避免宿主控制台出现未处理拒绝。
       void task.catch((error) => {
-        console.error('Tend: 打开库补生成失败', error);
+        console.error(t('main.notice.openGenerationFailed'), error);
       });
     });
 
-    this.addRibbonIcon('sprout', '打开 Tend', () => {
+    this.addRibbonIcon('sprout', t('main.ribbon.open'), () => {
       void this.activateView();
     });
 
     this.addCommand({
-      id: 'open-tend',
-      name: '打开 Tend',
+      id: 'open-workspace',
+      name: t('main.command.openWorkspace'),
       callback: () => {
         void this.activateView();
       },
@@ -236,7 +254,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
 
     this.addCommand({
       id: 'undo-last-write',
-      name: '撤销上一次写回',
+      name: t('main.command.undo'),
       callback: () => {
         void this.undoLastWrite();
       },
@@ -244,7 +262,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
 
     this.addCommand({
       id: 'generate-recurrence-instances',
-      name: '生成循环任务实例',
+      name: t('main.command.generateRecurrence'),
       callback: () => {
         void this.generateRecurrenceInstances();
       },
@@ -252,7 +270,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
 
     this.addCommand({
       id: 'open-daily-review',
-      name: '生成或打开日回顾',
+      name: t('main.command.dailyReview'),
       callback: () => {
         void this.openReviewDaily();
       },
@@ -260,7 +278,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
 
     this.addCommand({
       id: 'open-weekly-review',
-      name: '生成或打开周回顾',
+      name: t('main.command.weeklyReview'),
       callback: () => {
         void this.openReviewWeekly();
       },
@@ -269,7 +287,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     // 本轮 补齐的四条命令：只注册命令，不抢默认全局快捷键。
     this.addCommand({
       id: 'quick-add-task',
-      name: '快速添加任务',
+      name: t('main.command.quickAdd'),
       callback: () => {
         void this.openTodoQuickAdd();
       },
@@ -277,7 +295,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
 
     this.addCommand({
       id: 'jump-to-today',
-      name: '跳到今日',
+      name: t('main.command.today'),
       callback: () => {
         void this.jumpToToday();
       },
@@ -285,7 +303,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
 
     this.addCommand({
       id: 'new-note',
-      name: '新建便签',
+      name: t('main.command.newNote'),
       callback: () => {
         void this.openNewNote();
       },
@@ -293,7 +311,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
 
     this.addCommand({
       id: 'insert-current-time',
-      name: '在新任务里插入当前时间',
+      name: t('main.command.insertTime'),
       callback: () => {
         void this.insertCurrentTime();
       },
@@ -325,7 +343,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
   }
 
   getStorageLabel(): string {
-    return `存储：${this.settings.rootFolder}`;
+    return t('main.storageLabel', { root: this.settings.rootFolder });
   }
 
   async setSkinMode(mode: SkinMode): Promise<void> {
@@ -522,12 +540,12 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     if (!path) return false;
     const abstract = this.app.vault.getAbstractFileByPath(path);
     // 鸭子类型判断：真实 Obsidian 的 TFile 与预览 shim 的 PreviewTFile 都带 extension。
-    if (!abstract || typeof (abstract as { extension?: unknown }).extension !== 'string') {
+    if (!isTFileLike(abstract)) {
       return false;
     }
     const leaf = this.app.workspace.getLeaf(false);
     if (!leaf) return false;
-    await leaf.openFile(abstract as TFile);
+    await leaf.openFile(abstract);
     leaf.setEphemeralState({ line: Math.max(0, Math.floor(line)) });
     await this.revealCompat(leaf);
     return true;
@@ -575,7 +593,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     const path = typeof filePath === 'string' ? filePath.trim() : '';
     if (!path) return false;
     const abstract = this.app.vault.getAbstractFileByPath(path);
-    if (!abstract || typeof (abstract as { extension?: unknown }).extension !== 'string') {
+    if (!isTFileLike(abstract)) {
       return false;
     }
     const existing = this.findOpenNoteLeaf(path);
@@ -585,7 +603,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     }
     const leaf = this.app.workspace.getLeaf(false);
     if (!leaf) return false;
-    await leaf.openFile(abstract as TFile);
+    await leaf.openFile(abstract);
     await this.revealCompat(leaf);
     return true;
   }
@@ -627,7 +645,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     const byName = files.filter(
       (path) => (path.split('/').pop() ?? '').toLowerCase() === basename.toLowerCase(),
     );
-    return byName.length === 1 ? byName[0]! : null;
+    return byName.length === 1 ? byName[0] : null;
   }
 
   /** 命令：生成或打开日回顾（当前就在日待办时用显示日，否则用今天）。 */
@@ -635,9 +653,9 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     const date = this.shell?.currentDayDate ?? todayLocal();
     try {
       const outcome = await openDailyReviewNote(this, date);
-      new Notice(`Tend：${reviewOutcomeMessage('day', outcome)}`);
+      new Notice(t('main.notice.review', { message: reviewOutcomeMessage('day', outcome) }));
     } catch (error) {
-      new Notice(`Tend：${reviewFailureMessage('day', error)}`);
+      new Notice(t('main.notice.review', { message: reviewFailureMessage('day', error) }));
     }
   }
 
@@ -646,34 +664,34 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     const weekStart = this.shell?.currentWeekStart ?? todayLocal();
     try {
       const outcome = await openWeeklyReviewNote(this, weekStart, todayLocal());
-      new Notice(`Tend：${reviewOutcomeMessage('week', outcome)}`);
+      new Notice(t('main.notice.review', { message: reviewOutcomeMessage('week', outcome) }));
     } catch (error) {
-      new Notice(`Tend：${reviewFailureMessage('week', error)}`);
+      new Notice(t('main.notice.review', { message: reviewFailureMessage('week', error) }));
     }
   }
 
   /** 供设置页显示的只读统计。 */
   async describeStorage(): Promise<Awaited<ReturnType<MarkdownTendRepository['describeStorage']>>> {
-    if (!this.store) throw new Error('存储层尚未初始化');
+    if (!this.store) throw new Error(t('main.notice.storageNotInitialized'));
     return this.store.describeStorage();
   }
 
   /** 命令：撤销上一次写回。 */
   async undoLastWrite(): Promise<void> {
     if (!this.store) {
-      new Notice('Tend：存储层尚未就绪');
+      new Notice(t('main.notice.storageNotReady'));
       return;
     }
     const entry = this.store.peekUndo();
     if (!entry) {
-      new Notice('Tend：没有可撤销的写回');
+      new Notice(t('main.notice.undoUnavailable'));
       return;
     }
     try {
       await this.store.undoLastWrite();
-      new Notice(`Tend：已撤销 ${entry.filePath} 第 ${entry.line + 1} 行的写回`);
+      new Notice(t('main.notice.undoDone', { path: entry.filePath, line: entry.line + 1 }));
     } catch (error) {
-      new Notice(`Tend：撤销失败 — ${(error as Error).message}`);
+      new Notice(t('main.notice.undoFailed', { error: (error as Error).message }));
     }
   }
 
@@ -820,14 +838,14 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     return new Promise((resolve) => {
       let settled = false;
       let graceElapsed = false;
-      let graceTimer: ReturnType<typeof setTimeout> | null = null;
-      let limitTimer: ReturnType<typeof setTimeout> | null = null;
+      let graceTimer: number | null = null;
+      let limitTimer: number | null = null;
       const finish = (found: boolean): void => {
         if (settled) return;
         settled = true;
         this.bannerHostWaiters.delete(check);
-        if (graceTimer !== null) clearTimeout(graceTimer);
-        if (limitTimer !== null) clearTimeout(limitTimer);
+        if (graceTimer !== null) window.clearTimeout(graceTimer);
+        if (limitTimer !== null) window.clearTimeout(limitTimer);
         resolve(found);
       };
       const check = (forced?: boolean): void => {
@@ -843,11 +861,11 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
         if (graceElapsed && this.canRuleOutBannerHost()) finish(false);
       };
       this.bannerHostWaiters.add(check);
-      graceTimer = setTimeout(() => {
+      graceTimer = window.setTimeout(() => {
         graceElapsed = true;
         check();
       }, Math.max(0, graceMs));
-      limitTimer = setTimeout(() => finish(false), Math.max(0, limitMs));
+      limitTimer = window.setTimeout(() => finish(false), Math.max(0, limitMs));
       if (graceMs <= 0) {
         graceElapsed = true;
         check();
@@ -864,14 +882,14 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
   private waitForShellAttached(limitMs: number): Promise<void> {
     if (this.shell) return Promise.resolve();
     return new Promise((resolve) => {
-      let timer: ReturnType<typeof setTimeout> | null = null;
+      let timer: number | null = null;
       const finish = (): void => {
         this.shellWaiters.delete(finish);
-        if (timer !== null) clearTimeout(timer);
+        if (timer !== null) window.clearTimeout(timer);
         resolve();
       };
       this.shellWaiters.add(finish);
-      timer = setTimeout(finish, limitMs);
+      timer = window.setTimeout(finish, limitMs);
     });
   }
 
@@ -958,7 +976,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
       try {
         listener(this.settings);
       } catch (error) {
-        console.error('Tend: 设置监听器出错', error);
+        console.error(t('main.notice.settingListenerFailed'), error);
       }
     }
   }
@@ -974,7 +992,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     if (!leaf) {
       const created = this.app.workspace.getLeaf(true);
       if (!created) {
-        new Notice('Tend：无法打开视图');
+        new Notice(t('main.notice.cannotOpenView'));
         return;
       }
       await created.setViewState({ type: VIEW_TYPE, active: true });
@@ -1039,10 +1057,10 @@ export class TendSettingTab extends PluginSettingTab {
     const row = wrap.createDiv({ cls: 'tend-scanpath-add' });
     const input = row.createEl('input', {
       cls: 'tend-scanpath-input',
-      attr: { type: 'text', placeholder: '库内相对路径，如 日记 或 笔记.md' },
+      attr: { type: 'text', placeholder: t('settings.scan.placeholder') },
     });
-    input.setAttribute('aria-label', `${name}路径`);
-    const add = row.createEl('button', { cls: 'tend-scanpath-btn', text: '添加' });
+    input.setAttribute('aria-label', t('settings.scan.inputAria', { name }));
+    const add = row.createEl('button', { cls: 'tend-scanpath-btn', text: t('settings.scan.add') });
     add.setAttribute('type', 'button');
 
     const current = (): string[] =>
@@ -1057,7 +1075,7 @@ export class TendSettingTab extends PluginSettingTab {
         await this.plugin.setScanRules(include, exclude);
         render();
       } catch (error) {
-        new Notice(`Tend：扫描设置保存失败 — ${(error as Error).message}`);
+        new Notice(t('settings.scan.saveFailed', { error: (error as Error).message }));
       }
     };
 
@@ -1067,7 +1085,7 @@ export class TendSettingTab extends PluginSettingTab {
       if (paths.length === 0) {
         listEl.createDiv({
           cls: 'tend-scanpath-empty',
-          text: kind === 'include' ? '未设置：扫描全库' : '未设置：不排除任何路径',
+          text: kind === 'include' ? t('settings.scan.emptyInclude') : t('settings.scan.emptyExclude'),
         });
         return;
       }
@@ -1076,8 +1094,8 @@ export class TendSettingTab extends PluginSettingTab {
         item.createSpan({ cls: 'tend-scanpath-name', text: path });
         const del = item.createEl('button', {
           cls: 'tend-scanpath-del',
-          text: '删除',
-          attr: { type: 'button', 'aria-label': `删除扫描路径：${path}` },
+          text: t('settings.scan.delete'),
+          attr: { type: 'button', 'aria-label': t('settings.scan.deleteAria', { path }) },
         });
         del.addEventListener('click', () => {
           void commit(paths.filter((candidate) => candidate !== path));
@@ -1088,13 +1106,13 @@ export class TendSettingTab extends PluginSettingTab {
     const submit = (): void => {
       const normalized = normalizeScanPath(input.value);
       if (!normalized) {
-        new Notice('Tend：请输入库内相对路径，不能是空路径、绝对路径或包含 .. 的路径');
+        new Notice(t('settings.scan.invalidPath'));
         input.focus();
         return;
       }
       const abstract = this.app.vault.getAbstractFileByPath(normalized);
       if (!abstract) {
-        new Notice(`Tend：路径不存在：${normalized}`);
+        new Notice(t('settings.scan.notFound', { path: normalized }));
         input.focus();
         return;
       }
@@ -1107,13 +1125,13 @@ export class TendSettingTab extends PluginSettingTab {
         extension.toLowerCase() === 'md' &&
         normalized.toLowerCase().endsWith('.md');
       if (!isFolder && !isMarkdownFile) {
-        new Notice('Tend：扫描路径必须是库内文件夹或单篇 Markdown 文件');
+        new Notice(t('settings.scan.notFileOrFolder'));
         input.focus();
         return;
       }
       const paths = current();
       if (paths.includes(normalized)) {
-        new Notice('Tend：该路径已在列表中');
+        new Notice(t('settings.scan.duplicate'));
         return;
       }
       input.value = '';
@@ -1130,16 +1148,28 @@ export class TendSettingTab extends PluginSettingTab {
     render();
   }
 
+  /**
+   * 声明式设置 API（Obsidian 1.13+）的兼容实现。
+   *
+   * 设置页仍由 `display()` 渲染：里面有人生热力图日期选择器等自定义控件，
+   * 而 minAppVersion 仍是 1.5.0，旧版只认 `display()`。返回空数组时
+   * Obsidian 1.13+ 会继续调用 `display()`，新旧版本行为保持一致；
+   * 方法本身让 1.13+ 的设置搜索接口有据可查，不再报「未实现」。
+   */
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    return [];
+  }
+
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
     containerEl.addClass('tend-settings');
 
-    new Setting(containerEl).setName('外观').setHeading();
+    new Setting(containerEl).setName(t('settings.heading.appearance')).setHeading();
 
     new Setting(containerEl)
-      .setName('皮肤模式')
-      .setDesc('跟随 Obsidian 时，随主题明暗实时切换；也可强制浅色或深色。')
+      .setName(t('settings.skinMode'))
+      .setDesc(t('settings.skinMode.desc'))
       .addDropdown((dropdown) => {
         for (const mode of SKIN_MODES) {
           dropdown.addOption(mode, skinModeLabel(mode));
@@ -1151,8 +1181,8 @@ export class TendSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
-      .setName('配色皮肤')
-      .setDesc('选择 Tend 的配色；顶栏按钮仍只切换跟随 Obsidian / 强制浅色 / 强制深色。')
+      .setName(t('settings.palette'))
+      .setDesc(t('settings.palette.desc'))
       .addDropdown((dropdown) => {
         for (const palette of PALETTES) {
           dropdown.addOption(palette, paletteLabel(palette));
@@ -1164,19 +1194,19 @@ export class TendSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
-      .setName('问候昵称')
-      .setDesc('可留空。填了以后首页问候语显示为「晚上好，昵称」；不会读取或猜测任何用户名。')
+      .setName(t('settings.nickname'))
+      .setDesc(t('settings.nickname.desc'))
       .addText((text) => {
         text.setValue(this.plugin.settings.nickname);
-        text.setPlaceholder('留空则只显示问候语');
+        text.setPlaceholder(t('settings.nickname.placeholder'));
         text.onChange(async (value) => {
           await this.plugin.setNickname(value);
         });
       });
 
     new Setting(containerEl)
-      .setName('首页格言')
-      .setDesc('显示在问候卡底部。留空恢复默认格言。')
+      .setName(t('settings.motto'))
+      .setDesc(t('settings.motto.desc'))
       .addText((text) => {
         text.setValue(this.plugin.settings.motto);
         text.setPlaceholder(DEFAULT_MOTTO);
@@ -1188,14 +1218,11 @@ export class TendSettingTab extends PluginSettingTab {
     // 人生热力图起点日期：可留空，留空时由 life 视图按最早完成记录推算。
     // 设置页不属于 .tend-root：面板样式走 .tend-settings-datepicker 前缀。
     const lifetimeSetting = new Setting(containerEl)
-      .setName('人生热力图起点日期')
-      .setDesc(
-        '格式 YYYY-MM-DD。留空时按库里最早一条 ✅ 完成记录所在年的第 1 周起算；' +
-          '库里没有完成记录时从今年第 1 周起算。不填就不会用任何人的生日做默认值。',
-      );
+      .setName(t('settings.lifetime'))
+      .setDesc(t('settings.lifetime.desc'));
     const lifetimePicker = createDatePicker({
       doc: containerEl.ownerDocument,
-      label: '人生热力图起点日期',
+      label: t('settings.lifetime'),
       value: this.plugin.settings.lifetimeStartDate,
       today: todayLocal(),
       clearable: true,
@@ -1207,11 +1234,11 @@ export class TendSettingTab extends PluginSettingTab {
     lifetimePicker.element.classList.add('tend-settings-datepicker');
     lifetimeSetting.controlEl.appendChild(lifetimePicker.element);
 
-    new Setting(containerEl).setName('存储').setHeading();
+    new Setting(containerEl).setName(t('settings.heading.storage')).setHeading();
 
     new Setting(containerEl)
-      .setName('Tend 根目录')
-      .setDesc('项目 / 目标 / 便签 / 循环规则都放在这个目录下。默认 Tend。')
+      .setName(t('settings.rootFolder'))
+      .setDesc(t('settings.rootFolder.desc'))
       .addText((text) => {
         text.setValue(this.plugin.settings.rootFolder);
         text.setPlaceholder('Tend');
@@ -1221,14 +1248,11 @@ export class TendSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
-      .setName('每日任务目录')
-      .setDesc(
-        '没有项目的收件箱条目移出后，按日写入这个目录下的 YYYY-MM-DD.md。' +
-          '填库内相对路径；留空使用「Tend 根目录」下的 任务 目录。不会搬动或合并已有文件。',
-      )
+      .setName(t('settings.dailyFolder'))
+      .setDesc(t('settings.dailyFolder.desc'))
       .addText((text) => {
         text.setValue(this.plugin.settings.dailyTaskFolder);
-        text.setPlaceholder(`留空：${this.plugin.settings.rootFolder}/任务`);
+        text.setPlaceholder(t('settings.dailyFolder.placeholder', { root: this.plugin.settings.rootFolder }));
         text.onChange(async (value) => {
           await this.plugin.setDailyTaskFolder(value);
         });
@@ -1236,28 +1260,25 @@ export class TendSettingTab extends PluginSettingTab {
 
     this.addScanRuleSetting(
       containerEl,
-      '扫描包含',
-      '留空时扫描全库；填写后只扫描这些路径。支持文件夹（含全部子路径）和单篇 Markdown。',
+      t('settings.scanInclude'),
+      t('settings.scanInclude.desc'),
       'include',
     );
 
     this.addScanRuleSetting(
       containerEl,
-      '扫描排除',
-      '始终从扫描结果里去掉这些路径。支持文件夹（含全部子路径）和单篇 Markdown。',
+      t('settings.scanExclude'),
+      t('settings.scanExclude.desc'),
       'exclude',
     );
 
     new Setting(containerEl)
-      .setName('新建任务落点')
-      .setDesc(
-        '待办清单快速添加、周待办列底添加在没有显式指定文件时写到哪里。' +
-          '「日记」是每日任务目录下的 YYYY-MM-DD.md，不对接 Obsidian 日记插件。',
-      )
+      .setName(t('settings.newTaskLanding'))
+      .setDesc(t('settings.newTaskLanding.desc'))
       .addDropdown((dropdown) => {
-        dropdown.addOption('inbox', '收件箱');
-        dropdown.addOption('daily', '日记');
-        dropdown.addOption('current', '当前文件');
+        dropdown.addOption('inbox', t('settings.landing.inbox'));
+        dropdown.addOption('daily', t('settings.landing.daily'));
+        dropdown.addOption('current', t('settings.landing.current'));
         dropdown.setValue(this.plugin.settings.newTaskLanding);
         dropdown.onChange(async (value) => {
           if (!isNewTaskLanding(value)) return;
@@ -1266,8 +1287,8 @@ export class TendSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
-      .setName('兼容 Tasks 插件语法')
-      .setDesc('任务行使用 📅 ⏳ 🛫 ✅ ⏱ ⏫ 🔁 等 emoji，与 Tasks 插件互通。')
+      .setName(t('settings.tasksCompat'))
+      .setDesc(t('settings.tasksCompat.desc'))
       .addToggle((toggle) => {
         toggle.setValue(this.plugin.settings.tasksCompat);
         toggle.onChange(async (value) => {
@@ -1276,32 +1297,37 @@ export class TendSettingTab extends PluginSettingTab {
       });
 
     const stats = containerEl.createDiv({ cls: 'tend-settings-stats' });
-    stats.setText('正在统计存储……');
+    stats.setText(t('settings.stats.loading'));
     void this.plugin
       .describeStorage()
       .then((info) => {
         stats.setText(
-          `任务 ${info.taskCount} 条 · 项目 ${info.projectCount} 个 · 目标 ${info.goalCount} 个 · ` +
-            `便签 ${info.noteCount} 张 · 循环规则 ${info.recurrenceCount} 条`,
+          t('settings.stats.summary', {
+            tasks: info.taskCount,
+            projects: info.projectCount,
+            goals: info.goalCount,
+            notes: info.noteCount,
+            recurrences: info.recurrenceCount,
+          }),
         );
       })
       .catch(() => {
-        stats.setText('存储统计暂不可用（索引尚未就绪）');
+        stats.setText(t('settings.stats.unavailable'));
       });
 
-    new Setting(containerEl).setName('关于').setHeading();
+    new Setting(containerEl).setName(t('settings.heading.about')).setHeading();
 
     new Setting(containerEl)
       .setName('Tend')
-      .setDesc(`版本 ${this.plugin.getVersion()}`);
+      .setDesc(t('settings.about.version', { version: this.plugin.getVersion() }));
 
     new Setting(containerEl)
-      .setName('当前视图')
-      .setDesc(`上次打开：${this.plugin.settings.lastView || DEFAULT_VIEW}`);
+      .setName(t('settings.about.currentView'))
+      .setDesc(t('settings.about.lastOpen', { view: this.plugin.settings.lastView || DEFAULT_VIEW }));
 
     new Setting(containerEl)
-      .setName('循环任务说明')
-      .setDesc('Tend 不会后台执行循环规则：只在打开 Obsidian 或手动执行命令时补生成实例。');
+      .setName(t('settings.about.recur'))
+      .setDesc(t('settings.about.recurDesc'));
 
     new Setting(containerEl)
       .setName(DONATE_TITLE)

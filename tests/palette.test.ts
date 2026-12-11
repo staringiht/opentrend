@@ -95,7 +95,7 @@ afterEach(() => {
 
 describe('palette: data.json 持久化', () => {
   it('setPalette 通过 saveSettings 把 slug 写入 data.json，重启可还原', async () => {
-    const plugin = new TendPlugin(new App() as never, manifest as never);
+    const plugin = new TendPlugin(new App() as never, manifest);
     expect(plugin.settings.palette).toBe('official');
 
     await plugin.setPalette('huaqing');
@@ -111,7 +111,7 @@ describe('palette: data.json 持久化', () => {
   });
 
   it('非法 slug 落盘前回落官方 B', async () => {
-    const plugin = new TendPlugin(new App() as never, manifest as never);
+    const plugin = new TendPlugin(new App() as never, manifest);
     await plugin.setPalette('huaqing');
     await plugin.setPalette('ivy' as Palette);
     expect(plugin.settings.palette).toBe('official');

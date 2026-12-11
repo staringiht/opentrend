@@ -6,6 +6,8 @@
  */
 import type { Note, Project, Task } from './types';
 import { addDays, formatDate, parseDate, todayLocal, weekdayOf } from '../storage/date';
+import { t } from '../i18n';
+import { WEEKDAY_LABELS as LOCALIZED_WEEKDAYS, monthLabel } from '../i18n/datetime';
 
 // ---------- 问候语（F-14） ----------
 
@@ -15,45 +17,45 @@ import { addDays, formatDate, parseDate, todayLocal, weekdayOf } from '../storag
  * 14–18「下午好」，18–23「晚上好」，23 点后又是「夜深了」。
  */
 export function greetingForHour(hour: number): string {
-  if (!Number.isFinite(hour)) return '你好';
+  if (!Number.isFinite(hour)) return t('greeting.hello');
   const h = ((Math.floor(hour) % 24) + 24) % 24;
-  if (h < 5) return '夜深了';
-  if (h < 9) return '早上好';
-  if (h < 12) return '上午好';
-  if (h < 14) return '中午好';
-  if (h < 18) return '下午好';
-  if (h < 23) return '晚上好';
-  return '夜深了';
+  if (h < 5) return t('greeting.lateNight');
+  if (h < 9) return t('greeting.morning');
+  if (h < 12) return t('greeting.forenoon');
+  if (h < 14) return t('greeting.noon');
+  if (h < 18) return t('greeting.afternoon');
+  if (h < 23) return t('greeting.evening');
+  return t('greeting.lateNight');
 }
 
 /** 问候语 + 可选昵称。昵称为空时只有问候语本身。 */
 export function greetingText(now: Date, nickname?: string): string {
   const base = greetingForHour(now.getHours());
   const name = (nickname ?? '').trim();
-  return name ? `${base}，${name}` : base;
+  return name ? t('greeting.withName', { greeting: base, name }) : base;
 }
 
 // ---------- 日期（F-15） ----------
 
-export const WEEKDAY_LABELS: readonly string[] = [
-  '周日',
-  '周一',
-  '周二',
-  '周三',
-  '周四',
-  '周五',
-  '周六',
-] as const;
+export const WEEKDAY_LABELS = LOCALIZED_WEEKDAYS;
 
 /** `2026年11月13日 周五`。 */
 export function formatChineseDate(now: Date): string {
-  const date = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日`;
-  return `${date} ${WEEKDAY_LABELS[now.getDay()]}`;
+  return t('date.full', {
+    year: now.getFullYear(),
+    month: monthLabel(now.getMonth()),
+    day: now.getDate(),
+    weekday: WEEKDAY_LABELS[now.getDay()],
+  });
 }
 
 /** `11月13日 周五`，用于时间轴今日列的日期标签（F-19）。 */
 export function formatMonthDay(now: Date): string {
-  return `${now.getMonth() + 1}月${now.getDate()}日 ${WEEKDAY_LABELS[now.getDay()]}`;
+  return t('date.short', {
+    month: monthLabel(now.getMonth()),
+    day: now.getDate(),
+    weekday: WEEKDAY_LABELS[now.getDay()],
+  });
 }
 
 // ---------- 本月 / 本年完成数（F-16） ----------
@@ -158,7 +160,7 @@ export const HOUR_HEIGHT = 22;
 export const SNAP_MINUTES = 15;
 
 /** 吸附粒度文案，模态里的提示用。 */
-export const SNAP_LABEL = `吸附 ${SNAP_MINUTES} 分钟`;
+export const SNAP_LABEL = t('note.snap', { minutes: SNAP_MINUTES });
 /** 新建便签的默认时长。 */
 export const DEFAULT_NOTE_DURATION = 60;
 /** 时长上下限（分钟）。 */
@@ -231,7 +233,7 @@ export function clampNoteDuration(value: number | undefined): number {
 
 /** 便签卡片的小字：`10:04 · 60 分钟`。 */
 export function formatNoteMeta(note: Pick<Note, 'startTime' | 'durationMinutes'>): string {
-  return `${note.startTime} · ${clampNoteDuration(note.durationMinutes)} 分钟`;
+  return `${note.startTime} · ${t('note.minutes', { minutes: clampNoteDuration(note.durationMinutes) })}`;
 }
 
 // ---------- 便签颜色 ----------
@@ -244,11 +246,11 @@ export interface NoteColor {
 
 /** 便签可选颜色。用主题色名而非十六进制，深浅两套皮肤自动适配。 */
 export const NOTE_COLORS: readonly NoteColor[] = [
-  { id: 'sand', label: '沙' },
-  { id: 'amber', label: '琥珀' },
-  { id: 'olive', label: '橄榄' },
-  { id: 'rose', label: '砖红' },
-  { id: 'blue', label: '灰蓝' },
+  { id: 'sand', label: t('note.color.sand') },
+  { id: 'amber', label: t('note.color.amber') },
+  { id: 'olive', label: t('note.color.olive') },
+  { id: 'rose', label: t('note.color.rose') },
+  { id: 'blue', label: t('note.color.blue') },
 ] as const;
 
 export const DEFAULT_NOTE_COLOR = 'sand';
@@ -261,7 +263,7 @@ export function normalizeNoteColor(value: string | undefined): string {
 /** 便签正文的第一行，作为卡片标题。 */
 export function noteTitle(content: string): string {
   const firstLine = content.split(/\r?\n/).find((line) => line.trim().length > 0);
-  return firstLine ? firstLine.trim() : '未命名便签';
+  return firstLine ? firstLine.trim() : t('note.unnamed');
 }
 
 /** 某天的便签（按开始时间排序）。 */

@@ -28,7 +28,8 @@ import {
 } from '../model/life';
 import { resolveProject } from '../model/todo';
 import { todayLocal } from '../storage/date';
-import { setIcon } from '../ui/dom';
+import { setIcon, createDivIn, createElIn, createSpanIn } from '../ui/dom';
+import { t } from '../i18n';
 import type { ViewRenderer } from './types';
 
 const LIFE_ICON =
@@ -40,7 +41,13 @@ const LIFE_ICON =
   '<circle cx="16" cy="16" r="2.1" fill="currentColor" fill-opacity=".45"/></svg>';
 
 /** 色阶中文说明：给图例与 tooltip 的辅助文字用，颜色不是唯一信息。 */
-const LEVEL_LABELS = ['无完成', '少量', '一些', '较多', '很多'] as const;
+const LEVEL_LABELS = [
+  t('life.level.none'),
+  t('life.level.little'),
+  t('life.level.some'),
+  t('life.level.more'),
+  t('life.level.most'),
+] as const;
 
 /** 渲染人生热力图。 */
 export const render: ViewRenderer = (container, ctx) => {
@@ -59,60 +66,60 @@ export const render: ViewRenderer = (container, ctx) => {
     startSetting: ctx.plugin.settings.lifetimeStartDate ?? '',
   };
 
-  const root = doc.createElement('div');
+  const root = createDivIn(doc);
   root.className = 'tend-life';
   container.appendChild(root);
 
   // ---- F-66 头部 ----
-  const head = doc.createElement('section');
+  const head = createElIn(doc, 'section');
   head.className = 'tend-life-head';
 
-  const headText = doc.createElement('div');
+  const headText = createDivIn(doc);
   headText.className = 'tend-life-headtext';
-  const heading = doc.createElement('h2');
+  const heading = createElIn(doc, 'h2');
   heading.className = 'tend-life-title';
-  const icon = doc.createElement('span');
+  const icon = createSpanIn(doc);
   icon.className = 'tend-life-titleico';
   setIcon(icon, LIFE_ICON);
   // 原型内页头：「人生热力图」+ <span>起点 · 第 N 年</span>。
-  const headingName = doc.createElement('span');
+  const headingName = createSpanIn(doc);
   headingName.className = 'tend-life-name';
-  headingName.textContent = '人生热力图';
-  const startLabel = doc.createElement('span');
+  headingName.textContent = t('life.title');
+  const startLabel = createSpanIn(doc);
   startLabel.className = 'tend-life-start';
   startLabel.setAttribute('data-tend-life-start', '');
   heading.append(icon, headingName, startLabel);
 
-  const sub = doc.createElement('p');
+  const sub = createElIn(doc, 'p');
   sub.className = 'tend-life-sub';
-  sub.textContent = '每年一行，一格一周；深色 = 完成任务多 / 有里程碑';
+  sub.textContent = t('life.subtitle');
 
-  const hint = doc.createElement('p');
+  const hint = createElIn(doc, 'p');
   hint.className = 'tend-life-hint';
   hint.setAttribute('data-tend-life-hint', '');
   headText.append(heading, sub, hint);
 
   // ---- F-67 图例：少 + 4 档色块 + 多 ----
-  const legend = doc.createElement('div');
+  const legend = createDivIn(doc);
   legend.className = 'tend-life-legend';
-  legend.setAttribute('aria-label', '完成数量色阶图例');
-  const legendLess = doc.createElement('span');
+  legend.setAttribute('aria-label', t('life.legendAria'));
+  const legendLess = createSpanIn(doc);
   legendLess.className = 'tend-life-legendend';
-  legendLess.textContent = '少';
+  legendLess.textContent = t('life.legend.less');
   legend.appendChild(legendLess);
   const legendSwatches: HTMLElement[] = [];
   for (let level = 1; level <= 4; level++) {
-    const swatch = doc.createElement('span');
+    const swatch = createSpanIn(doc);
     swatch.className = `tend-life-swatch tend-life-lvl${level}`;
     swatch.setAttribute('data-tend-life-legend', String(level));
     legend.appendChild(swatch);
     legendSwatches.push(swatch);
   }
-  const legendMore = doc.createElement('span');
+  const legendMore = createSpanIn(doc);
   legendMore.className = 'tend-life-legendend';
-  legendMore.textContent = '多';
+  legendMore.textContent = t('life.legend.more');
   legend.appendChild(legendMore);
-  const legendCaption = doc.createElement('span');
+  const legendCaption = createSpanIn(doc);
   legendCaption.className = 'tend-life-legendcaption';
   legendCaption.setAttribute('data-tend-life-legend-caption', '');
   legend.appendChild(legendCaption);
@@ -120,28 +127,28 @@ export const render: ViewRenderer = (container, ctx) => {
   head.append(headText, legend);
 
   // ---- F-68 图例网格 ----
-  const card = doc.createElement('section');
+  const card = createElIn(doc, 'section');
   card.className = 'tend-life-card';
 
-  const grid = doc.createElement('div');
+  const grid = createDivIn(doc);
   grid.className = 'tend-life-grid';
   grid.setAttribute('role', 'list');
 
-  const scroller = doc.createElement('div');
+  const scroller = createDivIn(doc);
   scroller.className = 'tend-life-scroll';
   scroller.appendChild(grid);
 
   card.appendChild(scroller);
 
   // ---- F-69 点格子的结果列表 ----
-  const detail = doc.createElement('section');
+  const detail = createElIn(doc, 'section');
   detail.className = 'tend-life-detail';
   detail.hidden = true;
   detail.setAttribute('data-tend-life-detail', '');
   card.appendChild(detail);
 
   // ---- F-70 悬停 tooltip ----
-  const tooltip = doc.createElement('div');
+  const tooltip = createDivIn(doc);
   tooltip.className = 'tend-life-tooltip';
   tooltip.setAttribute('role', 'tooltip');
   tooltip.setAttribute('data-tend-life-tooltip', '');
@@ -178,7 +185,7 @@ export const render: ViewRenderer = (container, ctx) => {
       state.projects = projects;
       paint();
     } catch (error) {
-      if (!state.disposed) toast(`人生热力图加载失败：${(error as Error).message}`);
+      if (!state.disposed) toast(t('life.loadFailed', { error: (error as Error).message }));
     } finally {
       state.loading = false;
       if (state.pendingReload && !state.disposed) {
@@ -202,10 +209,17 @@ export const render: ViewRenderer = (container, ctx) => {
     });
     heatmap = data;
 
-    startLabel.textContent = `${lifeStartLabel(data.start)} · 第 ${data.yearIndex} 年`;
+    startLabel.textContent = t('life.startWithIndex', {
+      start: lifeStartLabel(data.start),
+      index: data.yearIndex,
+    });
     heading.setAttribute(
       'aria-label',
-      `人生热力图，${lifeStartLabel(data.start)} 起，第 ${data.yearIndex} 年，共完成 ${data.total} 项`,
+      t('life.headingAria', {
+        start: lifeStartLabel(data.start),
+        index: data.yearIndex,
+        total: data.total,
+      }),
     );
     hint.textContent = lifeStartHint(data.start);
     root.setAttribute('data-tend-life', `${data.start.year}-${data.endYear}`);
@@ -220,15 +234,21 @@ export const render: ViewRenderer = (container, ctx) => {
       const level = index + 1;
       const range = levelRange(level, data.maxCount);
       const swatch = legendSwatches[index];
-      const rangeText = range ? `${range.min}–${range.max} 项` : '—';
-      swatch.setAttribute('title', `${LEVEL_LABELS[level]}：${rangeText}`);
-      swatch.setAttribute('aria-label', `${LEVEL_LABELS[level]}：${rangeText}`);
+      const rangeText = range
+        ? t('life.legend.range', { min: range.min, max: range.max })
+        : '—';
+      const label = t('life.legend.swatch', {
+        label: LEVEL_LABELS[level],
+        range: rangeText,
+      });
+      swatch.setAttribute('title', label);
+      swatch.setAttribute('aria-label', label);
     }
     const top = levelRange(4, data.maxCount);
     legendCaption.textContent =
       data.maxCount > 0 && top
-        ? `每格 = 该周完成数，最深档 ≥ ${top.min} 项`
-        : '还没有完成记录，全部为最浅档';
+        ? t('life.legend.caption', { min: top.min })
+        : t('life.legend.empty');
   }
 
   function paintGrid(data: LifeHeatmap): void {
@@ -237,27 +257,31 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   function buildYearRow(year: LifeYear, data: LifeHeatmap): HTMLElement {
-    const row = doc.createElement('div');
+    const row = createDivIn(doc);
     row.className = 'tend-life-row';
     row.setAttribute('role', 'listitem');
     row.setAttribute('data-tend-life-year', String(year.year));
     row.setAttribute(
       'aria-label',
-      `${year.year} 年，完成 ${year.total} 项，共 ${year.weeks.length} 周`,
+      t('life.yearAria', {
+        year: year.year,
+        total: year.total,
+        weeks: year.weeks.length,
+      }),
     );
 
-    const label = doc.createElement('div');
+    const label = createDivIn(doc);
     label.className = 'tend-life-yearlabel';
     label.setAttribute('data-tend-life-yearlabel', String(year.year));
-    const yearText = doc.createElement('span');
+    const yearText = createSpanIn(doc);
     yearText.className = 'tend-life-yearnum';
     yearText.textContent = String(year.year);
-    const yearCount = doc.createElement('span');
+    const yearCount = createSpanIn(doc);
     yearCount.className = 'tend-life-yearcount';
     if (year.total > 0) yearCount.textContent = String(year.total);
     label.append(yearText, yearCount);
 
-    const cells = doc.createElement('div');
+    const cells = createDivIn(doc);
     cells.className = 'tend-life-weeks';
     for (const week of year.weeks) cells.appendChild(buildCell(week, data));
 
@@ -266,7 +290,7 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   function buildCell(week: LifeWeek, data: LifeHeatmap): HTMLElement {
-    const cell = doc.createElement('button');
+    const cell = createElIn(doc, 'button');
     cell.type = 'button';
     cell.className = `tend-life-cell tend-life-lvl${week.level}`;
     cell.setAttribute('data-tend-life-week', `${week.year}-${week.week}`);
@@ -285,7 +309,10 @@ export const render: ViewRenderer = (container, ctx) => {
     }
 
     const label = lifeWeekTooltip(week);
-    cell.setAttribute('aria-label', `${label}，${lifeWeekRange(week)}`);
+    cell.setAttribute(
+      'aria-label',
+      t('life.cellAria', { label, range: lifeWeekRange(week) }),
+    );
     cell.setAttribute('title', label);
 
     const show = (): void => showTooltip(cell, label);
@@ -363,23 +390,26 @@ export const render: ViewRenderer = (container, ctx) => {
     detail.hidden = false;
     detail.setAttribute('data-tend-life-selected', `${week.year}-${week.week}`);
 
-    const headEl = doc.createElement('div');
+    const headEl = createDivIn(doc);
     headEl.className = 'tend-life-detailhead';
-    const title = doc.createElement('h3');
+    const title = createElIn(doc, 'h3');
     title.className = 'tend-life-detailtitle';
-    title.textContent = `${week.year} 第 ${week.week} 周`;
-    const meta = doc.createElement('span');
+    title.textContent = t('life.weekTitle', { year: week.year, week: week.week });
+    const meta = createSpanIn(doc);
     meta.className = 'tend-life-detailmeta';
     meta.setAttribute('data-tend-life-detailcount', '');
-    meta.textContent = `${lifeWeekRange(week)} · 完成 ${week.count} 项`;
-    const spacer = doc.createElement('div');
+    meta.textContent = t('life.weekMeta', {
+      range: lifeWeekRange(week),
+      count: week.count,
+    });
+    const spacer = createDivIn(doc);
     spacer.className = 'tend-life-detailspacer';
-    const close = doc.createElement('button');
+    const close = createElIn(doc, 'button');
     close.type = 'button';
     close.className = 'tend-life-detailbtn';
     close.setAttribute('data-tend-life-close', '');
-    close.textContent = '收起';
-    close.setAttribute('aria-label', '收起这一周的完成列表');
+    close.textContent = t('life.collapse');
+    close.setAttribute('aria-label', t('life.collapseAria'));
     close.addEventListener('click', () => {
       state.selected = null;
       for (const cell of grid.querySelectorAll<HTMLElement>('.tend-life-selected')) {
@@ -390,20 +420,19 @@ export const render: ViewRenderer = (container, ctx) => {
     });
     headEl.append(title, meta, spacer, close);
 
-    const list = doc.createElement('div');
+    const list = createDivIn(doc);
     list.className = 'tend-life-detaillist';
     list.setAttribute('role', 'list');
     list.setAttribute('data-tend-life-list', `${week.year}-${week.week}`);
 
     if (items.length === 0) {
-      const empty = doc.createElement('p');
+      const empty = createElIn(doc, 'p');
       empty.className = 'tend-life-detailempty';
-      empty.textContent =
-        week.beforeStart
-          ? '这一周早于起点，没有计入的完成记录。'
-          : week.future
-            ? '这一周还没到，暂时没有完成记录。'
-            : '这一周没有已完成的任务。';
+      empty.textContent = week.beforeStart
+        ? t('life.empty.before')
+        : week.future
+          ? t('life.empty.future')
+          : t('life.empty.none');
       list.appendChild(empty);
     } else {
       for (const task of items) list.appendChild(buildTaskRow(task));
@@ -413,47 +442,53 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   function buildTaskRow(task: Task): HTMLElement {
-    const row = doc.createElement('div');
+    const row = createDivIn(doc);
     row.className = 'tend-life-task';
     row.setAttribute('role', 'listitem');
     row.setAttribute('data-tend-life-task', task.id);
 
-    const body = doc.createElement('div');
+    const body = createDivIn(doc);
     body.className = 'tend-life-taskbody';
-    const title = doc.createElement('div');
+    const title = createDivIn(doc);
     title.className = 'tend-life-tasktitle';
-    title.textContent = task.title || '（无标题任务）';
-    const meta = doc.createElement('div');
+    title.textContent = task.title || t('life.untitled');
+    const meta = createDivIn(doc);
     meta.className = 'tend-life-taskmeta';
-    const date = doc.createElement('span');
+    const date = createSpanIn(doc);
     date.className = 'tend-life-pill tend-life-pill-date';
     date.textContent = `✅ ${task.completedAt ?? ''}`;
     meta.appendChild(date);
     if (task.quadrant) {
-      const quadrant = doc.createElement('span');
+      const quadrant = createSpanIn(doc);
       quadrant.className = `tend-life-pill tend-life-pill-q tend-life-pill-${task.quadrant.toLowerCase()}`;
       quadrant.textContent = task.quadrant;
       meta.appendChild(quadrant);
     }
     const project = task.projectId ? resolveProject(state.projects, task.projectId) : undefined;
     if (project || task.projectId) {
-      const pill = doc.createElement('span');
+      const pill = createSpanIn(doc);
       pill.className = 'tend-life-pill tend-life-pill-project';
       pill.textContent = project?.name ?? task.projectId ?? '';
       meta.appendChild(pill);
     }
-    const path = doc.createElement('span');
+    const path = createSpanIn(doc);
     path.className = 'tend-life-taskpath';
-    path.textContent = `${task.filePath} 第 ${task.line + 1} 行`;
+    path.textContent = t('life.lineRef', {
+      path: task.filePath,
+      line: task.line + 1,
+    });
     meta.appendChild(path);
     body.append(title, meta);
 
-    const open = doc.createElement('button');
+    const open = createElIn(doc, 'button');
     open.type = 'button';
     open.className = 'tend-life-open';
     open.setAttribute('data-tend-life-open', task.id);
-    open.textContent = '定位';
-    open.setAttribute('aria-label', `打开源笔记：${task.title || '无标题任务'}`);
+    open.textContent = t('life.locate');
+    open.setAttribute(
+      'aria-label',
+      t('life.openAria', { title: task.title || t('life.untitledShort') }),
+    );
     open.addEventListener('click', () => {
       void openSource(task);
     });
@@ -463,21 +498,24 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   async function openSource(task: Task): Promise<void> {
-    const reveal = ctx.plugin.revealLine;
-    if (typeof reveal === 'function') {
+    if (typeof ctx.plugin.revealLine === 'function') {
       try {
-        const ok = await reveal.call(ctx.plugin, task.filePath, task.line);
+        const ok = await ctx.plugin.revealLine(task.filePath, task.line);
         if (ok) {
-          toast(`已定位到 ${task.filePath} 第 ${task.line + 1} 行`);
+          toast(
+            t('life.located', { path: task.filePath, line: task.line + 1 }),
+          );
           return;
         }
-        toast(`源笔记打不开或已移动：${task.filePath}`);
+        toast(t('life.openFailed', { path: task.filePath }));
       } catch (error) {
-        toast(`定位失败：${(error as Error).message}`);
+        toast(t('life.locateFailed', { error: (error as Error).message }));
       }
       return;
     }
-    toast(`当前宿主不支持定位：${task.filePath} 第 ${task.line + 1} 行`);
+    toast(
+      t('life.locateUnsupported', { path: task.filePath, line: task.line + 1 }),
+    );
   }
 
   // ---- 订阅与清理 ----

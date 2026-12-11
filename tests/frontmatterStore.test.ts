@@ -161,7 +161,7 @@ describe('frontmatter 存储：目标', () => {
       targetDate: '2026-03-08',
       progress: 40,
     });
-    const patched = await repo.patchGoal!(goal.id, {
+    const patched = await repo.patchGoal(goal.id, {
       parentId: null,
       targetDate: null,
       progress: 55,

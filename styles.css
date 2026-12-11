@@ -180,7 +180,6 @@
   padding: 0;
   overflow: hidden;
   clip: rect(0 0 0 0);
-  clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
 }
@@ -3063,7 +3062,7 @@
   flex: none;
 }
 .tend-root .tend-pjhex {
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: var(--font-monospace, ui-monospace, Menlo, monospace);
   font-size: 11.5px;
   color: var(--tend-ink);
   flex: none;
@@ -3361,8 +3360,8 @@
   font-size: 12px;
 }
 .tend-root .tend-pjmono {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 11.5px !important;
+  font-family: var(--font-monospace, ui-monospace, Menlo, monospace);
+  font-size: 11.5px;
   word-break: break-all;
 }
 
@@ -3783,7 +3782,6 @@
   display: contents;
 }
 .tend-root .tend-pjghours {
-  position: relative;
   border-right: 1px solid var(--tend-line-soft);
   position: sticky;
   left: 0;
@@ -5119,7 +5117,6 @@
 .tend-root .tend-day-task-done .tend-day-tasktitle {
   color: var(--tend-ink-3);
   text-decoration: line-through;
-  text-decoration-color: var(--tend-line2);
 }
 
 .tend-root .tend-day-pills {
@@ -5307,7 +5304,6 @@
   margin: 0;
   overflow: visible;
   clip: auto;
-  clip-path: none;
   white-space: normal;
 }
 
@@ -5607,18 +5603,9 @@
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
   padding-right: 2px;
 }
 
-.tend-root .tend-week-list::-webkit-scrollbar {
-  width: 5px;
-}
-
-.tend-root .tend-week-list::-webkit-scrollbar-thumb {
-  border-radius: 3px;
-  background: var(--tend-line2);
-}
 
 /* 空列留白：节点保留（供列内布局与测试定位），但不再写「暂无任务」。 */
 .tend-root .tend-week-colempty {
@@ -8061,7 +8048,7 @@
 }
 
 /* 校验错误：错误 class 落在内层输入框上（任务编辑器），边框要亮在外层字段上。 */
-.tend-datepicker .tend-dp-field:has(.tend-input-error) {
+.tend-datepicker .tend-dp-field.tend-dp-error {
   border-color: var(--tend-accent, #c2410c);
   box-shadow: 0 0 0 3px var(--tend-accent-soft, #f2e4da);
 }

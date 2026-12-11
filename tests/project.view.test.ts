@@ -121,7 +121,7 @@ async function mountProject(
   const repo = new MarkdownTendRepository({ port, now: () => NOW });
   await repo.initialize();
 
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   const host = createHost();
   (host as { repository: unknown }).repository = repo;

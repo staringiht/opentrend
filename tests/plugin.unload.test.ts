@@ -57,7 +57,7 @@ function snapshot(app: App): Map<string, string> {
 describe('插件卸载：取消订阅、零写入、不改用户笔记', () => {
   it('onunload 本身不写任何笔记：卸载前后 vault 字节完全一致，且只多 Tend/ 目录', async () => {
     const app = new App(buildPreviewFiles(FIXED_NOW));
-    plugin = new TendPlugin(app as never, manifest as never);
+    plugin = new TendPlugin(app as never, manifest);
     await plugin.onload();
     // 跑一遍真实读路径，确认索引已建立
     expect((await plugin.repository.listTasks()).length).toBeGreaterThan(0);
@@ -75,7 +75,7 @@ describe('插件卸载：取消订阅、零写入、不改用户笔记', () => {
 
   it('禁用后再触发可见视图 / 命令：不会写笔记，也不会抛到宿主', async () => {
     const app = new App(buildPreviewFiles(FIXED_NOW));
-    plugin = new TendPlugin(app as never, manifest as never);
+    plugin = new TendPlugin(app as never, manifest);
     await plugin.onload();
     await plugin.activateView();
     const before = snapshot(app);
@@ -95,10 +95,10 @@ describe('插件卸载：取消订阅、零写入、不改用户笔记', () => {
 
   it('卸载后 repository 写接口一律 StorageDisposedError，vault 零变化', async () => {
     const app = new App(buildPreviewFiles(FIXED_NOW));
-    plugin = new TendPlugin(app as never, manifest as never);
+    plugin = new TendPlugin(app as never, manifest);
     await plugin.onload();
     const tasks = await plugin.repository.listTasks();
-    const task = tasks[0]!;
+    const task = tasks[0];
     const before = snapshot(app);
 
     plugin.onunload();
@@ -119,7 +119,7 @@ describe('插件卸载：取消订阅、零写入、不改用户笔记', () => {
 
   it('onunload 不 detach 视图叶子：保留用户摆放位置', async () => {
     const app = new App(buildPreviewFiles(FIXED_NOW));
-    plugin = new TendPlugin(app as never, manifest as never);
+    plugin = new TendPlugin(app as never, manifest);
     await plugin.onload();
     await plugin.activateView();
     expect(app.workspace.getLeavesOfType(VIEW_TYPE)).toHaveLength(1);
@@ -132,13 +132,13 @@ describe('插件卸载：取消订阅、零写入、不改用户笔记', () => {
 
   it('卸载后外部改文件不会惊动已禁用插件（订阅已取消）', async () => {
     const app = new App(buildPreviewFiles(FIXED_NOW));
-    plugin = new TendPlugin(app as never, manifest as never);
+    plugin = new TendPlugin(app as never, manifest);
     await plugin.onload();
     const notifications: string[] = [];
     plugin.repository.onChange((change) => notifications.push(change.type));
 
     plugin.onunload();
-    const file = app.vault.getMarkdownFiles()[0]!;
+    const file = app.vault.getMarkdownFiles()[0];
     app.vault.trigger('modify', file);
     app.metadataCache.refresh(file.path);
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -147,7 +147,7 @@ describe('插件卸载：取消订阅、零写入、不改用户笔记', () => {
 
   it('生命周期幂等：重复 onunload 安全，不抛错也不写盘', async () => {
     const app = new App(buildPreviewFiles(FIXED_NOW));
-    plugin = new TendPlugin(app as never, manifest as never);
+    plugin = new TendPlugin(app as never, manifest);
     await plugin.onload();
     const before = snapshot(app);
     plugin.onunload();

@@ -83,7 +83,7 @@ function createHost(): TendPluginHost & { settings: ReturnType<typeof createDefa
       return () => listeners.delete(listener);
     },
   };
-  return host as never;
+  return host;
 }
 
 let shell: TendShell | null = null;
@@ -107,7 +107,7 @@ async function mount(): Promise<{ root: HTMLElement; repo: MarkdownTendRepositor
   const port = new MemoryVaultPort(FILES);
   const repo = new MarkdownTendRepository({ port, now: () => NOW });
   await repo.initialize();
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   const host = createHost();
   (host as { repository: unknown }).repository = repo;

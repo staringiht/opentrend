@@ -54,7 +54,7 @@ async function mount(
   const port = new MemoryVaultPort({ [INBOX]: '# 收件箱\n' });
   const repo = new MarkdownTendRepository({ port, now: () => NOW });
   await repo.initialize();
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   const host = createHost(landing);
   (host as { repository: unknown }).repository = repo;

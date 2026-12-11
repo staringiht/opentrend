@@ -23,7 +23,9 @@ import {
 } from '../model/year';
 import { requestMonthFocus } from '../model/monthFocus';
 import { todayLocal } from '../storage/date';
-import { setIcon } from '../ui/dom';
+import { setIcon, createDivIn, createElIn, createSpanIn } from '../ui/dom';
+import { t } from '../i18n';
+import { monthLabel } from '../i18n/datetime';
 import type { ViewRenderer } from './types';
 
 const ARROW_ICON =
@@ -44,55 +46,55 @@ export const render: ViewRenderer = (container, ctx) => {
     disposed: false,
   };
 
-  const root = doc.createElement('div');
+  const root = createDivIn(doc);
   root.className = 'tend-year';
   container.appendChild(root);
 
   // ---- F-57 / F-59 标题 + 翻页 ----
-  const head = doc.createElement('section');
+  const head = createElIn(doc, 'section');
   head.className = 'tend-year-head';
 
-  const headText = doc.createElement('div');
+  const headText = createDivIn(doc);
   headText.className = 'tend-year-headtext';
-  const heading = doc.createElement('h2');
+  const heading = createElIn(doc, 'h2');
   heading.className = 'tend-year-title';
-  const headingYear = doc.createElement('span');
+  const headingYear = createSpanIn(doc);
   headingYear.className = 'tend-year-range';
-  const meta = doc.createElement('span');
+  const meta = createSpanIn(doc);
   meta.className = 'tend-year-meta';
   heading.append(headingYear, meta);
   // 原型标题下没有说明行，也不再往页头叠新的渐变。
   headText.append(heading);
 
-  const actions = doc.createElement('div');
+  const actions = createDivIn(doc);
   actions.className = 'tend-year-actions';
 
-  const prev = navButton('‹', '上一年');
+  const prev = navButton('‹', t('year.prev'));
   prev.setAttribute('data-tend-year-prev', '');
-  const thisYear = navButton('今年', '回到今年');
+  const thisYear = navButton(t('year.thisYear'), t('year.thisYearTitle'));
   thisYear.setAttribute('data-tend-year-today', '');
   thisYear.classList.add('tend-year-todaybtn');
-  const next = navButton('›', '下一年');
+  const next = navButton('›', t('year.next'));
   next.setAttribute('data-tend-year-next', '');
   actions.append(prev, thisYear, next);
   head.append(headText, actions);
 
   // ---- F-58 十二月卡 ----
-  const board = doc.createElement('div');
+  const board = createDivIn(doc);
   board.className = 'tend-year-board';
   board.setAttribute('role', 'list');
 
-  const empty = doc.createElement('p');
+  const empty = createElIn(doc, 'p');
   empty.className = 'tend-year-empty';
   empty.hidden = true;
-  empty.textContent = '这一年还没有带 ⏳ 或 📅 的任务。';
+  empty.textContent = t('year.empty');
 
   root.append(head, board, empty);
 
   const toast = (message: string): void => ctx.toast.show(message);
 
   function navButton(label: string, title: string): HTMLButtonElement {
-    const button = doc.createElement('button');
+    const button = createElIn(doc, 'button');
     button.type = 'button';
     button.className = 'tend-year-navbtn';
     button.textContent = label;
@@ -129,7 +131,7 @@ export const render: ViewRenderer = (container, ctx) => {
       state.tasks = tasks;
       paint();
     } catch (error) {
-      if (!state.disposed) toast(`年待办加载失败：${(error as Error).message}`);
+      if (!state.disposed) toast(t('year.loadFailed', { error: (error as Error).message }));
     } finally {
       state.loading = false;
       if (state.pendingReload && !state.disposed) {
@@ -150,7 +152,11 @@ export const render: ViewRenderer = (container, ctx) => {
     meta.textContent = formatYearMeta(summary);
     heading.setAttribute(
       'aria-label',
-      `${yearTitle(summary.year)}，${formatYearMeta(summary)}，逾期 ${summary.overdue}`,
+      t('year.headingAria', {
+        title: yearTitle(summary.year),
+        meta: formatYearMeta(summary),
+        overdue: summary.overdue,
+      }),
     );
     root.setAttribute('data-tend-year', String(summary.year));
 
@@ -166,7 +172,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
   function buildCard(card: YearMonthCard, summary: YearSummary): HTMLElement {
     // 用 div + role=button：卡片里是多行块级内容，放进 <button> 不合内容模型。
-    const el = doc.createElement('div');
+    const el = createDivIn(doc);
     el.className = 'tend-year-card';
     el.tabIndex = 0;
     el.setAttribute('role', 'button');
@@ -174,16 +180,29 @@ export const render: ViewRenderer = (container, ctx) => {
     el.setAttribute('role', 'listitem');
     el.setAttribute(
       'aria-label',
-      `${summary.year} 年 ${card.month} 月，${formatMonthCard(card)}，共 ${card.total} 项`,
+      t('year.cardAria', {
+        year: summary.year,
+        month: card.month,
+        monthName: monthLabel(card.month - 1),
+        detail: formatMonthCard(card),
+        total: card.total,
+      }),
     );
-    el.setAttribute('title', `进入 ${summary.year} 年 ${card.month} 月的月待办`);
+    el.setAttribute(
+      'title',
+      t('year.cardTitle', {
+        year: summary.year,
+        month: card.month,
+        monthName: monthLabel(card.month - 1),
+      }),
+    );
 
-    const headEl = doc.createElement('div');
+    const headEl = createDivIn(doc);
     headEl.className = 'tend-year-cardhead';
-    const name = doc.createElement('span');
+    const name = createSpanIn(doc);
     name.className = 'tend-year-month';
     name.textContent = card.label;
-    const count = doc.createElement('span');
+    const count = createSpanIn(doc);
     count.className = 'tend-year-count';
     count.setAttribute('data-tend-year-total', String(card.month));
     // 右上角与条子同口径，显示完成数；空月 / 完成 0 也显示 0，不留白。
@@ -191,9 +210,9 @@ export const render: ViewRenderer = (container, ctx) => {
     count.textContent = String(card.done);
     headEl.append(name, count);
 
-    const bar = doc.createElement('div');
+    const bar = createDivIn(doc);
     bar.className = 'tend-year-bar';
-    const fill = doc.createElement('i');
+    const fill = createElIn(doc, 'i');
     fill.className = 'tend-year-barfill';
     fill.setAttribute('data-tend-year-ratio', String(card.month));
     fill.style.width = `${card.ratio}%`;
@@ -201,12 +220,12 @@ export const render: ViewRenderer = (container, ctx) => {
     if (card.done > 0) fill.classList.add('tend-year-barfill-min');
     bar.appendChild(fill);
 
-    const detail = doc.createElement('div');
+    const detail = createDivIn(doc);
     detail.className = 'tend-year-detail';
     detail.setAttribute('data-tend-year-detail', String(card.month));
     detail.textContent = formatMonthCard(card);
 
-    const arrow = doc.createElement('span');
+    const arrow = createSpanIn(doc);
     arrow.className = 'tend-year-arrow';
     setIcon(arrow, ARROW_ICON);
 

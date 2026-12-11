@@ -7,13 +7,14 @@
  */
 import type { TaskResult } from './types';
 import { TASK_RESULTS } from './types';
+import { t } from '../i18n';
 
-/** 四档结果的中文文案。 */
+/** 四档结果的显示文案（跟随界面语言；写回仍用下方中文标签）。 */
 export const TASK_RESULT_LABELS: Readonly<Record<TaskResult, string>> = {
-  smooth: '顺利',
-  done: '完成',
-  partial: '部分',
-  undecided: '待定',
+  smooth: t('result.smooth'),
+  done: t('result.done'),
+  partial: t('result.partial'),
+  undecided: t('result.undecided'),
 };
 
 /** 标签名（不含 `#`）→ 结果类型。 */
@@ -47,7 +48,7 @@ export function resultTagName(result: TaskResult): string {
   return RESULT_TO_TAG[result];
 }
 
-/** 结果类型的中文文案。 */
+/** 结果类型的显示文案。 */
 export function resultLabel(result: TaskResult): string {
   return TASK_RESULT_LABELS[result];
 }

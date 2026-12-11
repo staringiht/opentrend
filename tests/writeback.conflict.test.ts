@@ -181,8 +181,8 @@ describe('写回安全：文件被外部改动后拒绝写回', () => {
     expect(lines[0]).toBe(plain);
     expect(lines[1]).toBe('- [ ] 中间');
     // 只改锚点那一行：状态变 done，块引用保留
-    expect(lines[2]!.startsWith('- [x] 重复的任务')).toBe(true);
-    expect(lines[2]!).toContain('^anchor-9');
+    expect(lines[2].startsWith('- [x] 重复的任务')).toBe(true);
+    expect(lines[2]).toContain('^anchor-9');
   });
 
   it('外部 modify + reindex 后仍按用户操作时的原文判 content-changed（B4 真机路径）', async () => {

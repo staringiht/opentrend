@@ -31,7 +31,7 @@ describe('批量结转：一次写回、一条撤销', () => {
     const tasks = (await repo.listTasks()).filter((task) => task.status !== 'done');
     const writes = port.writeCount;
 
-    await repo.updateTasks!(
+    await repo.updateTasks(
       tasks.map((task) => ({ id: task.id, patch: { scheduledDate: TODAY }, expectedRaw: task.raw })),
     );
 
@@ -55,7 +55,7 @@ describe('批量结转：一次写回、一条撤销', () => {
     const writes = port.writeCount;
 
     await expect(
-      repo.updateTasks!(
+      repo.updateTasks(
         tasks.map((task) => ({
           id: task.id,
           patch: { scheduledDate: TODAY },
@@ -81,7 +81,7 @@ describe('批量结转：一次写回、一条撤销', () => {
     const otherBefore = port.peek(OTHER);
     const tasks = (await repo.listTasks()).filter((task) => task.status !== 'done');
 
-    await repo.updateTasks!(
+    await repo.updateTasks(
       tasks.map((task) => ({ id: task.id, patch: { scheduledDate: TODAY }, expectedRaw: task.raw })),
     );
     expect(port.peek(INBOX)).not.toBe(inboxBefore);
@@ -95,10 +95,10 @@ describe('批量结转：一次写回、一条撤销', () => {
   it('补丁与现状相同：不写盘（重复点结转不产生垃圾写）', async () => {
     const { port, repo } = setup({ [INBOX]: `- [ ] 甲 📅 2026-03-01 ⏳ ${TODAY}\n` });
     await repo.initialize();
-    const task = (await repo.listTasks())[0]!;
+    const task = (await repo.listTasks())[0];
     const writes = port.writeCount;
 
-    await repo.updateTasks!([
+    await repo.updateTasks([
       { id: task.id, patch: { scheduledDate: TODAY }, expectedRaw: task.raw },
     ]);
 
@@ -108,11 +108,11 @@ describe('批量结转：一次写回、一条撤销', () => {
   it('同一份清单里重复出现同一行 → 拒绝，而不是后写覆盖先写', async () => {
     const { port, repo } = setup({ [INBOX]: '- [ ] 甲 📅 2026-03-01\n' });
     await repo.initialize();
-    const task = (await repo.listTasks())[0]!;
+    const task = (await repo.listTasks())[0];
     const writes = port.writeCount;
 
     await expect(
-      repo.updateTasks!([
+      repo.updateTasks([
         { id: task.id, patch: { scheduledDate: TODAY }, expectedRaw: task.raw },
         { id: task.id, patch: { scheduledDate: '2026-03-05' }, expectedRaw: task.raw },
       ]),
@@ -127,7 +127,7 @@ describe('批量结转：一次写回、一条撤销', () => {
     const writes = port.writeCount;
     const undoBefore = repo.peekUndo();
 
-    await expect(repo.updateTasks!([])).resolves.toEqual([]);
+    await expect(repo.updateTasks([])).resolves.toEqual([]);
 
     expect(port.writeCount).toBe(writes);
     expect(repo.peekUndo()).toEqual(undoBefore);

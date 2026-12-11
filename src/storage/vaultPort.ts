@@ -11,6 +11,16 @@
 import { requireApiVersion } from 'obsidian';
 import type { App, CachedMetadata, EventRef, TAbstractFile, TFile } from 'obsidian';
 
+/**
+ * 把库内抽象条目收窄成文件。
+ *
+ * `TFile` 带 `extension`，文件夹没有；预览 / 测试宿主的文件对象也是这个形状，
+ * 所以用结构判断而不是 `instanceof`，两种宿主都能工作。
+ */
+function isTFileLike(file: TAbstractFile | null | undefined): file is TFile {
+  return Boolean(file) && typeof (file as { extension?: unknown }).extension === 'string';
+}
+
 /** 文件清单条目：只需要路径和修改时间。 */
 export interface VaultFileInfo {
   path: string;
@@ -236,8 +246,8 @@ export class ObsidianVaultPort implements VaultPort {
         const listing = await this.vault.adapter.list(current);
         for (const path of listing.files) {
           if (!isMarkdownPath(path)) continue;
-          const file = this.vault.getAbstractFileByPath(path) as TFile | null;
-          result.push({ path, mtime: file?.stat?.mtime ?? 0 });
+          const file = this.vault.getAbstractFileByPath(path);
+          result.push({ path, mtime: isTFileLike(file) ? file.stat.mtime : 0 });
         }
         // 子目录也要走完：只列根目录一层会漏掉「项目 / 循环 / 日志」里的任务。
         for (const child of listing.folders) pending.push(child);
@@ -269,8 +279,8 @@ export class ObsidianVaultPort implements VaultPort {
   private getFile(path: string): TFile {
     const normalized = normalizePath(path);
     const file = this.vault.getAbstractFileByPath(normalized);
-    if (!file) throw new Error(`文件不存在：${normalized}`);
-    return file as TFile;
+    if (!isTFileLike(file)) throw new Error(`文件不存在：${normalized}`);
+    return file;
   }
 
   async read(path: string): Promise<string> {
@@ -281,7 +291,8 @@ export class ObsidianVaultPort implements VaultPort {
     const normalized = normalizePath(path);
     const file = this.vault.getAbstractFileByPath(normalized);
     if (file) {
-      await this.vault.modify(file as TFile, data);
+      if (!isTFileLike(file)) throw new Error(`不是文件：${normalized}`);
+      await this.vault.modify(file, data);
       return;
     }
     await this.ensureFolder(splitPath(normalized).dir);
@@ -296,9 +307,10 @@ export class ObsidianVaultPort implements VaultPort {
       await this.write(normalized, chunk);
       return;
     }
-    const current = await this.vault.cachedRead(file as TFile);
+    if (!isTFileLike(file)) throw new Error(`不是文件：${normalized}`);
+    const current = await this.vault.cachedRead(file);
     const separator = current.length === 0 || current.endsWith('\n') ? '' : '\n';
-    await this.vault.modify(file as TFile, `${current}${separator}${chunk}`);
+    await this.vault.modify(file, `${current}${separator}${chunk}`);
   }
 
   async ensureFolder(path: string): Promise<void> {
@@ -352,8 +364,8 @@ export class ObsidianVaultPort implements VaultPort {
 
   getMetadata(path: string): CachedMetadata | null {
     const file = this.vault.getAbstractFileByPath(normalizePath(path));
-    if (!file) return null;
-    return this.app.metadataCache.getFileCache(file as TFile) ?? null;
+    if (!isTFileLike(file)) return null;
+    return this.app.metadataCache.getFileCache(file) ?? null;
   }
 
   onFileEvent(

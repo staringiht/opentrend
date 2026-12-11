@@ -8,6 +8,7 @@
 import type { Project, Quadrant, Task } from './types';
 import { QUADRANTS } from './types';
 import { extractQuickDates } from './naturalDate';
+import { t } from '../i18n';
 
 /** 一个象限的展示元数据，文案与配色类名都照搬原型。 */
 export interface QuadrantMeta {
@@ -19,10 +20,10 @@ export interface QuadrantMeta {
 }
 
 export const QUADRANT_META: readonly QuadrantMeta[] = [
-  { id: 'Q1', title: '重要 · 紧急', hint: '马上做', short: 'Q1' },
-  { id: 'Q2', title: '重要 · 不紧急', hint: '计划做', short: 'Q2' },
-  { id: 'Q3', title: '不重要 · 紧急', hint: '委托做', short: 'Q3' },
-  { id: 'Q4', title: '不重要 · 不紧急', hint: '有空做', short: 'Q4' },
+  { id: 'Q1', title: t('todo.quadrant.q1.title'), hint: t('todo.quadrant.q1.hint'), short: 'Q1' },
+  { id: 'Q2', title: t('todo.quadrant.q2.title'), hint: t('todo.quadrant.q2.hint'), short: 'Q2' },
+  { id: 'Q3', title: t('todo.quadrant.q3.title'), hint: t('todo.quadrant.q3.hint'), short: 'Q3' },
+  { id: 'Q4', title: t('todo.quadrant.q4.title'), hint: t('todo.quadrant.q4.hint'), short: 'Q4' },
 ] as const;
 
 /** 没有 `/qN` 时的默认象限（与「象限内添加」的 pending 象限配合）。 */
@@ -131,7 +132,7 @@ export function parseQuickTask(
   work = work.replace(estimateRe, (_match, prefix: string, amount: string) => {
     const minutes = Number(amount);
     if (!Number.isFinite(minutes) || minutes <= 0) {
-      estimateError = '估时需大于 0，例如 /30m';
+      estimateError = t('todo.error.estimatePositive');
       return prefix;
     }
     estimatedMinutes = minutes;
@@ -145,12 +146,12 @@ export function parseQuickTask(
 
   work = work.replace(/#项目\/([^\s#]+)/g, (match, rawSlug: string) => {
     if (project) {
-      projectError = '一次只能关联一个项目';
+      projectError = t('todo.error.oneProject');
       return match;
     }
     const found = resolveProject(projects, rawSlug);
     if (!found) {
-      projectError = `没有找到项目「${normalizeProjectRef(rawSlug)}」，请先在项目管理中创建`;
+      projectError = t('todo.error.projectNotFound', { name: normalizeProjectRef(rawSlug) });
       return match;
     }
     project = found;
@@ -178,22 +179,22 @@ export function parseQuickTask(
     const reference = normalizeProjectRef(leftover[1] ?? '') || (leftover[1] ?? '');
     return {
       ok: false,
-      message: `没有找到项目「${reference}」，请先在项目管理中创建`,
+      message: t('todo.error.projectNotFound', { name: reference }),
     };
   }
   if (leftover) {
     // 已识别一个项目时，其余 `#` token 也按项目处理；只保留第一个，其余报错避免歧义。
     const extra = normalizeProjectRef(leftover[1] ?? '');
-    if (extra) return { ok: false, message: `一次只能关联一个项目，多余的「#${extra}」无法解析` };
+    if (extra) return { ok: false, message: t('todo.error.extraProject', { name: extra }) };
   }
 
   // ---- 自然语言日期：既有快捷语法处理完后再识别，最后剩下的才是标题 ----
   const dates = extractQuickDates(work, options.today);
-  if (!dates.ok) return { ok: false, message: dates.message ?? '日期无法识别' };
+  if (!dates.ok) return { ok: false, message: dates.message ?? t('todo.error.dateUnrecognized') };
   work = dates.text ?? '';
 
   const title = work.replace(/\s+/g, ' ').trim();
-  if (!title) return { ok: false, message: '请先输入任务标题' };
+  if (!title) return { ok: false, message: t('todo.error.titleRequired') };
 
   const task: QuickTaskDraft = {
     title,
@@ -218,13 +219,13 @@ export function formatEstimateLabel(minutes: number | undefined): string {
 /** 完成时间 pill 文案：有 ✅ 完成日（或带时刻）才显示。 */
 export function formatCompletedAtLabel(completedAt: string | undefined): string {
   const value = completedAt?.trim() ?? '';
-  return value ? `完成 ${value}` : '';
+  return value ? t('todo.pill.completed', { value }) : '';
 }
 
 /** 计划日 pill 文案：有 ⏳ 才显示；缺省返回空串，绝不用 📅 兜底。 */
 export function formatScheduledDateLabel(scheduledDate: string | undefined): string {
   const value = scheduledDate?.trim() ?? '';
-  return value ? `计划日 ${value}` : '';
+  return value ? t('todo.pill.scheduled', { value }) : '';
 }
 
 /** 四象限分组；未完成在前、已完成在后，各自保持 Repository 的原始顺序。 */

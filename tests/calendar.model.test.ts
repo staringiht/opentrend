@@ -84,7 +84,7 @@ describe('三源聚合（F-61 / 验收：三类条目都能出现）', () => {
       [],
     );
     expect(entries).toHaveLength(1);
-    expect(entries[0]!.date).toBe('2026-11-12');
+    expect(entries[0].date).toBe('2026-11-12');
   });
 
   it('便签标题取正文第一行非空文字', () => {
@@ -97,7 +97,7 @@ describe('三源聚合（F-61 / 验收：三类条目都能出现）', () => {
       [],
       [note({ startTime: '00:00', durationMinutes: 0 })],
     );
-    expect(entries[0]!.time).toBeNull();
+    expect(entries[0].time).toBeNull();
   });
 });
 
@@ -118,7 +118,7 @@ describe('月模式（F-62）', () => {
     expect(grid.weekdayLabels).toEqual(['一', '二', '三', '四', '五', '六', '日']);
     const todayCells = grid.cells.filter((cell) => cell.isToday);
     expect(todayCells).toHaveLength(1);
-    expect(todayCells[0]!.date).toBe(TODAY);
+    expect(todayCells[0].date).toBe(TODAY);
   });
 
   it('格内条目与该日数据一致，计数按类型分开', () => {
@@ -168,16 +168,16 @@ describe('周模式（F-63）', () => {
     ]);
     const todayDays = week.days.filter((day) => day.isToday);
     expect(todayDays).toHaveLength(1);
-    expect(todayDays[0]!.date).toBe(TODAY);
+    expect(todayDays[0].date).toBe(TODAY);
     // 不是写死的「周四」（原型写死 i===3）
-    expect(week.days[3]!.isToday).toBe(false);
+    expect(week.days[3].isToday).toBe(false);
   });
 
   it('七天各自真实条目，跨周不带数据', () => {
     const week = buildCalendarWeek(entries, TODAY, TODAY);
-    expect(week.days[0]!.entries.map((entry) => entry.title)).toEqual(['周一的']);
-    expect(week.days[4]!.entries.map((entry) => entry.title)).toEqual(['周五便签']);
-    expect(week.days[5]!.entries.map((entry) => entry.title)).toEqual(['周六的']);
+    expect(week.days[0].entries.map((entry) => entry.title)).toEqual(['周一的']);
+    expect(week.days[4].entries.map((entry) => entry.title)).toEqual(['周五便签']);
+    expect(week.days[5].entries.map((entry) => entry.title)).toEqual(['周六的']);
     expect(week.counts).toEqual({ task: 3, note: 1, milestone: 0, total: 4 });
 
     const nextWeek = buildCalendarWeek(entries, '2026-11-16', TODAY);
@@ -208,7 +208,7 @@ describe('日模式时间块（F-64）', () => {
     const day = buildCalendarDay(entries, TODAY, TODAY);
     expect(day.isToday).toBe(true);
     expect(day.timed.map((block) => block.hour)).toEqual(['09:00', '15:00']);
-    expect(day.timed[0]!.entries.map((entry) => entry.title)).toEqual(['九点的', '九点半的']);
+    expect(day.timed[0].entries.map((entry) => entry.title)).toEqual(['九点的', '九点半的']);
     expect(day.untimed.map((entry) => entry.title).sort()).toEqual(['无钟点任务', '里程碑'].sort());
     expect(day.untimed.every((entry) => entry.time === null)).toBe(true);
     expect(day.counts.total).toBe(5);
@@ -244,7 +244,7 @@ describe('跳转目标（F-65）', () => {
   });
 
   it('负行号被夹到 0', () => {
-    const entry = collectCalendarEntries([task({ line: -3, dueDate: TODAY })], [])[0]!;
+    const entry = collectCalendarEntries([task({ line: -3, dueDate: TODAY })], [])[0];
     expect(entryTarget(entry).line).toBe(0);
   });
 });

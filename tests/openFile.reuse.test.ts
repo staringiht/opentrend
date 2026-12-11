@@ -34,7 +34,7 @@ function leafCount(app: App): number {
 describe('openFile：复用已打开的回顾笔记标签', () => {
   it('同一路径已有标签时 reveal 已有 leaf，不新建标签', async () => {
     const app = new App();
-    const plugin = new TendPlugin(app as never, manifest as never);
+    const plugin = new TendPlugin(app as never, manifest);
     const existing = app.workspace.getLeaf(true);
     existing.view = { file: { path: NOTE }, getViewType: () => 'markdown' };
     const before = leafCount(app);
@@ -46,7 +46,7 @@ describe('openFile：复用已打开的回顾笔记标签', () => {
 
   it('没有已打开标签时仍走原来的 getLeaf(false) + openFile', async () => {
     const app = new App();
-    const plugin = new TendPlugin(app as never, manifest as never);
+    const plugin = new TendPlugin(app as never, manifest);
     const before = leafCount(app);
 
     await expect(plugin.openFile(OTHER)).resolves.toBe(true);
@@ -62,7 +62,7 @@ describe('openFile：复用已打开的回顾笔记标签', () => {
 describe('resolveLink：wikilink 目标 → 库内路径', () => {
   it('能按库内相对路径与唯一笔记名解析，找不到时返回 null', () => {
     const app = new App();
-    const plugin = new TendPlugin(app as never, manifest as never);
+    const plugin = new TendPlugin(app as never, manifest);
 
     expect(plugin.resolveLink('Tend/归档/往年完成', NOTE)).toBe(OTHER);
     expect(plugin.resolveLink('往年完成', NOTE)).toBe(OTHER);
@@ -72,7 +72,7 @@ describe('resolveLink：wikilink 目标 → 库内路径', () => {
 
   it('优先使用宿主 metadataCache.getFirstLinkpathDest', () => {
     const app = new App();
-    const plugin = new TendPlugin(app as never, manifest as never);
+    const plugin = new TendPlugin(app as never, manifest);
     const calls: Array<[string, string]> = [];
     (app.metadataCache as unknown as {
       getFirstLinkpathDest: (linkpath: string, sourcePath: string) => { path: string };

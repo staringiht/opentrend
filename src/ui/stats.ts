@@ -12,11 +12,13 @@
  * 避免批量生成任务时每行都全量重算。
  */
 import type { ViewId } from '../router';
-import type { Note, Project, Task } from '../model/types';
 import { countOverview, type OverviewCounts } from '../model/home';
 import type { TendRepository } from '../model/repository';
 import { todayLocal } from '../storage/date';
 import type { TendClock } from './clock';
+import { t } from '../i18n';
+import { createDivIn, createElIn, createSpanIn } from './dom';
+
 
 export interface StatsChipDefinition {
   id: keyof OverviewCounts;
@@ -26,11 +28,11 @@ export interface StatsChipDefinition {
 
 /** 五枚胶囊的固定顺序与跳转目标。 */
 export const STATS_CHIPS: readonly StatsChipDefinition[] = [
-  { id: 'notes', label: '便签', view: 'home' },
-  { id: 'openTasks', label: '任务', view: 'todo' },
-  { id: 'activeProjects', label: '项目', view: 'project' },
-  { id: 'dueToday', label: '今日到期', view: 'day' },
-  { id: 'favorites', label: '收藏', view: 'todo' },
+  { id: 'notes', label: t('ui.stats.notes'), view: 'home' },
+  { id: 'openTasks', label: t('ui.stats.tasks'), view: 'todo' },
+  { id: 'activeProjects', label: t('ui.stats.projects'), view: 'project' },
+  { id: 'dueToday', label: t('ui.stats.dueToday'), view: 'day' },
+  { id: 'favorites', label: t('ui.stats.favorites'), view: 'todo' },
 ] as const;
 
 export interface StatsChipsOptions {
@@ -59,7 +61,7 @@ export interface StatsChips {
  */
 export function mountStatsChips(container: HTMLElement, options: StatsChipsOptions): StatsChips {
   const doc = container.ownerDocument;
-  const root = doc.createElement('div');
+  const root = createDivIn(doc);
   root.className = 'tend-chips';
 
   // 测试与预览用空 Repository 时也要能跑：先占位，数据到位后刷新
@@ -67,26 +69,26 @@ export function mountStatsChips(container: HTMLElement, options: StatsChipsOptio
     // 非顶栏挂载点（未来侧栏）时保持同样结构，不影响样式
   }
   root.setAttribute('role', 'group');
-  root.setAttribute('aria-label', '库统计');
+  root.setAttribute('aria-label', t('ui.stats.aria'));
 
   const values = new Map<keyof OverviewCounts, HTMLElement>();
   for (const chip of STATS_CHIPS) {
-    const button = doc.createElement('button');
+    const button = createElIn(doc, 'button');
     button.type = 'button';
     button.className = 'tend-chip';
     button.setAttribute('data-tend-chip', chip.id);
-    button.setAttribute('title', `查看${chip.label}`);
+    button.setAttribute('title', t('ui.stats.view', { label: chip.label }));
 
-    const label = doc.createElement('span');
+    const label = createSpanIn(doc);
     label.className = 'tend-chip-label';
     label.textContent = chip.label;
-    const value = doc.createElement('b');
+    const value = createElIn(doc, 'b');
     value.className = 'tend-chip-value';
     value.textContent = '0';
     button.append(label, value);
     button.addEventListener('click', () => {
       const current = counts;
-      options.toast?.(`${chip.label}：${current[chip.id]}`);
+      options.toast?.(t('ui.stats.toast', { label: chip.label, count: current[chip.id] }));
       options.navigate(chip.view);
     });
     root.appendChild(button);
@@ -109,7 +111,13 @@ export function mountStatsChips(container: HTMLElement, options: StatsChipsOptio
     }
     root.setAttribute(
       'aria-label',
-      `库统计：便签 ${counts.notes}，任务 ${counts.openTasks}，项目 ${counts.activeProjects}，今日到期 ${counts.dueToday}，收藏 ${counts.favorites}`,
+      t('ui.stats.summary', {
+        notes: counts.notes,
+        tasks: counts.openTasks,
+        projects: counts.activeProjects,
+        due: counts.dueToday,
+        favorites: counts.favorites,
+      }),
     );
   };
 
@@ -118,9 +126,9 @@ export function mountStatsChips(container: HTMLElement, options: StatsChipsOptio
     if (!repository || typeof repository.listTasks !== 'function') return;
     try {
       const [tasks, notes, projects] = await Promise.all([
-        repository.listTasks() as Promise<Task[]>,
-        repository.listNotes() as Promise<Note[]>,
-        repository.listProjects() as Promise<Project[]>,
+        repository.listTasks(),
+        repository.listNotes(),
+        repository.listProjects(),
       ]);
       if (disposed) return;
       const today = todayLocal(currentNow());
@@ -129,7 +137,7 @@ export function mountStatsChips(container: HTMLElement, options: StatsChipsOptio
       paint();
     } catch (error) {
       // 数据源失败时胶囊保留上一次的数字，不把视图搞崩
-      console.error('Tend: 统计胶囊刷新失败', error);
+      console.error(t('ui.stats.refreshFailed'), error);
     }
   };
 

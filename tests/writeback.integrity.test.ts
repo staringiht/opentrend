@@ -224,7 +224,7 @@ describe('仓库级随机写回：1000 次 round-trip，diff 只含目标 token'
       ];
       const choice = g.pick(candidates);
       const beforeContent = port.peek(FILE)!;
-      await repo.updateTask(beforeTask.id, choice.patch as never);
+      await repo.updateTask(beforeTask.id, choice.patch);
       const afterContent = port.peek(FILE)!;
 
       if (afterContent === beforeContent) {
@@ -242,7 +242,7 @@ describe('仓库级随机写回：1000 次 round-trip，diff 只含目标 token'
         .map((line, index) => (line === beforeLines[index] ? null : index))
         .filter((index): index is number => index !== null);
       expect(changed).toHaveLength(1);
-      const changedLine = changed[0]!;
+      const changedLine = changed[0];
       const updated = (await repo.listTasks()).find((task) => task.raw === afterLines[changedLine]);
       expect(updated).toBeDefined();
       for (let i = 0; i < beforeLines.length; i++) {
@@ -250,9 +250,9 @@ describe('仓库级随机写回：1000 次 round-trip，diff 只含目标 token'
         expect(afterLines[i]).toBe(beforeLines[i]);
       }
       // 3) 目标行的一行级 diff：只允许目标 token 变化
-      choice.expect(beforeRaw, afterLines[changedLine]!);
+      choice.expect(beforeRaw, afterLines[changedLine]);
       // 4) 仍是同一条任务（标题 / 块引用 / 循环规则不丢）
-      const afterParsed = parseTaskLine(afterLines[changedLine]!);
+      const afterParsed = parseTaskLine(afterLines[changedLine]);
       expect(afterParsed.title).toBe(beforeParsed.title);
       expect(afterParsed.blockId?.id).toBe(beforeParsed.blockId?.id);
       expect(afterParsed.fields.recurrence).toBe(beforeParsed.fields.recurrence);
@@ -311,13 +311,13 @@ describe('写回耗时预算：单次写回不随文件规模劣化', () => {
     expect(tasks).toHaveLength(taskCount);
     // 预热：头几轮包含 JIT / 首次解析，不计入预算
     for (let i = 0; i < Math.min(30, taskCount); i++) {
-      const task = tasks[i % tasks.length]!;
+      const task = tasks[i % tasks.length];
       const current = (await repo.getTask(task.id))!;
       await repo.updateTask(task.id, { status: current.status === 'done' ? 'open' : 'done' });
     }
     const samples: number[] = [];
     for (let round = 0; round < rounds; round++) {
-      const task = tasks[round % tasks.length]!;
+      const task = tasks[round % tasks.length];
       const current = (await repo.getTask(task.id))!;
       const started = performance.now();
       await repo.updateTask(task.id, { status: current.status === 'done' ? 'open' : 'done' });
@@ -326,12 +326,12 @@ describe('写回耗时预算：单次写回不随文件规模劣化', () => {
     return samples.sort((a, b) => a - b);
   }
 
-  const median = (samples: number[]): number => samples[Math.floor(samples.length / 2)]!;
+  const median = (samples: number[]): number => samples[Math.floor(samples.length / 2)];
 
   it('300 次写回总墙钟在预算内，p95 不出现长尾', async () => {
     const samples = await measure(40, 300);
     const total = samples.reduce((sum, value) => sum + value, 0);
-    const p95 = samples[Math.floor(0.95 * samples.length)]!;
+    const p95 = samples[Math.floor(0.95 * samples.length)];
     // 预算：绝对上限，不是用户 SLA；本机实测 0.33s（并行时 0.42–0.67s）
     expect(total).toBeLessThanOrEqual(4_000);
     expect(p95).toBeLessThanOrEqual(40);
@@ -424,7 +424,7 @@ describe('重复写回：幂等、不累积 token、不产生空写', () => {
     const content = port.peek(FILE)!;
     expect(content).toContain('#结果/顺利');
     expect(content).toContain('#本周');
-    expect(parseTaskLine(content.split('\n')[0]!).fields.result).toBe('smooth');
+    expect(parseTaskLine(content.split('\n')[0]).fields.result).toBe('smooth');
   });
 
   it('改期 / 改字段不累积 token：连续 20 次只保留一个 📅', async () => {
@@ -466,8 +466,8 @@ describe('重复写回：幂等、不累积 token、不产生空写', () => {
       }
       return original(path, data);
     };
-    const first = repo.updateTask(tasks[0]!.id, { status: 'done' });
-    const second = repo.updateTask(tasks[1]!.id, { status: 'done' });
+    const first = repo.updateTask(tasks[0].id, { status: 'done' });
+    const second = repo.updateTask(tasks[1].id, { status: 'done' });
     await expect(first).rejects.toThrow('磁盘暂时不可写');
     await expect(second).resolves.toBeDefined();
     expect(port.peek(FILE)).toBe('- [ ] 甲\n- [x] 乙 ✅ 2026-03-04\n');
@@ -534,9 +534,9 @@ describe('元数据与无关正文：写回后字节稳定', () => {
     const { port, repo } = await setup({ [FILE]: content });
     const tasks = await repo.listTasks();
     expect(tasks).toHaveLength(1);
-    expect(tasks[0]!.raw).toBe('- [ ] 真任务 #Q2');
+    expect(tasks[0].raw).toBe('- [ ] 真任务 #Q2');
 
-    await repo.updateTask(tasks[0]!.id, { status: 'done' });
+    await repo.updateTask(tasks[0].id, { status: 'done' });
     const after = port.peek(FILE)!;
     expect(after).toContain('```md\n- [ ] 示例任务 #Q1\n- [x] 已完成的示例\n```');
     expect(after).toContain('~~~\n- [ ] 波浪线示例\n~~~');
@@ -579,7 +579,7 @@ describe('元数据与无关正文：写回后字节稳定', () => {
     const { port, repo } = await setup({ [FILE]: content });
     const tasks = await repo.listTasks();
     expect(tasks.map((task) => task.raw)).toEqual(['- [ ] 真任务 #Q1']);
-    await repo.updateTask(tasks[0]!.id, { dueDate: '2031-01-02' });
+    await repo.updateTask(tasks[0].id, { dueDate: '2031-01-02' });
     const after = port.peek(FILE)!;
     expect(after.startsWith('---\ntend: project\nname: 甲\ntag: 项目/甲\nnotes:\n  - "- [ ] 这是 YAML 里的字符串"\n  - 普通值\n---\n')).toBe(true);
   });
@@ -590,7 +590,7 @@ describe('元数据与无关正文：写回后字节稳定', () => {
     const { port, repo } = await setup({ [FILE]: content });
     const tasks = await repo.listTasks();
     expect(tasks).toHaveLength(2);
-    await repo.updateTask(tasks[0]!.id, { status: 'done' });
+    await repo.updateTask(tasks[0].id, { status: 'done' });
     expect(port.peek(FILE)).toBe(`# 标题\r\n\r\n- [x] 甲 ✅ ${TODAY}\r\n- [ ] 乙\r\n`);
   });
 
@@ -607,18 +607,18 @@ describe('元数据与无关正文：写回后字节稳定', () => {
     const content = '---\na: 1\n---\n\n# 标题\n\n- [ ] 甲\r\n- [ ] 乙\r\n\r\n结尾段落\r\n';
     const { port, repo } = await setup({ [FILE]: content });
     const tasks = await repo.listTasks();
-    await repo.deleteTask(tasks[0]!.id);
+    await repo.deleteTask(tasks[0].id);
     expect(port.peek(FILE)).toBe('---\na: 1\n---\n\n# 标题\n\n- [ ] 乙\r\n\r\n结尾段落\r\n');
     // 删最后一条任务后，索引必须立刻反映新的行号（不能等 metadataCache 事件）
     const remaining = await repo.listTasks();
     expect(remaining).toHaveLength(1);
-    expect(remaining[0]!.raw).toBe('- [ ] 乙');
+    expect(remaining[0].raw).toBe('- [ ] 乙');
     // 关键不变量：紧接着的写回必须命中「乙」这一行，而不是旧行号上的空行/正文
-    await repo.updateTask(remaining[0]!.id, { status: 'done' });
+    await repo.updateTask(remaining[0].id, { status: 'done' });
     expect(port.peek(FILE)).toBe(
       '---\na: 1\n---\n\n# 标题\n\n- [x] 乙 ✅ 2026-03-04\r\n\r\n结尾段落\r\n',
     );
-    await repo.deleteTask(remaining[0]!.id);
+    await repo.deleteTask(remaining[0].id);
     expect(port.peek(FILE)).toBe('---\na: 1\n---\n\n# 标题\n\n\r\n结尾段落\r\n');
   });
 
@@ -696,7 +696,7 @@ describe('循环规则隔离：独立 md、删除/生成都不碰无关笔记', 
     const instancesBefore = port.peek(INSTANCES)!;
     expect(instancesBefore).toContain('每日整理');
 
-    const rule = (await repo.listRecurrenceRules())[0]!;
+    const rule = (await repo.listRecurrenceRules())[0];
     await repo.deleteRecurrenceRule(rule.id);
 
     expect(port.exists(RULE)).toBe(false);
@@ -713,7 +713,7 @@ describe('循环规则隔离：独立 md、删除/生成都不碰无关笔记', 
     expect((await repo.generateRecurrenceInstances(TODAY)).generated).toBe(0);
     expect(port.exists(INSTANCES)).toBe(false);
 
-    const rule = (await repo.listRecurrenceRules())[0]!;
+    const rule = (await repo.listRecurrenceRules())[0];
     await repo.updateRecurrenceRule(rule.id, { status: 'active' });
     const first = await repo.generateRecurrenceInstances(TODAY);
     expect(first.generated).toBe(4);
@@ -869,7 +869,7 @@ describe('禁用 / 卸载生命周期：取消订阅、零写入、不改笔记'
   it('模拟 onunload：卸载时不动用户笔记，库内只多 Tend/ 目录下的文件', async () => {
     const { port, repo } = await setup({ [FILE]: '- [ ] 甲 #Q1\n- [ ] 乙 #Q2\n' });
     const [first] = await repo.listTasks();
-    await repo.updateTask(first!.id, { status: 'done' });
+    await repo.updateTask(first.id, { status: 'done' });
     const afterWrite = new Map(port.paths().map((path) => [path, port.peek(path)]));
     const writes = port.writeCount;
 

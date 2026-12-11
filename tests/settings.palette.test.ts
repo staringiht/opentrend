@@ -13,14 +13,13 @@ import {
   PALETTES,
   type Palette,
   type SkinMode,
-  type TendSettings,
 } from '../src/settings';
 
 installDomExtensions();
 
 function fakePlugin() {
   const state = {
-    settings: createDefaultSettings() as TendSettings,
+    settings: createDefaultSettings(),
     paletteWrites: [] as Palette[],
     skinWrites: [] as SkinMode[],
   };

@@ -5,11 +5,13 @@
  * 展示口径以功能清单 F-109–F-123 为准：
  * - 「今日执行」按 `nextRun` 是否等于今天过滤（原型按 status === 'today' 恒为空，F-123 已修）；
  * - 完成次数只展示真实 `completedCount`，仓库没有计划总次数，因此不编造分母与百分比；
- * - 规则字段用中文标签，不上屏 frontmatter 字段名。
+ * - 规则字段用本地化标签，不上屏 frontmatter 字段名。
  */
 import type { RecurrenceRule, RecurrenceStatus } from './types';
 import { parseDate, todayLocal } from '../storage/date';
 import { parseRecurrenceExpression } from '../storage/recurrence';
+import { t } from '../i18n';
+import { WEEKDAY_LABELS, monthLabel } from '../i18n/datetime';
 
 /** 四筛选。 */
 export type RecurrenceFilter = 'all' | 'today' | 'active' | 'paused';
@@ -21,10 +23,10 @@ export interface RecurrenceFilterDefinition {
 
 /** 2×2 筛选项与顺序（F-111）。 */
 export const RECURRENCE_FILTERS: readonly RecurrenceFilterDefinition[] = [
-  { id: 'all', label: '总数' },
-  { id: 'today', label: '今日执行' },
-  { id: 'active', label: '活跃' },
-  { id: 'paused', label: '暂停' },
+  { id: 'all', label: t('recur.filter.all') },
+  { id: 'today', label: t('recur.filter.today') },
+  { id: 'active', label: t('recur.filter.active') },
+  { id: 'paused', label: t('recur.filter.paused') },
 ] as const;
 
 /** `YYYY-MM-DD` 距今天的天数差；日期非法返回 null。 */
@@ -46,21 +48,24 @@ export function daysUntil(date: string | undefined, today: string): number | nul
 /** 规则卡 / 详情里的「今天 / 还有 N 天」。 */
 export function remainingLabel(date: string | undefined, today: string): string {
   const left = daysUntil(date, today);
-  if (left === null) return '未安排下次执行';
-  if (left === 0) return '今天';
-  if (left > 0) return `还有 ${left} 天`;
-  return `已逾期 ${Math.abs(left)} 天`;
+  if (left === null) return t('recur.remaining.unscheduled');
+  if (left === 0) return t('recur.remaining.today');
+  if (left > 0) return t('recur.remaining.days', { days: left });
+  return t('recur.remaining.overdue', { days: Math.abs(left) });
 }
 
-/** 中文日期，如 `2026年3月8日 周日`；非法输入原样返回。 */
+/** 本地化日期，如 `2026年3月8日 周日` / `Sun, Mar 8, 2026`；非法输入原样返回。 */
 export function formatRuleDate(date: string | undefined): string {
-  if (!date) return '未设置';
+  if (!date) return t('recur.unset');
   const parts = parseDate(date);
   if (!parts) return date;
-  const week = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][
-    new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay()
-  ];
-  return `${parts.year}年${parts.month}月${parts.day}日 ${week}`;
+  const weekday = new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay();
+  return t('date.full', {
+    year: parts.year,
+    month: monthLabel(parts.month - 1),
+    day: parts.day,
+    weekday: WEEKDAY_LABELS[weekday],
+  });
 }
 
 /** 规则是否在「今日执行」里。 */
@@ -101,7 +106,7 @@ export function countRecurrenceRules(
 
 /** 状态标签：活跃 / 暂停（F-115 / F-120）。 */
 export function recurrenceStatusLabel(status: RecurrenceStatus): string {
-  return status === 'active' ? '活跃' : '暂停';
+  return status === 'active' ? t('recur.status.active') : t('recur.status.paused');
 }
 
 /**
@@ -123,14 +128,14 @@ export function isRuleEnded(rule: RecurrenceRule, today: string): boolean {
 
 /** 卡片 / 详情展示用状态：活跃 / 暂停 / 已结束。 */
 export function ruleStatusLabel(rule: RecurrenceRule, today: string): string {
-  return isRuleEnded(rule, today) ? '已结束' : recurrenceStatusLabel(rule.status);
+  return isRuleEnded(rule, today) ? t('recur.status.ended') : recurrenceStatusLabel(rule.status);
 }
 
-/** 详情「重复规则」：原表达式 + 中文标注，不另造私有格式。 */
+/** 详情「重复规则」：原表达式 + 本地化标注，不另造私有格式。 */
 export function ruleExpressionLabel(rule: Pick<RecurrenceRule, 'expression' | 'whenDone'>): string {
-  const expression = rule.expression?.trim() || '未设置';
+  const expression = rule.expression?.trim() || t('recur.unset');
   if (!rule.whenDone) return expression;
-  return `${expression} · 按完成日计算`;
+  return `${expression} · ${t('recur.expression.whenDone')}`;
 }
 
 /** 「跳过本次」只对进行中、且还有下一次（未超过结束日）的规则可用。 */
@@ -192,55 +197,78 @@ export function bulkOutcome(done: number, skipped: number, failed: number): Bulk
 
 /** 批量暂停 / 恢复后的提示文案，例如「已暂停 2 条，1 条已是暂停」。 */
 export function bulkStatusMessage(action: 'pause' | 'resume', outcome: BulkOutcome): string {
-  const verb = action === 'pause' ? '暂停' : '恢复';
-  const parts = [`已${verb} ${outcome.done} 条循环任务`];
-  if (outcome.skipped > 0) parts.push(`${outcome.skipped} 条已是${verb}状态`);
-  if (outcome.failed > 0) parts.push(`${outcome.failed} 条失败`);
-  return parts.join('，');
+  const paused = action === 'pause';
+  const parts = [
+    t(paused ? 'recur.bulk.status.paused' : 'recur.bulk.status.resumed', {
+      count: outcome.done,
+    }),
+  ];
+  if (outcome.skipped > 0) {
+    parts.push(
+      t(paused ? 'recur.bulk.skipped.paused' : 'recur.bulk.skipped.resumed', {
+        count: outcome.skipped,
+      }),
+    );
+  }
+  if (outcome.failed > 0) parts.push(t('recur.bulk.failed', { count: outcome.failed }));
+  return parts.join(t('recur.bulk.separator'));
 }
 
 /** 批量删除的确认文案；列出前几条标题，条数多时用「等」省略。 */
 export function bulkDeleteMessage(titles: readonly string[]): string {
-  const names = titles.map((title) => `「${title || '未命名循环任务'}」`);
-  const shown = names.slice(0, 3).join('、');
-  const tail = names.length > 3 ? ' 等' : '';
-  return (
-    `确定删除 ${names.length} 条循环任务（${shown}${tail}）？` +
-    '规则笔记会移入回收站，已生成的实例任务行保持不变。'
+  const names = titles.map((title) =>
+    t('recur.bulk.nameQuote', { title: title || t('recur.untitled') }),
   );
+  const shown = names.slice(0, 3).join(t('recur.bulk.nameSeparator'));
+  const tail = names.length > 3 ? t('recur.bulk.etc') : '';
+  return t('recur.bulk.deleteMessage', {
+    count: names.length,
+    names: `${shown}${tail}`,
+  });
 }
 
-/** 频率中文名（不含间隔）。 */
+/** 频率本地化名（不含间隔）。 */
 export function frequencyLabel(rule: Pick<RecurrenceRule, 'frequency'>): string {
   switch (rule.frequency) {
     case 'day':
-      return '每天';
+      return t('recur.freq.day');
     case 'week':
-      return '每周';
+      return t('recur.freq.week');
     case 'month':
-      return '每月';
+      return t('recur.freq.month');
     case 'quarter':
-      return '每季';
+      return t('recur.freq.quarter');
     case 'year':
-      return '每年';
+      return t('recur.freq.year');
     default:
-      return '自定义';
+      return t('recur.freq.custom');
   }
 }
+
+/** 频率间隔的单位（只在间隔 > 1 时出现）。 */
+const FREQUENCY_UNIT_KEYS = {
+  day: 'recur.unit.day',
+  week: 'recur.unit.week',
+  month: 'recur.unit.month',
+  quarter: 'recur.unit.quarter',
+  year: 'recur.unit.year',
+} as const;
 
 /** 频率 + 间隔，如 `每 2 周`。 */
 export function cadenceLabel(rule: Pick<RecurrenceRule, 'frequency' | 'interval'>): string {
   const base = frequencyLabel(rule);
   const interval = Math.max(1, Math.floor(rule.interval || 1));
   if (interval === 1) return base;
-  return base.replace(/^每/, `每 ${interval} `);
+  const unitKey = FREQUENCY_UNIT_KEYS[rule.frequency];
+  if (!unitKey) return base;
+  return t('recur.cadence.interval', { interval, unit: t(unitKey) });
 }
 
 /** 估时文案：`30 分钟` / `未设置估时`。 */
 export function estimateLabel(minutes: number | undefined): string {
-  if (!minutes || minutes <= 0) return '未设置估时';
-  if (minutes % 60 === 0) return `${minutes / 60} 小时`;
-  return `${minutes} 分钟`;
+  if (!minutes || minutes <= 0) return t('recur.estimate.unset');
+  if (minutes % 60 === 0) return t('recur.estimate.hours', { hours: minutes / 60 });
+  return t('recur.estimate.minutes', { minutes });
 }
 
 /** 已执行次数（真实 `completedCount`），没有记录时显示 0。 */
@@ -252,11 +280,13 @@ export function completedCount(rule: Pick<RecurrenceRule, 'completedCount'>): nu
 /** 完成情况文案；不编造计划总次数与百分比。 */
 export function completionLabel(rule: Pick<RecurrenceRule, 'completedCount'>): string {
   const count = completedCount(rule);
-  return count > 0 ? `已完成 ${count} 次` : '尚无完成记录';
+  return count > 0
+    ? t('recur.completion.count', { count })
+    : t('recur.completion.none');
 }
 
 /**
- * 规则字段（F-118）：中文标签 + 真实值。
+ * 规则字段（F-118）：本地化标签 + 真实值。
  * 只放进有数据的项，避免一排「未设置」。
  */
 export interface RuleField {
@@ -267,18 +297,18 @@ export interface RuleField {
 
 export function ruleFields(rule: RecurrenceRule, today: string): RuleField[] {
   const fields: RuleField[] = [
-    { key: 'frequency', label: '频率', value: cadenceLabel(rule) },
-    { key: 'expression', label: '表达式', value: rule.expression || '未设置' },
-    { key: 'status', label: '状态', value: ruleStatusLabel(rule, today) },
-    { key: 'nextRun', label: '下次执行', value: formatRuleDate(rule.nextRun) },
+    { key: 'frequency', label: t('recur.field.frequency'), value: cadenceLabel(rule) },
+    { key: 'expression', label: t('recur.field.expression'), value: rule.expression || t('recur.unset') },
+    { key: 'status', label: t('recur.field.status'), value: ruleStatusLabel(rule, today) },
+    { key: 'nextRun', label: t('recur.field.nextRun'), value: formatRuleDate(rule.nextRun) },
   ];
-  if (rule.startDate) fields.push({ key: 'start', label: '开始日期', value: formatRuleDate(rule.startDate) });
-  if (rule.endDate) fields.push({ key: 'end', label: '结束日期', value: formatRuleDate(rule.endDate) });
+  if (rule.startDate) fields.push({ key: 'start', label: t('recur.field.start'), value: formatRuleDate(rule.startDate) });
+  if (rule.endDate) fields.push({ key: 'end', label: t('recur.field.end'), value: formatRuleDate(rule.endDate) });
   if (rule.estimatedMinutes) {
-    fields.push({ key: 'estimate', label: '估时', value: estimateLabel(rule.estimatedMinutes) });
+    fields.push({ key: 'estimate', label: t('recur.field.estimate'), value: estimateLabel(rule.estimatedMinutes) });
   }
   if (rule.nextRun) {
-    fields.push({ key: 'remaining', label: '剩余', value: remainingLabel(rule.nextRun, today) });
+    fields.push({ key: 'remaining', label: t('recur.field.remaining'), value: remainingLabel(rule.nextRun, today) });
   }
   return fields;
 }
@@ -312,24 +342,24 @@ export function validateNewRule(
   endDate = '',
 ): RuleValidation {
   const cleanTitle = title.trim();
-  if (!cleanTitle) return { ok: false, message: '请填写循环任务名称' };
+  if (!cleanTitle) return { ok: false, message: t('recur.validate.titleRequired') };
 
   const cleanExpression = expression.trim();
-  if (!cleanExpression) return { ok: false, message: '请填写循环表达式' };
+  if (!cleanExpression) return { ok: false, message: t('recur.validate.expressionRequired') };
 
   const anchor = startDate.trim() || today;
-  if (!parseDate(anchor)) return { ok: false, message: '开始日期格式应为 YYYY-MM-DD' };
+  if (!parseDate(anchor)) return { ok: false, message: t('recur.validate.startFormat') };
   if (!parseRecurrenceExpression(cleanExpression, anchor)) {
     return {
       ok: false,
-      message: '无法识别该循环表达式，例如 every week on Monday / every month on the last day',
+      message: t('recur.validate.expressionInvalid'),
     };
   }
 
   const cleanEnd = endDate.trim();
   if (cleanEnd) {
-    if (!parseDate(cleanEnd)) return { ok: false, message: '结束日期格式应为 YYYY-MM-DD' };
-    if (cleanEnd < anchor) return { ok: false, message: '结束日期不能早于开始日期' };
+    if (!parseDate(cleanEnd)) return { ok: false, message: t('recur.validate.endFormat') };
+    if (cleanEnd < anchor) return { ok: false, message: t('recur.validate.endBeforeStart') };
   }
 
   let estimatedMinutes: number | undefined;
@@ -337,7 +367,7 @@ export function validateNewRule(
   if (estimate) {
     const value = Number(estimate);
     if (!Number.isFinite(value) || value <= 0) {
-      return { ok: false, message: '估时需为正整数（分钟）' };
+      return { ok: false, message: t('recur.validate.estimatePositive') };
     }
     estimatedMinutes = Math.round(value);
   }

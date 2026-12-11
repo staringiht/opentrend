@@ -17,6 +17,12 @@
  */
 import type { Note, Quadrant, Task } from './types';
 import { addDays, daysInMonth, formatDate, parseDate, weekdayOf } from '../storage/date';
+import { t } from '../i18n';
+import {
+  monthLabel,
+  WEEKDAY_LABELS,
+  WEEKDAY_SHORT_LABELS,
+} from '../i18n/datetime';
 
 /** 条目来源类型。 */
 export type CalendarKind = 'task' | 'note' | 'milestone';
@@ -115,10 +121,14 @@ export interface CalendarDay {
   counts: CalendarCounts;
 }
 
-const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] as const;
+/** 周一 … 周日（逐日文案，随界面语言）。 */
+const WEEKDAYS: readonly string[] = [...WEEKDAY_LABELS.slice(1), WEEKDAY_LABELS[0] ?? ''];
 /** 月 / 周日历表头的星期头：原型是单字「一–日」，与逐日 weekday 文案分开。 */
-const WEEKDAY_HEADERS = ['一', '二', '三', '四', '五', '六', '日'] as const;
-const WEEKDAYS_SUN_FIRST = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
+const WEEKDAY_HEADERS: readonly string[] = [
+  ...WEEKDAY_SHORT_LABELS.slice(1),
+  WEEKDAY_SHORT_LABELS[0] ?? '',
+];
+const WEEKDAYS_SUN_FIRST: readonly string[] = WEEKDAY_LABELS;
 
 /** 任务行里的里程碑标签（不带 `#`）。 */
 export const MILESTONE_TAG = '里程碑';
@@ -143,7 +153,7 @@ export function noteTitle(note: Note): string {
     .split('\n')
     .map((text) => text.trim())
     .find((text) => text.length > 0);
-  if (!line) return '（无正文便签）';
+  if (!line) return t('calendar.note.untitled');
   return line.length > 28 ? `${line.slice(0, 28)}…` : line;
 }
 
@@ -166,7 +176,7 @@ export function collectCalendarEntries(
     entries.push({
       id: `task:${task.filePath}:${task.line}`,
       kind: milestone ? 'milestone' : 'task',
-      title: task.title || '（无标题任务）',
+      title: task.title || t('calendar.task.untitled'),
       date,
       time: null,
       done: task.status === 'done',
@@ -233,17 +243,17 @@ export function countByKind(entries: readonly CalendarEntry[]): CalendarCounts {
 export function kindLabel(kind: CalendarKind): string {
   switch (kind) {
     case 'task':
-      return '任务';
+      return t('calendar.kind.task');
     case 'note':
-      return '便签';
+      return t('calendar.kind.note');
     case 'milestone':
-      return '里程碑';
+      return t('calendar.kind.milestone');
   }
 }
 
 /** 月份标题：`2026 年 11 月`。 */
 export function monthTitle(year: number, month: number): string {
-  return `${year} 年 ${month} 月`;
+  return t('calendar.monthTitle', { year, month, monthName: monthLabel(month - 1) });
 }
 
 /** 月份偏移，跨年进位。 */
@@ -330,7 +340,11 @@ export function weekdayOfDate(value: string): string {
 export function formatDayTitle(date: string): string {
   const parts = parseDate(date);
   if (!parts) return date;
-  return `${parts.month}月${parts.day}日 ${weekdayOfDate(date)}`;
+  return t('calendar.dayTitle', {
+    month: monthLabel(parts.month - 1),
+    day: parts.day,
+    weekday: weekdayOfDate(date),
+  });
 }
 
 /** 构建一周：7 天、真实今天高亮。 */

@@ -20,6 +20,9 @@ import { parseNaturalDateInput } from '../model/naturalDate';
 import { sanitizeTitle } from '../storage/taskLine';
 import { createDatePicker } from './datePicker';
 import type { ModalHandle, ModalOptions } from './modal';
+import { t } from '../i18n';
+import { createDivIn, createElIn, createSpanIn } from './dom';
+
 
 /** 编辑器需要的壳能力；只取最小集合，避免和视图层循环依赖。 */
 export interface TaskEditorDeps {
@@ -62,10 +65,10 @@ const CUSTOM_PROJECT = '__custom__';
 
 /** 象限在表单里的中文说明，与四象限视图标题一致。 */
 const QUADRANT_LABELS: Record<Quadrant, string> = {
-  Q1: '重要 · 紧急',
-  Q2: '重要 · 不紧急',
-  Q3: '不重要 · 紧急',
-  Q4: '不重要 · 不紧急',
+  Q1: t('todo.q1'),
+  Q2: t('todo.q2'),
+  Q3: t('todo.q3'),
+  Q4: t('todo.q4'),
 };
 const NONE_PROJECT = '';
 const NONE_QUADRANT = '';
@@ -82,18 +85,18 @@ export function openTaskEditor(
 ): ModalHandle {
   const doc = deps.doc;
   const today = deps.today && isDateString(deps.today) ? deps.today : todayLocal();
-  const body = doc.createElement('div');
+  const body = createDivIn(doc);
   body.className = 'tend-note-form tend-task-editor';
 
   // ---- 任务标题（卡片正文的纯文本，最上方） ----
   // 不教快捷语法：标题按纯文本编辑，解析规则仍由存储层决定。
-  const titleField = field(doc, '任务标题');
-  const titleInput = doc.createElement('input');
+  const titleField = field(doc, t('editor.title'));
+  const titleInput = createElIn(doc, 'input');
   titleInput.type = 'text';
   titleInput.className = 'tend-input';
   titleInput.value = task.title;
   titleInput.setAttribute('data-tend-field', 'title');
-  titleInput.setAttribute('aria-label', '任务标题');
+  titleInput.setAttribute('aria-label', t('editor.title'));
   const titleError = errorLine(doc, 'title');
   titleField.append(titleInput, titleError);
 
@@ -101,31 +104,31 @@ export function openTaskEditor(
   // 不教快捷语法：这里只是补充说明，不是标题，也不是一篇新笔记。
   const descriptionField = field(
     doc,
-    '任务描述',
-    '补充说明，不是标题，也不是一篇新笔记',
+    t('editor.description'),
+    t('editor.descriptionHint'),
   );
-  const descriptionInput = doc.createElement('textarea');
+  const descriptionInput = createElIn(doc, 'textarea');
   descriptionInput.className = 'tend-input tend-textarea';
   descriptionInput.rows = 3;
   descriptionInput.value = task.description ?? '';
   descriptionInput.setAttribute('data-tend-field', 'description');
-  descriptionInput.setAttribute('aria-label', '任务描述');
+  descriptionInput.setAttribute('aria-label', t('editor.description'));
   const descriptionError = errorLine(doc, 'description');
   descriptionField.append(descriptionInput, descriptionError);
 
   // ---- 关联笔记（只选库内已有 Markdown；本版最多 1 篇） ----
-  const linkedField = field(doc, '关联笔记', '库内已有 Markdown；可搜索选择，也可清除');
-  const picker = doc.createElement('div');
+  const linkedField = field(doc, t('editor.linkedNote'), t('editor.linkedHint'));
+  const picker = createDivIn(doc);
   picker.className = 'tend-note-picker';
-  const pickerRow = doc.createElement('div');
+  const pickerRow = createDivIn(doc);
   pickerRow.className = 'tend-note-picker-row';
 
-  const linkedInput = doc.createElement('input');
+  const linkedInput = createElIn(doc, 'input');
   linkedInput.type = 'text';
   linkedInput.className = 'tend-input';
-  linkedInput.placeholder = '搜索或输入库内笔记…';
+  linkedInput.placeholder = t('editor.linkedPlaceholder');
   linkedInput.setAttribute('data-tend-field', 'linkedNote');
-  linkedInput.setAttribute('aria-label', '关联笔记');
+  linkedInput.setAttribute('aria-label', t('editor.linkedNote'));
   linkedInput.setAttribute('autocomplete', 'off');
 
   const notes = (deps.listMarkdownFiles?.() ?? [])
@@ -148,31 +151,31 @@ export function openTaskEditor(
 
   let selectedNote: string | null = task.linkedNote ?? null;
 
-  const linkedSelected = doc.createElement('button');
+  const linkedSelected = createElIn(doc, 'button');
   linkedSelected.type = 'button';
   linkedSelected.className = 'tend-note-selected';
   linkedSelected.hidden = !selectedNote;
   linkedSelected.textContent = selectedNote ?? '';
-  linkedSelected.setAttribute('aria-label', '打开关联笔记');
+  linkedSelected.setAttribute('aria-label', t('editor.openLinked'));
 
-  const linkedOptions = doc.createElement('div');
+  const linkedOptions = createDivIn(doc);
   linkedOptions.className = 'tend-note-options';
   linkedOptions.hidden = true;
   linkedOptions.setAttribute('role', 'listbox');
-  linkedOptions.setAttribute('aria-label', '库内 Markdown 笔记');
+  linkedOptions.setAttribute('aria-label', t('editor.markdownNotes'));
 
-  const clearNote = doc.createElement('button');
+  const clearNote = createElIn(doc, 'button');
   clearNote.type = 'button';
   clearNote.className = 'tend-note-clear';
-  clearNote.textContent = '清除';
-  clearNote.setAttribute('aria-label', '清除关联笔记');
+  clearNote.textContent = t('editor.clear');
+  clearNote.setAttribute('aria-label', t('editor.clearLinked'));
   clearNote.hidden = !selectedNote;
 
-  const openNote = doc.createElement('button');
+  const openNote = createElIn(doc, 'button');
   openNote.type = 'button';
   openNote.className = 'tend-note-open';
-  openNote.textContent = '打开';
-  openNote.setAttribute('aria-label', '打开关联笔记');
+  openNote.textContent = t('editor.open');
+  openNote.setAttribute('aria-label', t('editor.openLinked'));
   openNote.hidden = !selectedNote;
 
   /** 打开已选关联笔记；失败只提示，不改任务字段。 */
@@ -180,11 +183,11 @@ export function openTaskEditor(
     if (!target) return;
     const path = deps.resolveLink?.(target, task.filePath) ?? null;
     if (!path) {
-      deps.toast('找不到关联笔记');
+      deps.toast(t('editor.noteNotFound'));
       return;
     }
     const opened = deps.openFile ? await deps.openFile(path) : false;
-    if (!opened) deps.toast('找不到关联笔记');
+    if (!opened) deps.toast(t('editor.noteNotFound'));
   };
 
   const renderNoteOptions = (query: string): void => {
@@ -198,14 +201,14 @@ export function openTaskEditor(
       return;
     }
     for (const path of matches) {
-      const item = doc.createElement('button');
+      const item = createElIn(doc, 'button');
       item.type = 'button';
       item.className = 'tend-note-option';
       item.setAttribute('data-tend-note', path);
-      const name = doc.createElement('span');
+      const name = createSpanIn(doc);
       name.className = 'tend-note-option-name';
       name.textContent = basenameOf(path);
-      const full = doc.createElement('small');
+      const full = createElIn(doc, 'small');
       full.className = 'tend-note-option-path';
       full.textContent = path;
       item.append(name, full);
@@ -246,7 +249,7 @@ export function openTaskEditor(
   });
   linkedInput.addEventListener('blur', () => {
     // 给选项按钮的 click 留一步；不然点选时列表先消失。
-    setTimeout(() => {
+    window.setTimeout(() => {
       linkedOptions.hidden = true;
     }, 120);
   });
@@ -268,18 +271,18 @@ export function openTaskEditor(
   // ---- 截止日期 ----
   const dueField = field(
     doc,
-    '截止日期',
-    '留空表示没有截止日（📅）；可键入 YYYY-MM-DD 或「明天」「下周一」',
+    t('editor.due'),
+    t('editor.dueHint'),
   );
   // 可留空：文本框仍可直接键入 YYYY-MM-DD / 自然语言，旁边有共享日历面板。
   const duePicker = createDatePicker({
     doc,
-    label: '截止日期',
+    label: t('editor.due'),
     value: task.dueDate ?? '',
     today,
     clearable: true,
     inputClass: 'tend-input',
-    placeholder: 'YYYY-MM-DD 或 明天',
+    placeholder: t('editor.duePlaceholder'),
     inputMode: 'text',
     inputAttributes: { 'data-tend-field': 'dueDate' },
   });
@@ -290,17 +293,17 @@ export function openTaskEditor(
   // ---- 计划日（⏳，独立于截止日 📅） ----
   const scheduledField = field(
     doc,
-    '计划日',
-    '留空表示没有计划日（⏳）；可键入 YYYY-MM-DD 或「明天」「下周一」',
+    t('editor.scheduled'),
+    t('editor.scheduledHint'),
   );
   const scheduledPicker = createDatePicker({
     doc,
-    label: '计划日',
+    label: t('editor.scheduled'),
     value: task.scheduledDate ?? '',
     today,
     clearable: true,
     inputClass: 'tend-input',
-    placeholder: 'YYYY-MM-DD 或 明天',
+    placeholder: t('editor.duePlaceholder'),
     inputMode: 'text',
     inputAttributes: { 'data-tend-field': 'scheduledDate' },
   });
@@ -309,26 +312,26 @@ export function openTaskEditor(
   scheduledField.append(scheduledPicker.element, scheduledError);
 
   // ---- 预估时长 ----
-  const estField = field(doc, '预估时长（分钟）', '正整数；留空清除 ⏱');
-  const estInput = doc.createElement('input');
+  const estField = field(doc, t('editor.estimate'), t('editor.estimateHint'));
+  const estInput = createElIn(doc, 'input');
   estInput.type = 'number';
   estInput.className = 'tend-input';
   estInput.min = '1';
   estInput.step = '1';
-  estInput.placeholder = '例如 30';
+  estInput.placeholder = t('editor.estimatePlaceholder');
   estInput.value = task.estimatedMinutes === undefined ? '' : String(task.estimatedMinutes);
   estInput.setAttribute('data-tend-field', 'estimatedMinutes');
-  estInput.setAttribute('aria-label', '预估时长（分钟）');
+  estInput.setAttribute('aria-label', t('editor.estimate'));
   const estError = errorLine(doc, 'estimatedMinutes');
   estField.append(estInput, estError);
 
   // ---- 所属项目 ----
-  const projectField = field(doc, '所属项目', '#项目/<slug>；可清空');
-  const projectSelect = doc.createElement('select');
+  const projectField = field(doc, t('editor.project'), t('editor.projectHint'));
+  const projectSelect = createElIn(doc, 'select');
   projectSelect.className = 'tend-select';
   projectSelect.setAttribute('data-tend-field', 'projectId');
-  projectSelect.setAttribute('aria-label', '所属项目');
-  projectSelect.appendChild(option(doc, NONE_PROJECT, '（无项目）'));
+  projectSelect.setAttribute('aria-label', t('editor.project'));
+  projectSelect.appendChild(option(doc, NONE_PROJECT, t('editor.noProject')));
   const known = new Set<string>();
   for (const project of projects) {
     if (known.has(project.slug)) continue;
@@ -338,19 +341,19 @@ export function openTaskEditor(
   // 任务自带的 slug 即使还没有项目笔记（`Tend/项目/<slug>.md`）也必须能保留 / 编辑。
   if (task.projectId && !known.has(task.projectId)) {
     known.add(task.projectId);
-    projectSelect.appendChild(option(doc, task.projectId, `#项目/${task.projectId}（无项目笔记）`));
+    projectSelect.appendChild(option(doc, task.projectId, t('editor.noProjectNote', { slug: task.projectId })));
   }
-  projectSelect.appendChild(option(doc, CUSTOM_PROJECT, '自定义 slug…'));
+  projectSelect.appendChild(option(doc, CUSTOM_PROJECT, t('editor.customProject')));
   projectSelect.value = task.projectId ?? NONE_PROJECT;
 
-  const projectCustom = doc.createElement('input');
+  const projectCustom = createElIn(doc, 'input');
   projectCustom.type = 'text';
   projectCustom.className = 'tend-input tend-task-project-custom';
-  projectCustom.placeholder = '自定义 slug，例如 验收';
+  projectCustom.placeholder = t('editor.customProjectPlaceholder');
   projectCustom.value = '';
   projectCustom.hidden = true;
   projectCustom.setAttribute('data-tend-field', 'projectCustom');
-  projectCustom.setAttribute('aria-label', '自定义项目 slug');
+  projectCustom.setAttribute('aria-label', t('editor.customProjectAria'));
   projectSelect.addEventListener('change', () => {
     const custom = projectSelect.value === CUSTOM_PROJECT;
     projectCustom.hidden = !custom;
@@ -360,12 +363,12 @@ export function openTaskEditor(
   projectField.append(projectSelect, projectCustom, projectError);
 
   // ---- 象限 ----
-  const quadrantField = field(doc, '象限', '写回 #Q1–#Q4；未分类表示清除');
-  const quadrantSelect = doc.createElement('select');
+  const quadrantField = field(doc, t('editor.quadrant'), t('editor.quadrantHint'));
+  const quadrantSelect = createElIn(doc, 'select');
   quadrantSelect.className = 'tend-select';
   quadrantSelect.setAttribute('data-tend-field', 'quadrant');
-  quadrantSelect.setAttribute('aria-label', '象限');
-  quadrantSelect.appendChild(option(doc, NONE_QUADRANT, '未分类'));
+  quadrantSelect.setAttribute('aria-label', t('editor.quadrant'));
+  quadrantSelect.appendChild(option(doc, NONE_QUADRANT, t('editor.unclassified')));
   for (const quadrant of QUADRANTS) {
     quadrantSelect.appendChild(option(doc, quadrant, `${quadrant} · ${QUADRANT_LABELS[quadrant]}`));
   }
@@ -396,6 +399,7 @@ export function openTaskEditor(
       [quadrantSelect, quadrantError],
     ] as Array<[HTMLElement, HTMLElement]>) {
       input.classList.remove('tend-input-error');
+      input.closest('.tend-dp-field')?.classList.remove('tend-dp-error');
       line.textContent = '';
       line.hidden = true;
     }
@@ -403,6 +407,7 @@ export function openTaskEditor(
 
   const fail = (input: HTMLElement, line: HTMLElement, message: string): false => {
     input.classList.add('tend-input-error');
+    input.closest('.tend-dp-field')?.classList.add('tend-dp-error');
     line.textContent = message;
     line.hidden = false;
     input.focus?.();
@@ -416,7 +421,7 @@ export function openTaskEditor(
     // 与存储层一致先 sanitizeTitle：只改空白 / 换行不算改动。
     const title = sanitizeTitle(titleInput.value);
     if (!title) {
-      return fail(titleInput, titleError, '请先输入任务标题');
+      return fail(titleInput, titleError, t('editor.titleRequired'));
     }
 
     // 任务描述：多行纯文本；仅空白按空值处理（删除 token）。
@@ -442,12 +447,12 @@ export function openTaskEditor(
         if (exact) {
           linkedNote = targetOf(exact);
         } else if (byName.length === 1) {
-          linkedNote = targetOf(byName[0]!);
+          linkedNote = targetOf(byName[0]);
         } else {
           return fail(
             linkedInput,
             linkedError,
-            byName.length > 1 ? '有多篇同名笔记，请从列表中选择' : '请选择库内已有的 Markdown 笔记',
+            byName.length > 1 ? t('editor.duplicateNotes') : t('editor.chooseNote'),
           );
         }
       }
@@ -460,7 +465,7 @@ export function openTaskEditor(
     if (dueText) {
       const parsed = parseNaturalDateInput(dueText, today);
       if (!parsed.ok || !parsed.date) {
-        return fail(dueInput, dueError, parsed.message ?? '日期无法识别');
+        return fail(dueInput, dueError, parsed.message ?? t('editor.dateUnknown'));
       }
       dueDate = parsed.date;
     }
@@ -474,14 +479,14 @@ export function openTaskEditor(
         return fail(
           scheduledInput,
           scheduledError,
-          parsed.message ?? '日期无法识别',
+          parsed.message ?? t('editor.dateUnknown'),
         );
       }
       if (parsed.dueMarker) {
         return fail(
           scheduledInput,
           scheduledError,
-          '这里是计划日，请直接写「明天」；截止日期请填到「截止日期」框',
+          t('editor.planDateHint'),
         );
       }
       scheduledDate = parsed.date;
@@ -493,7 +498,7 @@ export function openTaskEditor(
     if (estText) {
       const value = Number(estText);
       if (!Number.isInteger(value) || value <= 0) {
-        return fail(estInput, estError, '预估时长需为正整数（分钟）');
+        return fail(estInput, estError, t('editor.estimatePositive'));
       }
       estimatedMinutes = value;
     }
@@ -525,7 +530,7 @@ export function openTaskEditor(
     if (quadrant !== (task.quadrant ?? null)) patch.quadrant = quadrant;
 
     if (Object.keys(patch).length === 0) {
-      deps.toast('没有需要保存的改动');
+      deps.toast(t('editor.noChanges'));
       return true;
     }
 
@@ -533,11 +538,11 @@ export function openTaskEditor(
     void deps.repository
       .updateTask(task.id, patch as Partial<Task>, task.raw)
       .then(() => {
-        deps.toast('任务已更新');
+        deps.toast(t('editor.updated'));
         onSaved?.();
       })
       .catch((error: Error) => {
-        deps.toast(`保存失败：${error.message}`);
+        deps.toast(t('editor.saveFailed', { error: error.message }));
         // 冲突时不关闭模态会让用户以为还能重试；关闭并让视图回到磁盘真实状态。
         onSaved?.();
       });
@@ -545,11 +550,11 @@ export function openTaskEditor(
   };
 
   const modal = deps.openModal({
-    title: '编辑任务',
+    title: t('editor.editTitle'),
     body,
     buttons: [
-      { label: '取消' },
-      { label: '保存', primary: true, onClick: submit },
+      { label: t('common.cancel') },
+      { label: t('common.save'), primary: true, onClick: submit },
     ],
   });
   if (options.focusDescription) {
@@ -560,14 +565,14 @@ export function openTaskEditor(
 }
 
 function field(doc: Document, label: string, hint?: string): HTMLElement {
-  const wrap = doc.createElement('div');
+  const wrap = createDivIn(doc);
   wrap.className = 'tend-field';
-  const caption = doc.createElement('span');
+  const caption = createSpanIn(doc);
   caption.className = 'tend-field-label';
   caption.textContent = label;
   wrap.appendChild(caption);
   if (hint) {
-    const small = doc.createElement('small');
+    const small = createElIn(doc, 'small');
     small.className = 'tend-field-hint';
     small.textContent = hint;
     wrap.appendChild(small);
@@ -576,7 +581,7 @@ function field(doc: Document, label: string, hint?: string): HTMLElement {
 }
 
 function errorLine(doc: Document, field: string): HTMLElement {
-  const line = doc.createElement('small');
+  const line = createElIn(doc, 'small');
   line.className = 'tend-task-error';
   line.setAttribute('data-tend-error', field);
   line.hidden = true;
@@ -584,7 +589,7 @@ function errorLine(doc: Document, field: string): HTMLElement {
 }
 
 function option(doc: Document, value: string, label: string): HTMLOptionElement {
-  const element = doc.createElement('option');
+  const element = createElIn(doc, 'option');
   element.value = value;
   element.textContent = label;
   return element;

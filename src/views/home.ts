@@ -7,7 +7,8 @@
  * 数据边界：便签与任务全部走 `TendRepository`，订阅 onChange 刷新；
  * 时间由壳的全局时钟驱动，视图卸载时取消订阅。
  */
-import { setIcon, setIconText } from '../ui/dom';
+import { setIcon, setIconText, createDivIn, createElIn, createSpanIn } from '../ui/dom';
+import { t } from '../i18n';
 import type { ViewRenderer } from './types';
 import type { Note, Task } from '../model/types';
 import {
@@ -62,99 +63,99 @@ export const render: ViewRenderer = (container, ctx) => {
     lastDate: todayOf(ctx.clock.now()),
   };
 
-  const root = doc.createElement('div');
+  const root = createDivIn(doc);
   root.className = 'tend-home';
   container.appendChild(root);
 
   // ---- 左：问候卡 ----
-  const greet = doc.createElement('section');
+  const greet = createElIn(doc, 'section');
   greet.className = 'tend-greet';
-  greet.setAttribute('aria-label', '问候');
+  greet.setAttribute('aria-label', t('home.aria.greeting'));
 
-  const greetRow = doc.createElement('div');
+  const greetRow = createDivIn(doc);
   greetRow.className = 'tend-greet-hi';
-  const greetText = doc.createElement('span');
+  const greetText = createSpanIn(doc);
   greetText.className = 'tend-greet-text';
   greetRow.append(greetText);
 
-  const greetDate = doc.createElement('div');
+  const greetDate = createDivIn(doc);
   greetDate.className = 'tend-greet-date';
 
-  const duo = doc.createElement('div');
+  const duo = createDivIn(doc);
   duo.className = 'tend-greet-duo';
-  const monthBox = metricBox(doc, '本月');
-  const yearBox = metricBox(doc, '本年');
+  const monthBox = metricBox(doc, t('home.metric.month'));
+  const yearBox = metricBox(doc, t('home.metric.year'));
   duo.append(monthBox.box, yearBox.box);
 
-  const motto = doc.createElement('p');
+  const motto = createElIn(doc, 'p');
   motto.className = 'tend-greet-motto';
 
   greet.append(greetRow, greetDate, duo, motto);
 
   // ---- 右：便签时间轴（F-18–F-22） ----
-  const timeline = doc.createElement('section');
+  const timeline = createElIn(doc, 'section');
   timeline.className = 'tend-tl';
-  timeline.setAttribute('aria-label', '便签时间线');
+  timeline.setAttribute('aria-label', t('home.aria.timeline'));
 
-  const tlHead = doc.createElement('h2');
+  const tlHead = createElIn(doc, 'h2');
   tlHead.className = 'tend-tl-head';
-  const tlHeadDot = doc.createElement('i');
-  const tlHeadLabel = doc.createElement('span');
-  tlHeadLabel.textContent = '便签时间线';
+  const tlHeadDot = createElIn(doc, 'i');
+  const tlHeadLabel = createSpanIn(doc);
+  tlHeadLabel.textContent = t('home.timeline');
   tlHead.append(tlHeadDot, tlHeadLabel);
 
-  const canvas = doc.createElement('div');
+  const canvas = createDivIn(doc);
   canvas.className = 'tend-tl-canvas';
 
-  const hours = doc.createElement('div');
+  const hours = createDivIn(doc);
   hours.className = 'tend-hours';
 
-  const labels = doc.createElement('div');
+  const labels = createDivIn(doc);
   labels.className = 'tend-hrs';
   labels.setAttribute('aria-hidden', 'true');
   for (const label of hourLabels()) {
-    const cell = doc.createElement('div');
+    const cell = createDivIn(doc);
     cell.className = 'tend-hr';
     cell.textContent = label;
     labels.appendChild(cell);
   }
 
-  const grid = doc.createElement('div');
+  const grid = createDivIn(doc);
   grid.className = 'tend-grid';
   grid.setAttribute('data-tend-grid', '');
   grid.style.height = `${DAY_HEIGHT}px`;
 
-  const dayCol = doc.createElement('div');
+  const dayCol = createDivIn(doc);
   dayCol.className = 'tend-daycol';
   dayCol.setAttribute('aria-hidden', 'true');
 
-  const nowline = doc.createElement('div');
+  const nowline = createDivIn(doc);
   nowline.className = 'tend-nowline';
   nowline.style.top = `${nowLinePercent(ctx.clock.now())}%`;
-  const nowlineLabel = doc.createElement('span');
+  const nowlineLabel = createSpanIn(doc);
   nowlineLabel.className = 'tend-nowline-label';
   nowlineLabel.textContent = nowLabel(ctx.clock.now());
   nowline.appendChild(nowlineLabel);
 
-  const cardLayer = doc.createElement('div');
+  const cardLayer = createDivIn(doc);
   cardLayer.className = 'tend-stickies';
   cardLayer.setAttribute('data-tend-stickies', '');
 
-  const empty = doc.createElement('div');
+  const empty = createDivIn(doc);
   empty.className = 'tend-tl-empty';
   empty.hidden = true;
-  const emptyIcon = doc.createElement('div');
+  const emptyIcon = createDivIn(doc);
   emptyIcon.className = 'tend-tl-empty-icon';
   setIcon(emptyIcon, PENCIL_ICON);
-  const emptyTitle = doc.createElement('div');
+  const emptyTitle = createDivIn(doc);
   emptyTitle.className = 'tend-tl-empty-title';
-  emptyTitle.textContent = '双击任意位置创建便签';
-  const emptyHint = doc.createElement('div');
+  emptyTitle.textContent = t('home.empty.title');
+  const emptyHint = createDivIn(doc);
   emptyHint.className = 'tend-tl-empty-hint';
-  emptyHint.textContent = '便签会固定在创建位置，随时间线移动';
+  emptyHint.textContent = t('home.empty.hint');
   empty.append(emptyIcon, emptyTitle, emptyHint);
 
-  const dayLabel = doc.createElement('div');
+  const dayLabel = createDivIn(doc);
   dayLabel.className = 'tend-daylbl';
 
   grid.append(dayCol, nowline, cardLayer, empty, dayLabel);
@@ -218,29 +219,29 @@ export const render: ViewRenderer = (container, ctx) => {
         canvas.scrollTop = Math.max(0, target);
       }
     } catch (error) {
-      ctx.toast.show(`便签加载失败：${(error as Error).message}`);
+      ctx.toast.show(t('home.loadFailed', { error: (error as Error).message }));
     }
   };
 
   // ---- 便签卡 ----
 
   function buildNoteCard(note: Note): HTMLElement {
-    const card = doc.createElement('article');
+    const card = createElIn(doc, 'article');
     card.className = 'tend-sticky';
     card.setAttribute('data-tend-note', note.id);
     card.setAttribute('data-tend-color', normalizeNoteColor(note.color));
     card.tabIndex = 0;
     card.setAttribute('role', 'button');
-    card.setAttribute('aria-label', `编辑便签：${noteTitle(note.content)}`);
+    card.setAttribute('aria-label', t('home.editAria', { title: noteTitle(note.content) }));
 
     const layout = noteLayout(note);
     card.style.top = `${layout.top}%`;
     card.style.height = `${Math.max(layout.height, 4)}%`;
 
-    const title = doc.createElement('div');
+    const title = createDivIn(doc);
     title.className = 'tend-sticky-title';
     title.textContent = noteTitle(note.content);
-    const meta = doc.createElement('small');
+    const meta = createElIn(doc, 'small');
     meta.className = 'tend-sticky-meta';
     meta.textContent = formatNoteMeta(note);
     card.append(title, meta);
@@ -286,7 +287,7 @@ export const render: ViewRenderer = (container, ctx) => {
       card.style.top = `${minutesToPercent(nextMinutes)}%`;
       card.style.height = `${Math.max(noteLayout({ ...note, startTime: minutesToTime(nextMinutes) }).height, 4)}%`;
       const meta = card.querySelector<HTMLElement>('.tend-sticky-meta');
-      if (meta) meta.textContent = `${minutesToTime(nextMinutes)} · ${clampNoteDuration(note.durationMinutes)} 分钟`;
+      if (meta) meta.textContent = `${minutesToTime(nextMinutes)} · ${t('note.minutes', { minutes: clampNoteDuration(note.durationMinutes) })}`;
       move.preventDefault();
     };
 
@@ -300,17 +301,17 @@ export const render: ViewRenderer = (container, ctx) => {
       }
       const startTime = minutesToTime(nextMinutes);
       // 等这一轮事件走完再解除 dragging，避免 click 紧跟着打开编辑
-      setTimeout(() => {
+      window.setTimeout(() => {
         state.dragging = false;
         if (startTime === note.startTime) return;
         void ctx.plugin.repository
           .updateNote(note.id, { startTime })
           .then(() => {
-            ctx.toast.show(`已移到 ${startTime}`);
+            ctx.toast.show(t('home.moveDone', { time: startTime }));
             void refresh();
           })
           .catch((error: Error) => {
-            ctx.toast.show(`移动失败：${error.message}`);
+            ctx.toast.show(t('home.moveFailed', { error: error.message }));
             void refresh();
           });
       }, 0);
@@ -348,66 +349,66 @@ export const render: ViewRenderer = (container, ctx) => {
     const initialDuration = note ? clampNoteDuration(note.durationMinutes) : 60;
     const initialColor = normalizeNoteColor(note?.color);
 
-    const body = doc.createElement('div');
+    const body = createDivIn(doc);
     body.className = 'tend-note-form';
 
-    const titleLabel = doc.createElement('label');
+    const titleLabel = createElIn(doc, 'label');
     titleLabel.className = 'tend-field';
-    const titleSpan = doc.createElement('span');
+    const titleSpan = createSpanIn(doc);
     titleSpan.className = 'tend-field-label';
-    titleSpan.textContent = '便签内容';
-    const titleInput = doc.createElement('textarea');
+    titleSpan.textContent = t('home.note.content');
+    const titleInput = createElIn(doc, 'textarea');
     titleInput.className = 'tend-input tend-textarea';
     titleInput.rows = 3;
     titleInput.value = note?.content ?? '';
-    titleInput.placeholder = '写点什么…（可多行）';
-    titleInput.setAttribute('aria-label', '便签内容');
+    titleInput.placeholder = t('home.note.placeholder');
+    titleInput.setAttribute('aria-label', t('home.note.content'));
     titleLabel.append(titleSpan, titleInput);
 
-    const row = doc.createElement('div');
+    const row = createDivIn(doc);
     row.className = 'tend-note-form-row';
 
-    const durationLabel = doc.createElement('label');
+    const durationLabel = createElIn(doc, 'label');
     durationLabel.className = 'tend-field';
-    const durationSpan = doc.createElement('span');
+    const durationSpan = createSpanIn(doc);
     durationSpan.className = 'tend-field-label';
-    durationSpan.textContent = '时长（分钟）';
-    const durationInput = doc.createElement('input');
+    durationSpan.textContent = t('home.note.duration');
+    const durationInput = createElIn(doc, 'input');
     durationInput.type = 'number';
     durationInput.className = 'tend-input';
     durationInput.min = '5';
     durationInput.max = '1440';
     durationInput.step = '5';
     durationInput.value = String(initialDuration);
-    durationInput.setAttribute('aria-label', '时长（分钟）');
+    durationInput.setAttribute('aria-label', t('home.note.duration'));
     durationLabel.append(durationSpan, durationInput);
 
-    const startLabel = doc.createElement('label');
+    const startLabel = createElIn(doc, 'label');
     startLabel.className = 'tend-field';
-    const startSpan = doc.createElement('span');
+    const startSpan = createSpanIn(doc);
     startSpan.className = 'tend-field-label';
-    startSpan.textContent = '开始时间（吸附 15 分钟）';
-    const startInput = doc.createElement('input');
+    startSpan.textContent = t('home.note.start');
+    const startInput = createElIn(doc, 'input');
     startInput.type = 'time';
     startInput.className = 'tend-input';
     startInput.step = '900';
     startInput.value = initialStart;
-    startInput.setAttribute('aria-label', '开始时间');
+    startInput.setAttribute('aria-label', t('home.note.startAria'));
     startLabel.append(startSpan, startInput);
 
     row.append(durationLabel, startLabel);
 
-    const colorField = doc.createElement('div');
+    const colorField = createDivIn(doc);
     colorField.className = 'tend-field';
-    const colorSpan = doc.createElement('span');
+    const colorSpan = createSpanIn(doc);
     colorSpan.className = 'tend-field-label';
-    colorSpan.textContent = '颜色';
-    const swatches = doc.createElement('div');
+    colorSpan.textContent = t('home.note.color');
+    const swatches = createDivIn(doc);
     swatches.className = 'tend-swatches';
     let selectedColor = initialColor;
     const colorButtons = new Map<string, HTMLButtonElement>();
     for (const color of NOTE_COLORS) {
-      const button = doc.createElement('button');
+      const button = createElIn(doc, 'button');
       button.type = 'button';
       button.className = 'tend-swatch';
       button.setAttribute('data-tend-color', color.id);
@@ -444,10 +445,10 @@ export const render: ViewRenderer = (container, ctx) => {
             color: selectedColor,
           })
           .then(() => {
-            ctx.toast.show(`已创建便签 ${start}`);
+            ctx.toast.show(t('home.note.created', { time: start }));
             void refresh();
           })
-          .catch((error: Error) => ctx.toast.show(`创建失败：${error.message}`));
+          .catch((error: Error) => ctx.toast.show(t('home.note.createFailed', { error: error.message })));
       } else {
         void ctx.plugin.repository
           .updateNote(note.id, {
@@ -457,18 +458,18 @@ export const render: ViewRenderer = (container, ctx) => {
             color: selectedColor,
           })
           .then(() => {
-            ctx.toast.show('便签已更新');
+            ctx.toast.show(t('home.note.updated'));
             void refresh();
           })
-          .catch((error: Error) => ctx.toast.show(`保存失败：${error.message}`));
+          .catch((error: Error) => ctx.toast.show(t('home.note.saveFailed', { error: error.message })));
       }
       return true;
     };
 
     const buttons = [
-      { label: '取消' },
+      { label: t('common.cancel') },
       {
-        label: isNew ? '创建便签' : '保存',
+        label: isNew ? t('home.note.create') : t('common.save'),
         primary: true,
         onClick: submit,
       },
@@ -476,16 +477,16 @@ export const render: ViewRenderer = (container, ctx) => {
 
     if (!isNew) {
       const handle = ctx.openModal({
-        title: '编辑便签',
+        title: t('home.note.editTitle'),
         subtitle: initialStart,
         body,
         buttons,
       });
       // 删除放按钮栏最左，与「取消 / 保存」拉开距离
-      const deleteButton = doc.createElement('button');
+      const deleteButton = createElIn(doc, 'button');
       deleteButton.type = 'button';
       deleteButton.className = 'tend-modal-btn tend-modal-btn-danger tend-modal-btn-start';
-      setIconText(deleteButton, TRASH_ICON, '删除');
+      setIconText(deleteButton, TRASH_ICON, t('common.delete'));
       deleteButton.addEventListener('click', () => {
         handle.close();
         void removeNote(note);
@@ -494,24 +495,24 @@ export const render: ViewRenderer = (container, ctx) => {
       return;
     }
 
-    ctx.openModal({ title: '新建便签', subtitle: initialStart, body, buttons });
+    ctx.openModal({ title: t('home.note.newTitle'), subtitle: initialStart, body, buttons });
   }
 
   async function removeNote(note: Note): Promise<void> {
     const confirmed = await ctx.confirm({
-      title: '删除便签',
-      message: `「${noteTitle(note.content)}」将移入回收站。`,
-      confirmLabel: '移入回收站',
-      cancelLabel: '取消',
+      title: t('home.note.deleteTitle'),
+      message: t('home.note.deleteMessage', { title: noteTitle(note.content) }),
+      confirmLabel: t('home.note.trash'),
+      cancelLabel: t('common.cancel'),
       danger: true,
     });
     if (!confirmed) return;
     try {
       await ctx.plugin.repository.deleteNote(note.id);
-      ctx.toast.show('已移入回收站');
+      ctx.toast.show(t('home.note.trashed'));
       await refresh();
     } catch (error) {
-      ctx.toast.show(`删除失败：${(error as Error).message}`);
+      ctx.toast.show(t('home.note.deleteFailed', { error: (error as Error).message }));
     }
   }
 
@@ -564,18 +565,18 @@ interface MetricBox {
 }
 
 function metricBox(doc: Document, label: string): MetricBox {
-  const box = doc.createElement('div');
+  const box = createDivIn(doc);
   box.className = 'tend-metric';
-  const caption = doc.createElement('small');
+  const caption = createElIn(doc, 'small');
   caption.className = 'tend-metric-label';
   caption.textContent = label;
-  const value = doc.createElement('p');
+  const value = createElIn(doc, 'p');
   value.className = 'tend-metric-value';
-  const done = doc.createElement('b');
+  const done = createElIn(doc, 'b');
   done.textContent = '0';
-  const slash = doc.createElement('span');
+  const slash = createSpanIn(doc);
   slash.textContent = ' / ';
-  const total = doc.createElement('span');
+  const total = createSpanIn(doc);
   total.textContent = '0';
   value.append(done, slash, total);
   box.append(caption, value);

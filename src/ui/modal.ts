@@ -5,7 +5,8 @@
  * 节点挂在传入的宿主（通常是 `.tend-root`）里，样式因此完全走 `--tend-*` 变量，
  * 深浅皮肤自动适配，也不会污染 Obsidian 全局。
  */
-import { setIcon } from './dom';
+import { setIcon, createDivIn, createElIn, createSpanIn } from './dom';
+import { t } from '../i18n';
 
 export interface ModalButton {
   /** 按钮文字。 */
@@ -82,16 +83,16 @@ function unbindEscape(doc: Document): void {
  * 打开一个模态。内容与按钮都由调用方给，返回值用于关闭。
  */
 export function openModal(options: ModalOptions): ModalHandle {
-  const doc = options.doc ?? options.container?.ownerDocument ?? document;
+  const doc = options.doc ?? options.container?.ownerDocument ?? activeDocument;
   const host = options.container ?? doc.body ?? doc.documentElement;
 
-  const root = doc.createElement('div');
+  const root = createDivIn(doc);
   root.className = 'tend-modal';
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-modal', 'true');
   if (options.title) root.setAttribute('aria-label', options.title);
 
-  const card = doc.createElement('div');
+  const card = createDivIn(doc);
   card.className = 'tend-modal-card';
 
   /** 真正关闭：在 handle 建好之后赋值，避免按钮回调里引用到全局 close。 */
@@ -99,22 +100,22 @@ export function openModal(options: ModalOptions): ModalHandle {
   if (options.width) card.style.maxWidth = `${options.width}px`;
 
   if (options.title) {
-    const header = doc.createElement('header');
+    const header = createElIn(doc, 'header');
     header.className = 'tend-modal-head';
-    const heading = doc.createElement('h2');
+    const heading = createElIn(doc, 'h2');
     heading.className = 'tend-modal-title';
     heading.textContent = options.title;
     header.appendChild(heading);
     if (options.subtitle) {
-      const sub = doc.createElement('span');
+      const sub = createSpanIn(doc);
       sub.className = 'tend-modal-sub';
       sub.textContent = options.subtitle;
       header.appendChild(sub);
     }
-    const closeButton = doc.createElement('button');
+    const closeButton = createElIn(doc, 'button');
     closeButton.type = 'button';
     closeButton.className = 'tend-modal-x';
-    closeButton.setAttribute('aria-label', '关闭');
+    closeButton.setAttribute('aria-label', t('ui.modal.close'));
     setIcon(
       closeButton,
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
@@ -125,16 +126,16 @@ export function openModal(options: ModalOptions): ModalHandle {
     card.appendChild(header);
   }
 
-  const body = doc.createElement('div');
+  const body = createDivIn(doc);
   body.className = 'tend-modal-body';
   if (options.body) body.appendChild(options.body);
   card.appendChild(body);
 
   if (options.buttons?.length) {
-    const footer = doc.createElement('footer');
+    const footer = createElIn(doc, 'footer');
     footer.className = 'tend-modal-foot';
     for (const spec of options.buttons) {
-      const button = doc.createElement('button');
+      const button = createElIn(doc, 'button');
       button.type = 'button';
       button.className = 'tend-modal-btn';
       if (spec.primary) button.classList.add('tend-modal-btn-primary');
@@ -237,9 +238,9 @@ export function confirmDialog(options: ConfirmOptions): Promise<ConfirmResult> {
       resolve(value);
     };
 
-    const body = (options.doc ?? options.container?.ownerDocument ?? document).createElement('div');
+    const body = createDivIn(options.doc ?? options.container?.ownerDocument ?? activeDocument);
     body.className = 'tend-confirm-body';
-    const text = (options.doc ?? document).createElement('p');
+    const text = createElIn(options.doc ?? activeDocument, 'p');
     text.className = 'tend-confirm-text';
     text.textContent = options.message;
     body.appendChild(text);
@@ -247,19 +248,19 @@ export function confirmDialog(options: ConfirmOptions): Promise<ConfirmResult> {
     const handle = openModal({
       container: options.container,
       doc: options.doc,
-      title: options.title ?? '确认',
+      title: options.title ?? t('ui.modal.confirmTitle'),
       width: 420,
       body,
       buttons: [
         {
-          label: options.cancelLabel ?? '取消',
+          label: options.cancelLabel ?? t('ui.modal.cancel'),
           onClick: () => {
             finish(false);
             return true;
           },
         },
         {
-          label: options.confirmLabel ?? '确认',
+          label: options.confirmLabel ?? t('ui.modal.confirm'),
           primary: !options.danger,
           danger: options.danger,
           onClick: () => {

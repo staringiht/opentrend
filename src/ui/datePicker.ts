@@ -15,6 +15,8 @@
  *
  * 同一文档只保留一个展开的面板，避免项目信息里两个日期同时铺开。
  */
+import { t } from '../i18n';
+import { WEEKDAY_SHORT_LABELS, monthLabel } from '../i18n/datetime';
 import {
   daysInMonth,
   formatDate,
@@ -22,7 +24,7 @@ import {
   todayLocal,
   weekdayOf,
 } from '../storage/date';
-import { setIcon } from './dom';
+import { setIcon, createDivIn, createElIn, createSpanIn } from './dom';
 
 /** 日期值的来源，便于调用方区分键入 / 点选 / 清空。 */
 export type DatePickerChangeSource = 'pick' | 'clear' | 'type';
@@ -68,8 +70,6 @@ export interface DatePickerHandle {
   close(): void;
 }
 
-const WEEKDAY_LABELS = ['日', '一', '二', '三', '四', '五', '六'] as const;
-
 const CALENDAR_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
   'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -98,14 +98,14 @@ export function createDatePicker(options: DatePickerOptions): DatePickerHandle {
   const today =
     options.today && isDateString(options.today) ? options.today : todayLocal();
 
-  const element = doc.createElement('div');
+  const element = createDivIn(doc);
   element.className = 'tend-datepicker';
   element.setAttribute('data-tend-datepicker', '');
 
-  const fieldEl = doc.createElement('div');
+  const fieldEl = createDivIn(doc);
   fieldEl.className = 'tend-dp-field';
 
-  const input = doc.createElement('input');
+  const input = createElIn(doc, 'input');
   input.type = 'text';
   input.className = 'tend-dp-input';
   if (options.inputClass) {
@@ -122,22 +122,22 @@ export function createDatePicker(options: DatePickerOptions): DatePickerHandle {
     input.setAttribute(name, value);
   }
 
-  const toggle = doc.createElement('button');
+  const toggle = createElIn(doc, 'button');
   toggle.type = 'button';
   toggle.className = 'tend-dp-toggle';
   toggle.setAttribute('data-tend-dp-toggle', '');
-  toggle.setAttribute('aria-label', `打开${options.label}日历`);
+  toggle.setAttribute('aria-label', t('ui.date.open', { label: options.label }));
   toggle.setAttribute('aria-expanded', 'false');
   setIcon(toggle, CALENDAR_ICON);
 
   let clearButton: HTMLButtonElement | null = null;
   if (options.clearable) {
-    clearButton = doc.createElement('button');
+    clearButton = createElIn(doc, 'button');
     clearButton.type = 'button';
     clearButton.className = 'tend-dp-clear';
     clearButton.setAttribute('data-tend-dp-clear', '');
-    clearButton.setAttribute('title', `清除${options.label}`);
-    clearButton.setAttribute('aria-label', `清除${options.label}`);
+    clearButton.setAttribute('title', t('ui.date.clear', { label: options.label }));
+    clearButton.setAttribute('aria-label', t('ui.date.clear', { label: options.label }));
     clearButton.textContent = '✕';
     for (const [name, value] of Object.entries(options.clearAttributes ?? {})) {
       clearButton.setAttribute(name, value);
@@ -148,64 +148,64 @@ export function createDatePicker(options: DatePickerOptions): DatePickerHandle {
   if (clearButton) fieldEl.appendChild(clearButton);
 
   // ---- 月历面板 ----
-  const panel = doc.createElement('div');
+  const panel = createDivIn(doc);
   panel.className = 'tend-dp-panel';
   panel.setAttribute('data-tend-dp-panel', '');
   panel.hidden = true;
   panel.setAttribute('role', 'group');
-  panel.setAttribute('aria-label', `${options.label}日历`);
+  panel.setAttribute('aria-label', t('ui.date.calendar', { label: options.label }));
 
-  const head = doc.createElement('div');
+  const head = createDivIn(doc);
   head.className = 'tend-dp-head';
 
-  const prevButton = doc.createElement('button');
+  const prevButton = createElIn(doc, 'button');
   prevButton.type = 'button';
   prevButton.className = 'tend-dp-nav';
   prevButton.setAttribute('data-tend-dp-prev', '');
-  prevButton.setAttribute('aria-label', '上一个月');
+  prevButton.setAttribute('aria-label', t('ui.date.prevMonth'));
   setIcon(prevButton, CHEVRON_LEFT);
 
-  const title = doc.createElement('span');
+  const title = createSpanIn(doc);
   title.className = 'tend-dp-title';
   title.setAttribute('data-tend-dp-title', '');
   title.setAttribute('aria-live', 'polite');
 
-  const nextButton = doc.createElement('button');
+  const nextButton = createElIn(doc, 'button');
   nextButton.type = 'button';
   nextButton.className = 'tend-dp-nav';
   nextButton.setAttribute('data-tend-dp-next', '');
-  nextButton.setAttribute('aria-label', '下一个月');
+  nextButton.setAttribute('aria-label', t('ui.date.nextMonth'));
   setIcon(nextButton, CHEVRON_RIGHT);
 
   head.append(prevButton, title, nextButton);
 
-  const week = doc.createElement('div');
+  const week = createDivIn(doc);
   week.className = 'tend-dp-week';
-  for (const label of WEEKDAY_LABELS) {
-    const cell = doc.createElement('span');
+  for (const label of WEEKDAY_SHORT_LABELS.slice(0, 7)) {
+    const cell = createSpanIn(doc);
     cell.className = 'tend-dp-weekday';
     cell.textContent = label;
     week.appendChild(cell);
   }
 
-  const grid = doc.createElement('div');
+  const grid = createDivIn(doc);
   grid.className = 'tend-dp-grid';
   grid.setAttribute('data-tend-dp-grid', '');
 
-  const foot = doc.createElement('div');
+  const foot = createDivIn(doc);
   foot.className = 'tend-dp-foot';
-  const todayButton = doc.createElement('button');
+  const todayButton = createElIn(doc, 'button');
   todayButton.type = 'button';
   todayButton.className = 'tend-dp-footbtn';
   todayButton.setAttribute('data-tend-dp-today', '');
-  todayButton.textContent = '今天';
+  todayButton.textContent = t('ui.date.today');
   foot.appendChild(todayButton);
   if (clearButton) {
-    const panelClear = doc.createElement('button');
+    const panelClear = createElIn(doc, 'button');
     panelClear.type = 'button';
     panelClear.className = 'tend-dp-footbtn';
     panelClear.setAttribute('data-tend-dp-panel-clear', '');
-    panelClear.textContent = '清除';
+    panelClear.textContent = t('ui.date.clearButton');
     panelClear.addEventListener('click', (event) => {
       event.preventDefault();
       clearValue();
@@ -226,19 +226,23 @@ export function createDatePicker(options: DatePickerOptions): DatePickerHandle {
     };
 
   const renderGrid = (): void => {
-    title.textContent = `${view.year} 年 ${view.month} 月`;
+    title.textContent = t('ui.date.monthTitle', {
+      year: view.year,
+      month: view.month,
+      monthName: monthLabel(view.month - 1),
+    });
     grid.textContent = '';
     const firstDay = formatDate(view.year, view.month, 1);
     const offset = weekdayOf(firstDay);
     for (let index = 0; index < offset; index += 1) {
-      const blank = doc.createElement('span');
+      const blank = createSpanIn(doc);
       blank.className = 'tend-dp-blank';
       grid.appendChild(blank);
     }
     const total = daysInMonth(view.year, view.month);
     for (let day = 1; day <= total; day += 1) {
       const value = formatDate(view.year, view.month, day);
-      const cell = doc.createElement('button');
+      const cell = createElIn(doc, 'button');
       cell.type = 'button';
       cell.className = 'tend-dp-day';
       cell.setAttribute('data-tend-dp-day', value);

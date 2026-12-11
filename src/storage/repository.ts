@@ -1005,7 +1005,7 @@ export class MarkdownTendRepository implements TendRepository {
       ...fields,
       title: readString(entity.frontMatter.title) ?? entity.name,
       note,
-    } as RecurrenceRule;
+    };
   }
 
   // ---- Goal ----

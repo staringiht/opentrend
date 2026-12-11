@@ -27,7 +27,8 @@ import {
 } from '../model/week';
 import { formatDuration } from '../model/day';
 import { todayLocal } from '../storage/date';
-import { setIcon } from '../ui/dom';
+import { setIcon, createDivIn, createElIn, createSpanIn } from '../ui/dom';
+import { t } from '../i18n';
 import {
   openWeeklyReviewNote,
   reviewFailureMessage,
@@ -44,10 +45,10 @@ const CHECK_ICON =
   'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>';
 
 const QUADRANT_LABEL: Readonly<Record<Quadrant, string>> = {
-  Q1: '重要 · 紧急',
-  Q2: '重要 · 不紧急',
-  Q3: '不重要 · 紧急',
-  Q4: '不重要 · 不紧急',
+  Q1: t('week.quadrant.q1'),
+  Q2: t('week.quadrant.q2'),
+  Q3: t('week.quadrant.q3'),
+  Q4: t('week.quadrant.q4'),
 };
 
 /** 渲染周待办。 */
@@ -71,37 +72,37 @@ export const render: ViewRenderer = (container, ctx) => {
     disposed: false,
   };
 
-  const root = doc.createElement('div');
+  const root = createDivIn(doc);
   root.className = 'tend-week';
   container.appendChild(root);
 
   // ---- F-44 / F-45 标题 + 翻页 ----
-  const head = doc.createElement('section');
+  const head = createElIn(doc, 'section');
   head.className = 'tend-week-head';
 
-  const headText = doc.createElement('div');
+  const headText = createDivIn(doc);
   headText.className = 'tend-week-headtext';
-  const heading = doc.createElement('h2');
+  const heading = createElIn(doc, 'h2');
   heading.className = 'tend-week-title';
-  const headingRange = doc.createElement('span');
+  const headingRange = createSpanIn(doc);
   headingRange.className = 'tend-week-range';
-  const meta = doc.createElement('span');
+  const meta = createSpanIn(doc);
   meta.className = 'tend-week-meta';
   heading.append(headingRange, meta);
   // 原型标题下没有说明行：落列口径收在标题的 title 提示里。
   headText.append(heading);
 
-  const actions = doc.createElement('div');
+  const actions = createDivIn(doc);
   actions.className = 'tend-week-actions';
 
-  const prev = navButton('‹', '上一周');
+  const prev = navButton('‹', t('week.prev'));
   prev.setAttribute('data-tend-week-prev', '');
-  const todayButton = navButton('今天', '回到包含今天的那一周');
+  const todayButton = navButton(t('common.today'), t('week.thisWeekTitle'));
   todayButton.setAttribute('data-tend-week-today', '');
   todayButton.classList.add('tend-week-todaybtn');
-  const next = navButton('›', '下一周');
+  const next = navButton('›', t('week.next'));
   next.setAttribute('data-tend-week-next', '');
-  const reviewButton = navButton('回顾', '生成或打开周回顾');
+  const reviewButton = navButton(t('week.review'), t('week.reviewTitle'));
   reviewButton.setAttribute('data-tend-week-review', '');
   reviewButton.classList.add('tend-week-reviewbtn');
   reviewButton.addEventListener('click', () => void openReview());
@@ -110,7 +111,7 @@ export const render: ViewRenderer = (container, ctx) => {
   head.append(headText, actions);
 
   // ---- F-46 七列看板 ----
-  const board = doc.createElement('div');
+  const board = createDivIn(doc);
   board.className = 'tend-week-board';
   board.setAttribute('role', 'list');
 
@@ -119,7 +120,7 @@ export const render: ViewRenderer = (container, ctx) => {
   let toast = (message: string): void => ctx.toast.show(message);
 
   function navButton(label: string, title: string): HTMLButtonElement {
-    const button = doc.createElement('button');
+    const button = createElIn(doc, 'button');
     button.type = 'button';
     button.className = 'tend-week-navbtn';
     button.textContent = label;
@@ -177,7 +178,7 @@ export const render: ViewRenderer = (container, ctx) => {
       state.projects = projects;
       paint();
     } catch (error) {
-      if (!state.disposed) toast(`周待办加载失败：${(error as Error).message}`);
+      if (!state.disposed) toast(t('week.loadFailed', { error: (error as Error).message }));
     } finally {
       state.loading = false;
       if (state.pendingReload && !state.disposed) {
@@ -203,13 +204,13 @@ export const render: ViewRenderer = (container, ctx) => {
     headingRange.textContent = formatWeekHeading(data);
     heading.setAttribute(
       'aria-label',
-      `${formatWeekHeading(data)}，${formatWeekCount(data.total)}`,
+      t('week.headingAria', {
+        heading: formatWeekHeading(data),
+        count: formatWeekCount(data.total),
+      }),
     );
     // 落列口径不再单独占一行说明，收成标题的 title 提示。
-    heading.setAttribute(
-      'title',
-      '按计划日（⏳）落列，没有计划日时才用截止日（📅）；两者都没有的任务不出现在看板。',
-    );
+    heading.setAttribute('title', t('week.ruleHint'));
     meta.textContent = formatWeekCount(data.total);
     root.setAttribute('data-tend-week-start', data.start);
     paintBoard(data);
@@ -223,26 +224,33 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   function buildColumn(column: WeekColumn): HTMLElement {
-    const el = doc.createElement('section');
+    const el = createElIn(doc, 'section');
     el.className = 'tend-week-col';
     el.setAttribute('data-tend-week-col', column.date);
     el.setAttribute('role', 'listitem');
     if (column.isToday) el.classList.add('tend-week-col-today');
-    el.setAttribute('aria-label', `${column.weekday} ${column.shortDate}，${column.entries.length} 项`);
+    el.setAttribute(
+      'aria-label',
+      t('week.columnAria', {
+        weekday: column.weekday,
+        date: column.shortDate,
+        count: column.entries.length,
+      }),
+    );
 
-    const headEl = doc.createElement('header');
+    const headEl = createElIn(doc, 'header');
     headEl.className = 'tend-week-colhead';
     // 原型列头是「周X + 日号」，今日列只靠暖底高亮，不插「今天」。
-    const day = doc.createElement('b');
+    const day = createElIn(doc, 'b');
     day.className = 'tend-week-colweekday';
     day.textContent = `${column.weekday} ${column.day}`;
-    const count = doc.createElement('span');
+    const count = createSpanIn(doc);
     count.className = 'tend-week-colcount';
     count.textContent = String(column.entries.length);
     count.setAttribute('data-tend-week-count', column.date);
     headEl.append(day, count);
 
-    const list = doc.createElement('div');
+    const list = createDivIn(doc);
     list.className = 'tend-week-list';
     list.setAttribute('data-tend-week-list', column.date);
     list.setAttribute('role', 'list');
@@ -253,23 +261,27 @@ export const render: ViewRenderer = (container, ctx) => {
 
     // 空列留白：原型空列什么都不写（保留 footer 的 ＋）。
     if (!column.entries.length) {
-      const empty = doc.createElement('p');
+      const empty = createElIn(doc, 'p');
       empty.className = 'tend-week-colempty';
       empty.setAttribute('aria-hidden', 'true');
       list.appendChild(empty);
     }
 
-    const foot = doc.createElement('div');
+    const foot = createDivIn(doc);
     foot.className = 'tend-week-foot';
     if (state.addingDate === column.date) {
       foot.appendChild(buildQuickInput(column));
     } else {
-      const add = doc.createElement('button');
+      const add = createElIn(doc, 'button');
       add.type = 'button';
       add.className = 'tend-week-add';
       add.setAttribute('data-tend-week-add', column.date);
-      add.setAttribute('aria-label', `在 ${column.weekday} ${column.shortDate} 添加任务`);
-      add.setAttribute('title', `在 ${column.weekday} ${column.shortDate} 添加任务`);
+      const addLabel = t('week.addAria', {
+        weekday: column.weekday,
+        date: column.shortDate,
+      });
+      add.setAttribute('aria-label', addLabel);
+      add.setAttribute('title', addLabel);
       // 原型底栏只有一枚「＋」，不带「添加」二字。
       setIcon(add, PLUS_ICON);
       add.addEventListener('click', () => {
@@ -322,7 +334,7 @@ export const render: ViewRenderer = (container, ctx) => {
    */
   function buildCard(entry: WeekEntry, column: WeekColumn): HTMLElement {
     const task = entry.task;
-    const card = doc.createElement('article');
+    const card = createElIn(doc, 'article');
     card.className = 'tend-week-card';
     card.setAttribute('data-tend-week-task', task.id);
     card.setAttribute('data-tend-week-source', entry.source);
@@ -332,21 +344,23 @@ export const render: ViewRenderer = (container, ctx) => {
     if (task.status === 'done') card.classList.add('tend-week-card-done');
     if (task.quadrant) card.classList.add(`tend-week-card-${task.quadrant.toLowerCase()}`);
 
-    const top = doc.createElement('div');
+    const top = createDivIn(doc);
     top.className = 'tend-week-cardtop';
 
-    const title = doc.createElement('div');
+    const title = createDivIn(doc);
     title.className = 'tend-week-cardtitle';
-    title.textContent = task.title || '（无标题任务）';
+    title.textContent = task.title || t('week.untitled');
 
-    const checkbox = doc.createElement('button');
+    const checkbox = createElIn(doc, 'button');
     checkbox.type = 'button';
     checkbox.className = 'tend-week-cb';
     checkbox.setAttribute('role', 'checkbox');
     checkbox.setAttribute('aria-checked', task.status === 'done' ? 'true' : 'false');
     checkbox.setAttribute(
       'aria-label',
-      task.status === 'done' ? `取消完成：${task.title}` : `完成：${task.title}`,
+      task.status === 'done'
+        ? t('week.checkbox.uncheck', { title: task.title })
+        : t('week.checkbox.check', { title: task.title }),
     );
     setIcon(checkbox, CHECK_ICON);
     checkbox.addEventListener('click', (event) => {
@@ -357,9 +371,9 @@ export const render: ViewRenderer = (container, ctx) => {
     top.append(checkbox, title);
 
     // 原型事件块第二行：本周 / 今天。
-    const when = doc.createElement('div');
+    const when = createDivIn(doc);
     when.className = 'tend-week-cardwhen';
-    when.textContent = column.isToday ? '今天' : '本周';
+    when.textContent = column.isToday ? t('common.today') : t('week.thisWeek');
 
     card.append(top, when);
 
@@ -367,14 +381,18 @@ export const render: ViewRenderer = (container, ctx) => {
     const hints: string[] = [];
     if (task.quadrant) hints.push(QUADRANT_LABEL[task.quadrant]);
     const project = projectOf(task.projectId);
-    if (project || task.projectId) hints.push(`项目：${project?.name ?? task.projectId}`);
-    if (task.estimatedMinutes && task.estimatedMinutes > 0) {
-      hints.push(`估时 ${formatDuration(task.estimatedMinutes)}`);
+    if (project || task.projectId) {
+      hints.push(t('week.projectTitle', { name: project?.name ?? task.projectId ?? '' }));
     }
-    if (entry.source === 'due') hints.push('按截止日（📅）落列');
+    if (task.estimatedMinutes && task.estimatedMinutes > 0) {
+      hints.push(t('week.estimateTitle', { duration: formatDuration(task.estimatedMinutes) }));
+    }
+    if (entry.source === 'due') hints.push(t('week.dueSource'));
     card.setAttribute(
       'title',
-      [task.title, ...hints, '拖到其他列可改期'].filter(Boolean).join('｜'),
+      [task.title, ...hints, t('week.dragHint')]
+        .filter(Boolean)
+        .join(t('week.titleSeparator')),
     );
 
     card.addEventListener('dragstart', (event) => {
@@ -413,17 +431,20 @@ export const render: ViewRenderer = (container, ctx) => {
   // ---- F-48 列底快速添加 ----
 
   function buildQuickInput(column: WeekColumn): HTMLElement {
-    const wrap = doc.createElement('div');
+    const wrap = createDivIn(doc);
     wrap.className = 'tend-week-quick';
 
-    const input = doc.createElement('input');
+    const input = createElIn(doc, 'input');
     input.type = 'text';
     input.className = 'tend-week-quickinput';
     input.setAttribute('data-tend-week-quick', column.date);
-    input.placeholder = `在 ${column.weekday} 添加，回车即存`;
-    input.setAttribute('aria-label', `在 ${column.weekday} ${column.shortDate} 新建任务`);
+    input.placeholder = t('week.quickPlaceholder', { weekday: column.weekday });
+    input.setAttribute(
+      'aria-label',
+      t('week.quickAria', { weekday: column.weekday, date: column.shortDate }),
+    );
 
-    const hint = doc.createElement('div');
+    const hint = createDivIn(doc);
     hint.className = 'tend-week-quickhint';
     hint.textContent = `⏳ ${column.date}`;
 
@@ -439,10 +460,10 @@ export const render: ViewRenderer = (container, ctx) => {
         paint();
       }
     });
-    const ok = doc.createElement('button');
+    const ok = createElIn(doc, 'button');
     ok.type = 'button';
     ok.className = 'tend-week-quickok';
-    ok.textContent = '存';
+    ok.textContent = t('week.quickSave');
     ok.setAttribute('data-tend-week-quicksave', column.date);
     ok.addEventListener('click', submit);
 
@@ -454,7 +475,7 @@ export const render: ViewRenderer = (container, ctx) => {
     if (!repository || state.submitting) return;
     const raw = input.value.trim();
     if (!raw) {
-      toast('先输入任务标题');
+      toast(t('week.quickEmpty'));
       input.focus();
       return;
     }
@@ -491,12 +512,12 @@ export const render: ViewRenderer = (container, ctx) => {
       state.addingDate = null;
       toast(
         landing?.fellBack
-          ? '当前没有可写入的笔记，已放入收件箱'
-          : `已添加到 ${date}`,
+          ? t('week.quickInboxFallback')
+          : t('week.quickAdded', { date }),
       );
       await refresh();
     } catch (error) {
-      toast(`添加失败：${(error as Error).message}`);
+      toast(t('week.quickFailed', { error: (error as Error).message }));
       input.disabled = false;
       input.focus();
     } finally {
@@ -510,17 +531,17 @@ export const render: ViewRenderer = (container, ctx) => {
     if (!repository) return;
     const task = state.tasks.find((item) => item.id === id);
     if (!task) {
-      toast('任务已被外部修改，已重新加载');
+      toast(t('week.moveStale'));
       await refresh();
       return;
     }
     if (task.scheduledDate === targetDate) return;
     try {
       await repository.updateTask(id, { scheduledDate: targetDate }, task.raw);
-      toast(`已改期到 ${targetDate}`);
+      toast(t('week.moved', { date: targetDate }));
       await refresh();
     } catch (error) {
-      toast(`改期失败：${(error as Error).message}`);
+      toast(t('week.moveFailed', { error: (error as Error).message }));
       await refresh();
     }
   }
@@ -532,10 +553,14 @@ export const render: ViewRenderer = (container, ctx) => {
     const next = task.status === 'done' ? 'open' : 'done';
     try {
       await repository.updateTask(task.id, { status: next }, task.raw);
-      toast(next === 'done' ? '已完成' : '已恢复');
+      toast(next === 'done' ? t('week.toast.done') : t('week.toast.reopened'));
       await refresh();
     } catch (error) {
-      toast(`${next === 'done' ? '完成' : '恢复'}失败：${(error as Error).message}`);
+      toast(
+        next === 'done'
+          ? t('week.toast.completeFailed', { error: (error as Error).message })
+          : t('week.toast.restoreFailed', { error: (error as Error).message }),
+      );
       await refresh();
     }
   }

@@ -13,6 +13,7 @@
  * 任务正文、项目 frontmatter、便签内容一律在 vault 的 Markdown 里，绝不进 data.json。
  */
 import { DEFAULT_VIEW, isViewId, type ViewId } from './router';
+import { t } from './i18n';
 import { normalizeTodoListId, type TodoListId } from './model/smartList';
 import { parseDate } from './storage/date';
 
@@ -50,7 +51,7 @@ export const DEFAULT_NEW_TASK_LANDING: NewTaskLanding = 'inbox';
 export const DEFAULT_ROOT_FOLDER = 'Tend';
 
 /** 默认格言：中性、不绑定任何具体的人或事。 */
-export const DEFAULT_MOTTO = '把今天的事，一件一件照料好';
+export const DEFAULT_MOTTO = t('settings.motto.default');
 
 /** 问候卡里可选昵称的最大长度。 */
 export const MAX_NICKNAME_LENGTH = 20;
@@ -298,28 +299,28 @@ export function serializeSettings(settings: TendSettings): TendSettings {
   };
 }
 
-/** 皮肤模式的中文标签。 */
+/** 皮肤模式标签（跟随界面语言）。 */
 export function skinModeLabel(mode: SkinMode): string {
   switch (mode) {
     case 'follow':
-      return '跟随 Obsidian';
+      return t('skin.follow');
     case 'light':
-      return '强制浅色';
+      return t('skin.light');
     case 'dark':
-      return '强制深色';
+      return t('skin.dark');
   }
 }
 
-/** 配色皮肤的中文标签。 */
+/** 配色皮肤标签（跟随界面语言）。 */
 export function paletteLabel(palette: Palette): string {
   switch (palette) {
     case 'official':
-      return '官方 B';
+      return t('palette.official');
     case 'huaqing':
-      return '花青';
+      return t('palette.huaqing');
     case 'qingshan':
-      return '青杉';
+      return t('palette.qingshan');
     case 'daizi':
-      return '黛紫';
+      return t('palette.daizi');
   }
 }

@@ -29,7 +29,7 @@ describe('移出收件箱：跨文件搬行', () => {
     await repo.initialize();
     const task = (await repo.listTasks()).find((item) => item.title === '要搬走')!;
 
-    await repo.moveTask!(task.id, BUCKET, { expectedRaw: task.raw });
+    await repo.moveTask(task.id, BUCKET, { expectedRaw: task.raw });
 
     expect(port.peek(INBOX)).toBe('# 收件箱\n\n- [ ] 留在原处\n');
     expect(port.peek(BUCKET)).toContain('- [ ] 要搬走 #Q2');
@@ -46,7 +46,7 @@ describe('移出收件箱：跨文件搬行', () => {
     const before = port.peek(INBOX);
     const task = (await repo.listTasks()).find((item) => item.title === '要搬走')!;
 
-    await repo.moveTask!(task.id, BUCKET, { expectedRaw: task.raw });
+    await repo.moveTask(task.id, BUCKET, { expectedRaw: task.raw });
     expect(port.peek(INBOX)).not.toBe(before);
 
     await repo.undoLastWrite();
@@ -61,9 +61,9 @@ describe('移出收件箱：跨文件搬行', () => {
   it('移动同时改计划日：只落一次盘，⏳ 写进目标行', async () => {
     const { port, repo } = setup({ [INBOX]: '- [ ] 要搬走 #Q4\n' });
     await repo.initialize();
-    const task = (await repo.listTasks())[0]!;
+    const task = (await repo.listTasks())[0];
 
-    await repo.moveTask!(task.id, BUCKET, {
+    await repo.moveTask(task.id, BUCKET, {
       expectedRaw: task.raw,
       patch: { scheduledDate: '2026-03-04' },
     });
@@ -83,7 +83,7 @@ describe('移出收件箱：跨文件搬行', () => {
     const bucketBefore = port.peek(BUCKET);
     const writes = port.writeCount;
 
-    await expect(repo.moveTask!(task.id, BUCKET, { expectedRaw: task.raw })).rejects.toThrow();
+    await expect(repo.moveTask(task.id, BUCKET, { expectedRaw: task.raw })).rejects.toThrow();
 
     expect(port.writeCount).toBe(writes);
     expect(port.peek(INBOX)).toBe(inboxBefore);
@@ -93,11 +93,11 @@ describe('移出收件箱：跨文件搬行', () => {
   it('原文快照过期 → content-changed，不移动', async () => {
     const { port, repo } = setup({ [INBOX]: '- [ ] 要搬走 #Q2\n' });
     await repo.initialize();
-    const task = (await repo.listTasks())[0]!;
+    const task = (await repo.listTasks())[0];
     await port.write(INBOX, '- [ ] 要搬走 #Q2 外部改过\n');
 
     await expect(
-      repo.moveTask!(task.id, BUCKET, { expectedRaw: task.raw }),
+      repo.moveTask(task.id, BUCKET, { expectedRaw: task.raw }),
     ).rejects.toThrow(/外部修改/);
     expect(port.peek(BUCKET) ?? '').not.toContain('要搬走');
   });
@@ -105,9 +105,9 @@ describe('移出收件箱：跨文件搬行', () => {
   it('目标就是当前文件：按普通字段写回处理，不往返搬行', async () => {
     const { port, repo } = setup({ [INBOX]: '- [ ] 要搬走 #Q4\n' });
     await repo.initialize();
-    const task = (await repo.listTasks())[0]!;
+    const task = (await repo.listTasks())[0];
 
-    const moved = await repo.moveTask!(task.id, INBOX, {
+    const moved = await repo.moveTask(task.id, INBOX, {
       expectedRaw: task.raw,
       patch: { scheduledDate: '2026-03-04' },
     });

@@ -7,7 +7,7 @@
  * 而整页报错，浏览器截图前先在这里挡住。
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { App, WorkspaceLeaf, installDomExtensions } from '../dev/obsidian-shim';
+import { App, installDomExtensions } from '../dev/obsidian-shim';
 import TendPlugin from '../main';
 import { VIEW_TYPE } from '../src/constants';
 import { todayLocal } from '../src/storage/date';
@@ -39,17 +39,17 @@ describe('preview: 插件入口到视图壳', () => {
   it('onload + activateView 后能在 shim 的 leaf 里挂出 .tend-root', async () => {
     document.body.className = 'theme-dark';
     const app = new App();
-    plugin = new TendPlugin(app as never, manifest as never);
+    plugin = new TendPlugin(app as never, manifest);
 
     await plugin.onload();
     await plugin.activateView();
 
     const leaves = app.workspace.getLeavesOfType(VIEW_TYPE);
     expect(leaves).toHaveLength(1);
-    const leaf = leaves[0] as WorkspaceLeaf;
+    const leaf = leaves[0];
     expect(leaf.containerEl).toBeInstanceOf(HTMLElement);
 
-    const mount = document.createElement('div');
+    const mount = createDiv();
     document.body.appendChild(mount);
     mount.appendChild(leaf.containerEl!);
 
@@ -67,7 +67,7 @@ describe('preview: 插件入口到视图壳', () => {
 
   it('shim 的中性假数据让存储层初始化后能读到任务 / 便签 / 项目', async () => {
     const app = new App();
-    plugin = new TendPlugin(app as never, manifest as never);
+    plugin = new TendPlugin(app as never, manifest);
     await plugin.onload();
     const tasks = await plugin.repository.listTasks();
     expect(tasks.length).toBeGreaterThanOrEqual(10);
@@ -92,12 +92,12 @@ describe('preview: 插件入口到视图壳', () => {
   it('预览壳里的循环任务与搜索面板都能用真实假数据渲染', async () => {
     document.body.className = 'theme-light';
     const app = new App();
-    plugin = new TendPlugin(app as never, manifest as never);
+    plugin = new TendPlugin(app as never, manifest);
     await plugin.onload();
     await plugin.activateView();
 
     const leaves = app.workspace.getLeavesOfType(VIEW_TYPE);
-    const mount = document.createElement('div');
+    const mount = createDiv();
     document.body.appendChild(mount);
     mount.appendChild(leaves[0].containerEl!);
     const root = mount.querySelector<HTMLElement>('.tend-root')!;

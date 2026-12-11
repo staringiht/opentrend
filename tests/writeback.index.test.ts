@@ -52,11 +52,11 @@ describe('写回索引：增量而不是全量重建', () => {
     const changes: Array<{ entity: string; type: string; id: string }> = [];
     repo.onChange((change) => changes.push(change));
     // 让宿主事件（modify + metadata changed）排完，再看这一轮到底广播了什么
-    await repo.updateTask(tasks[0]!.id, { status: 'done' });
+    await repo.updateTask(tasks[0].id, { status: 'done' });
     await new Promise((resolve) => setTimeout(resolve, 30));
 
     expect(changes).toEqual([
-      { entity: 'task', type: 'update', id: tasks[0]!.id },
+      { entity: 'task', type: 'update', id: tasks[0].id },
     ]);
   });
 
@@ -67,7 +67,7 @@ describe('写回索引：增量而不是全量重建', () => {
     const tasks = await repo.listTasks();
 
     const counter = countReads(port);
-    await repo.updateTask(tasks[3]!.id, { status: 'done' });
+    await repo.updateTask(tasks[3].id, { status: 'done' });
     await new Promise((resolve) => setTimeout(resolve, 30));
 
     // 旧实现是 3 次：定位 1 次 + modify / metadata changed 各重索引 1 次
@@ -107,7 +107,7 @@ describe('写回索引：增量而不是全量重建', () => {
     await index.idle();
 
     expect(recorded.map((change) => change.type)).toEqual(['update']);
-    expect(recorded[0]!.taskId).toBe(before[0]!.id);
+    expect(recorded[0].taskId).toBe(before[0].id);
     expect(index.listByPath(FILE)).toHaveLength(8);
   });
 });

@@ -9,7 +9,6 @@
  * 恢复视图时 leaf 已存在、attachShell 晚于 200ms 的时序回归。
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CachedMetadata } from 'obsidian';
 import { App, installDomExtensions } from '../dev/obsidian-shim';
 import TendPlugin from '../main';
 import { MarkdownTendRepository } from '../src/storage/repository';
@@ -119,7 +118,7 @@ function fullPreWriteFiles(): Record<string, string> {
 async function createPendingPlugin(): Promise<App> {
   const app = new App([]);
   app.workspace.layoutReady = false;
-  plugin = new TendPlugin(app as never, manifest as never);
+  plugin = new TendPlugin(app as never, manifest);
   await plugin.onload();
   return app;
 }
@@ -143,7 +142,7 @@ async function useMemoryRepository(
 ): Promise<{
   port: MemoryVaultPort;
   repo: MarkdownTendRepository;
-  releaseMetadata(): void;
+  releaseMetadata(this: void): void;
 }> {
   if (!plugin) throw new Error('plugin 尚未创建');
   const holder = plugin as unknown as { store: MarkdownTendRepository };
@@ -180,7 +179,7 @@ async function useMemoryRepository(
   return {
     port,
     repo,
-    releaseMetadata(): void {
+    releaseMetadata(this: void): void {
       settled = true;
       for (const listener of [...waiters]) listener();
       waiters.clear();
@@ -597,7 +596,7 @@ describe('打开库补生成：时序、提示与并发', () => {
       metadataResolved: true,
       files: fullPreWriteFiles(),
     });
-    port.getMetadata = () => ({ listItems: [] } as CachedMetadata);
+    port.getMetadata = () => ({ listItems: [] });
     await repo.rebuild();
 
     // 空数组不是「整库没有任务」：正文兜底必须扫出完整写回前 7 条。

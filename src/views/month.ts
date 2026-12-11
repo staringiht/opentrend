@@ -32,7 +32,9 @@ import {
 import { takeMonthFocus } from '../model/monthFocus';
 import { formatDuration } from '../model/day';
 import { parseDate, todayLocal } from '../storage/date';
-import { setIcon } from '../ui/dom';
+import { setIcon, createDivIn, createElIn, createSpanIn } from '../ui/dom';
+import { t } from '../i18n';
+import { monthLabel } from '../i18n/datetime';
 import type { ViewRenderer } from './types';
 
 const CHECK_ICON =
@@ -60,60 +62,60 @@ export const render: ViewRenderer = (container, ctx) => {
     disposed: false,
   };
 
-  const root = doc.createElement('div');
+  const root = createDivIn(doc);
   root.className = 'tend-month';
   container.appendChild(root);
 
   // ---- F-51 / F-55 标题 + 翻页 ----
-  const head = doc.createElement('section');
+  const head = createElIn(doc, 'section');
   head.className = 'tend-month-head';
 
-  const headText = doc.createElement('div');
+  const headText = createDivIn(doc);
   headText.className = 'tend-month-headtext';
-  const heading = doc.createElement('h2');
+  const heading = createElIn(doc, 'h2');
   heading.className = 'tend-month-title';
-  const headingTitle = doc.createElement('span');
+  const headingTitle = createSpanIn(doc);
   headingTitle.className = 'tend-month-range';
-  const meta = doc.createElement('span');
+  const meta = createSpanIn(doc);
   meta.className = 'tend-month-meta';
   heading.append(headingTitle, meta);
   // 原型标题下没有说明行：落列口径留在单元格 title 与下钻里，不再占一行。
   headText.append(heading);
 
-  const actions = doc.createElement('div');
+  const actions = createDivIn(doc);
   actions.className = 'tend-month-actions';
 
-  const prev = navButton('‹', '上一月');
+  const prev = navButton('‹', t('month.prev'));
   prev.setAttribute('data-tend-month-prev', '');
-  const todayButton = navButton('本月', '回到包含今天的那一月');
+  const todayButton = navButton(t('month.thisMonth'), t('month.thisMonthTitle'));
   todayButton.setAttribute('data-tend-month-today', '');
   todayButton.classList.add('tend-month-todaybtn');
-  const next = navButton('›', '下一月');
+  const next = navButton('›', t('month.next'));
   next.setAttribute('data-tend-month-next', '');
   actions.append(prev, todayButton, next);
   head.append(headText, actions);
 
   // ---- F-52 / F-54 月历网格 ----
-  const card = doc.createElement('section');
+  const card = createElIn(doc, 'section');
   card.className = 'tend-month-card';
 
-  const grid = doc.createElement('div');
+  const grid = createDivIn(doc);
   grid.className = 'tend-month-grid';
   grid.setAttribute('role', 'grid');
-  grid.setAttribute('aria-label', '月历');
+  grid.setAttribute('aria-label', t('month.gridAria'));
 
-  const weekdayRow = doc.createElement('div');
+  const weekdayRow = createDivIn(doc);
   weekdayRow.className = 'tend-month-weekdays';
   weekdayRow.setAttribute('role', 'row');
 
-  const body = doc.createElement('div');
+  const body = createDivIn(doc);
   body.className = 'tend-month-days';
   body.setAttribute('role', 'rowgroup');
 
   card.append(weekdayRow, body);
 
   // ---- F-56 下钻 ----
-  const drill = doc.createElement('section');
+  const drill = createElIn(doc, 'section');
   drill.className = 'tend-month-drill';
   drill.hidden = true;
   drill.setAttribute('data-tend-month-drill', '');
@@ -123,7 +125,7 @@ export const render: ViewRenderer = (container, ctx) => {
   const toast = (message: string): void => ctx.toast.show(message);
 
   function navButton(label: string, title: string): HTMLButtonElement {
-    const button = doc.createElement('button');
+    const button = createElIn(doc, 'button');
     button.type = 'button';
     button.className = 'tend-month-navbtn';
     button.textContent = label;
@@ -176,7 +178,7 @@ export const render: ViewRenderer = (container, ctx) => {
       state.projects = projects;
       paint();
     } catch (error) {
-      if (!state.disposed) toast(`月待办加载失败：${(error as Error).message}`);
+      if (!state.disposed) toast(t('month.loadFailed', { error: (error as Error).message }));
     } finally {
       state.loading = false;
       if (state.pendingReload && !state.disposed) {
@@ -202,7 +204,10 @@ export const render: ViewRenderer = (container, ctx) => {
     meta.textContent = formatMonthMeta(current);
     heading.setAttribute(
       'aria-label',
-      `${monthTitle(current.year, current.month)}，${formatMonthMeta(current)}`,
+      t('month.headingAria', {
+        title: monthTitle(current.year, current.month),
+        meta: formatMonthMeta(current),
+      }),
     );
     root.setAttribute('data-tend-month', `${current.year}-${String(current.month).padStart(2, '0')}`);
 
@@ -214,7 +219,7 @@ export const render: ViewRenderer = (container, ctx) => {
   function paintWeekdays(data: MonthGrid): void {
     weekdayRow.textContent = '';
     for (const label of data.weekdayLabels) {
-      const cell = doc.createElement('div');
+      const cell = createDivIn(doc);
       cell.className = 'tend-month-weekday';
       cell.setAttribute('role', 'columnheader');
       cell.textContent = label;
@@ -226,7 +231,7 @@ export const render: ViewRenderer = (container, ctx) => {
     body.textContent = '';
     // ARIA grid 要求 gridcell 落在 row 里；按 7 个一行切分，视觉上仍是一张月历。
     for (let start = 0; start < data.cells.length; start += 7) {
-      const row = doc.createElement('div');
+      const row = createDivIn(doc);
       row.className = 'tend-month-week';
       row.setAttribute('role', 'row');
       for (const cell of data.cells.slice(start, start + 7)) {
@@ -237,7 +242,7 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   function buildCell(cell: MonthCell, data: MonthGrid): HTMLElement {
-    const el = doc.createElement('div');
+    const el = createDivIn(doc);
     el.className = 'tend-month-cell';
     el.setAttribute('role', 'gridcell');
 
@@ -251,12 +256,12 @@ export const render: ViewRenderer = (container, ctx) => {
     if (cell.isToday) el.classList.add('tend-month-cell-today');
     if (state.selected === cell.date) el.classList.add('tend-month-cell-selected');
 
-    const top = doc.createElement('div');
+    const top = createDivIn(doc);
     top.className = 'tend-month-celltop';
-    const number = doc.createElement('span');
+    const number = createSpanIn(doc);
     number.className = 'tend-month-daynum';
     number.textContent = String(cell.day);
-    const count = doc.createElement('span');
+    const count = createSpanIn(doc);
     count.className = 'tend-month-daycount';
     if (cell.entries.length) {
       count.textContent = String(cell.entries.length);
@@ -264,7 +269,7 @@ export const render: ViewRenderer = (container, ctx) => {
     }
     top.append(number, count);
 
-    const marks = doc.createElement('div');
+    const marks = createDivIn(doc);
     marks.className = 'tend-month-marks';
 
     const preview = cellPreview(cell.entries);
@@ -272,17 +277,22 @@ export const render: ViewRenderer = (container, ctx) => {
       marks.appendChild(buildMark(entry));
     }
     if (preview.overflow > 0) {
-      const more = doc.createElement('span');
+      const more = createSpanIn(doc);
       more.className = 'tend-month-more';
       more.setAttribute('data-tend-month-more', cell.date);
       more.textContent = `+${preview.overflow}`;
-      more.setAttribute('title', `还有 ${preview.overflow} 项`);
+      more.setAttribute('title', t('month.moreTitle', { count: preview.overflow }));
       marks.appendChild(more);
     }
 
     const label =
-      `${data.year} 年 ${data.month} 月 ${cell.day} 日，${cell.entries.length} 项` +
-      (cell.isToday ? '，今天' : '');
+      t('month.cellAria', {
+        year: data.year,
+        month: data.month,
+        monthName: monthLabel(data.month - 1),
+        day: cell.day ?? 0,
+        count: cell.entries.length,
+      }) + (cell.isToday ? t('month.cellToday') : '');
     el.setAttribute('aria-label', label);
     el.setAttribute('title', label);
     el.tabIndex = 0;
@@ -313,19 +323,24 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   function buildMark(entry: MonthEntry): HTMLElement {
-    const row = doc.createElement('span');
+    const row = createSpanIn(doc);
     row.className = 'tend-month-mark';
     if (entry.task.status === 'done') row.classList.add('tend-month-mark-done');
     else if (entry.date < state.today) row.classList.add('tend-month-mark-overdue');
     else if (entry.source === 'due') row.classList.add('tend-month-mark-due');
 
-    const dot = doc.createElement('i');
+    const dot = createElIn(doc, 'i');
     dot.className = 'tend-month-dot';
-    const title = doc.createElement('span');
+    const title = createSpanIn(doc);
     title.className = 'tend-month-marktitle';
-    title.textContent = entry.task.title || '（无标题任务）';
+    title.textContent = entry.task.title || t('month.untitled');
     row.append(dot, title);
-    row.setAttribute('title', `${entry.task.title}｜${sourceLabel(entry.source)} ${entry.date}`);
+    row.setAttribute(
+      'title',
+      [entry.task.title, `${sourceLabel(entry.source)} ${entry.date}`].join(
+        t('month.titleSeparator'),
+      ),
+    );
     return row;
   }
 
@@ -340,35 +355,35 @@ export const render: ViewRenderer = (container, ctx) => {
     const entries = entriesOn(data, date);
     const parts = parseDate(date);
 
-    const headEl = doc.createElement('div');
+    const headEl = createDivIn(doc);
     headEl.className = 'tend-month-drillhead';
-    const title = doc.createElement('h3');
+    const title = createElIn(doc, 'h3');
     title.className = 'tend-month-drilltitle';
     title.textContent = formatDayTitle(date);
-    const summary = doc.createElement('span');
+    const summary = createSpanIn(doc);
     summary.className = 'tend-month-drillsummary';
     summary.textContent = formatDaySummary(entries);
-    const spacer = doc.createElement('div');
+    const spacer = createDivIn(doc);
     spacer.className = 'tend-month-drillspacer';
 
     // 日待办当前只呈现「今天」，所以只有下钻的正是今天时才给这个入口。
     const toDay =
-      date === state.today ? doc.createElement('button') : null;
+      date === state.today ? createElIn(doc, 'button') : null;
     if (toDay) {
       toDay.type = 'button';
       toDay.className = 'tend-month-drillbtn';
       toDay.setAttribute('data-tend-month-goday', date);
-      toDay.textContent = '看日待办';
-      toDay.setAttribute('title', '切到日待办（今天）');
+      toDay.textContent = t('month.goDay');
+      toDay.setAttribute('title', t('month.goDayTitle'));
       toDay.addEventListener('click', () => ctx.navigate('day'));
     }
 
-    const close = doc.createElement('button');
+    const close = createElIn(doc, 'button');
     close.type = 'button';
     close.className = 'tend-month-drillbtn';
     close.setAttribute('data-tend-month-drill-close', '');
-    close.textContent = '收起';
-    close.setAttribute('aria-label', '收起这一天的任务');
+    close.textContent = t('month.collapse');
+    close.setAttribute('aria-label', t('month.collapseAria'));
     close.addEventListener('click', () => {
       state.selected = null;
       paint();
@@ -378,17 +393,15 @@ export const render: ViewRenderer = (container, ctx) => {
     if (toDay) headEl.appendChild(toDay);
     headEl.appendChild(close);
 
-    const list = doc.createElement('div');
+    const list = createDivIn(doc);
     list.className = 'tend-month-drilllist';
     list.setAttribute('data-tend-month-drill-list', date);
     list.setAttribute('role', 'list');
 
     if (!entries.length) {
-      const empty = doc.createElement('p');
+      const empty = createElIn(doc, 'p');
       empty.className = 'tend-month-drilempty';
-      empty.textContent = parts
-        ? `这一天没有带 ⏳ 或 📅 的任务。`
-        : '这一天没有任务。';
+      empty.textContent = parts ? t('month.drillEmptySourced') : t('month.drillEmpty');
       list.appendChild(empty);
     }
 
@@ -398,20 +411,22 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   function buildDrillRow(entry: MonthEntry): HTMLElement {
-    const row = doc.createElement('div');
+    const row = createDivIn(doc);
     row.className = 'tend-month-row';
     row.setAttribute('role', 'listitem');
     row.setAttribute('data-tend-month-task', entry.task.id);
     if (entry.task.status === 'done') row.classList.add('tend-month-row-done');
 
-    const checkbox = doc.createElement('button');
+    const checkbox = createElIn(doc, 'button');
     checkbox.type = 'button';
     checkbox.className = 'tend-month-cb';
     checkbox.setAttribute('role', 'checkbox');
     checkbox.setAttribute('aria-checked', entry.task.status === 'done' ? 'true' : 'false');
     checkbox.setAttribute(
       'aria-label',
-      entry.task.status === 'done' ? `取消完成：${entry.task.title}` : `完成：${entry.task.title}`,
+      entry.task.status === 'done'
+        ? t('month.checkbox.uncheck', { title: entry.task.title })
+        : t('month.checkbox.check', { title: entry.task.title }),
     );
     setIcon(checkbox, CHECK_ICON);
     checkbox.addEventListener('click', (event) => {
@@ -419,21 +434,21 @@ export const render: ViewRenderer = (container, ctx) => {
       void toggleTask(entry.task);
     });
 
-    const main = doc.createElement('div');
+    const main = createDivIn(doc);
     main.className = 'tend-month-rowmain';
-    const title = doc.createElement('div');
+    const title = createDivIn(doc);
     title.className = 'tend-month-rowtitle';
-    title.textContent = entry.task.title || '（无标题任务）';
-    const info = document.createElement('div');
+    title.textContent = entry.task.title || t('month.untitled');
+    const info = createDivIn(doc);
     info.className = 'tend-month-rowinfo';
 
-    const source = doc.createElement('span');
+    const source = createSpanIn(doc);
     source.className = 'tend-month-pill tend-month-pill-source';
     source.textContent = `${sourceLabel(entry.source)} ${entry.date.slice(5)}`;
     info.appendChild(source);
 
     if (entry.task.quadrant) {
-      const pill = doc.createElement('span');
+      const pill = createSpanIn(doc);
       pill.className = `tend-month-pill tend-month-pill-${entry.task.quadrant.toLowerCase()}`;
       pill.textContent = entry.task.quadrant;
       info.appendChild(pill);
@@ -441,7 +456,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
     const project = projectOf(entry.task.projectId);
     if (project || entry.task.projectId) {
-      const pill = doc.createElement('span');
+      const pill = createSpanIn(doc);
       pill.className = 'tend-month-pill tend-month-pill-project';
       pill.textContent = project?.name ?? entry.task.projectId ?? '';
       info.appendChild(pill);
@@ -449,25 +464,25 @@ export const render: ViewRenderer = (container, ctx) => {
 
     const completed = formatCompletedAtLabel(entry.task.completedAt);
     if (completed) {
-      const pill = doc.createElement('span');
+      const pill = createSpanIn(doc);
       pill.className = 'tend-month-pill tend-month-pill-done';
       pill.textContent = completed;
-      pill.setAttribute('title', `完成时间：${entry.task.completedAt}`);
+      pill.setAttribute('title', t('month.completedTitle', { date: entry.task.completedAt ?? '' }));
       info.appendChild(pill);
     }
 
     if (entry.task.estimatedMinutes && entry.task.estimatedMinutes > 0) {
-      const pill = doc.createElement('span');
+      const pill = createSpanIn(doc);
       pill.className = 'tend-month-pill tend-month-pill-est';
       pill.textContent = formatDuration(entry.task.estimatedMinutes);
-      pill.setAttribute('title', `估时 ${entry.task.estimatedMinutes} 分钟`);
+      pill.setAttribute('title', t('month.estimateTitle', { minutes: entry.task.estimatedMinutes }));
       info.appendChild(pill);
     }
 
     if (entry.task.status === 'open' && entry.date < state.today) {
-      const pill = document.createElement('span');
+      const pill = createSpanIn(doc);
       pill.className = 'tend-month-pill tend-month-pill-overdue';
-      pill.textContent = '逾期';
+      pill.textContent = t('month.overdue');
       info.appendChild(pill);
     }
 
@@ -483,10 +498,14 @@ export const render: ViewRenderer = (container, ctx) => {
     const next = task.status === 'done' ? 'open' : 'done';
     try {
       await repository.updateTask(task.id, { status: next }, task.raw);
-      toast(next === 'done' ? '已完成' : '已恢复');
+      toast(next === 'done' ? t('month.toast.done') : t('month.toast.reopened'));
       await refresh();
     } catch (error) {
-      toast(`${next === 'done' ? '完成' : '恢复'}失败：${(error as Error).message}`);
+      toast(
+        next === 'done'
+          ? t('month.toast.completeFailed', { error: (error as Error).message })
+          : t('month.toast.restoreFailed', { error: (error as Error).message }),
+      );
       await refresh();
     }
   }

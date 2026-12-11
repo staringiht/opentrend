@@ -234,9 +234,9 @@ description: 保留我
     const repo = new MarkdownTendRepository({ port, now: () => NOW });
     await repo.initialize();
     const projects = await repo.listProjects();
-    const id = projects[0]!.id;
+    const id = projects[0].id;
 
-    const updated = await repo.patchProject!(id, {
+    const updated = await repo.patchProject(id, {
       reviewEvery: 1,
       reviewUnit: 'month',
       nextReview: '2026-04-04',
@@ -250,7 +250,7 @@ description: 保留我
     expect(content).toContain('nextReview: 2026-04-04');
     expect(content).toContain('description: 保留我');
 
-    const cleared = await repo.patchProject!(id, {
+    const cleared = await repo.patchProject(id, {
       reviewEvery: null,
       reviewUnit: null,
       nextReview: null,

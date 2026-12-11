@@ -103,7 +103,7 @@ async function mountCalendar(options: { reveal?: boolean } = {}): Promise<{
   await repo.initialize();
 
   revealCalls = [];
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   const host = createHost();
   (host as { repository: unknown }).repository = repo;
@@ -256,7 +256,7 @@ describe('今日高亮（F-62 / F-63）', () => {
     const { root } = await mountCalendar();
     const todayCells = root.querySelectorAll('.tend-calendar-cell-today');
     expect(todayCells).toHaveLength(1);
-    expect(todayCells[0]!.getAttribute('data-tend-calendar-day')).toBe(TODAY);
+    expect(todayCells[0].getAttribute('data-tend-calendar-day')).toBe(TODAY);
     expect(
       root
         .querySelector('[data-tend-calendar-day="2026-11-12"]')!
@@ -272,8 +272,8 @@ describe('今日高亮（F-62 / F-63）', () => {
     expect(cards).toHaveLength(7);
     const todayCards = root.querySelectorAll('.tend-calendar-daycard-today');
     expect(todayCards).toHaveLength(1);
-    expect(todayCards[0]!.getAttribute('data-tend-calendar-weekday')).toBe(TODAY);
-    expect(cards[3]!.classList.contains('tend-calendar-daycard-today')).toBe(false);
+    expect(todayCards[0].getAttribute('data-tend-calendar-weekday')).toBe(TODAY);
+    expect(cards[3].classList.contains('tend-calendar-daycard-today')).toBe(false);
     expect(cards.map((card) => card.getAttribute('data-tend-calendar-weekday'))).toEqual([
       '2026-11-09',
       '2026-11-10',

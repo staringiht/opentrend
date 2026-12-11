@@ -24,7 +24,7 @@ function setup(files: Record<string, string> = {}) {
 
 describe('每日任务目录：写入时机与兼容', () => {
   it('新建任务仍进收件箱；只补日期不改路径', async () => {
-    const { port, repo } = await setup();
+    const { port, repo } = setup();
     await repo.initialize();
 
     const created = await repo.createTask({
@@ -43,7 +43,7 @@ describe('每日任务目录：写入时机与兼容', () => {
 
   it('显式 moveTask 才写入 {目录}/YYYY-MM-DD.md，并在已有文件末尾追加', async () => {
     const daily = 'Tend/任务/2026-05-09.md';
-    const { port, repo } = await setup({
+    const { port, repo } = setup({
       [INBOX]: '- [ ] 要安排 #Q2\n',
       [daily]: '# 2026-05-09\n\n- [ ] 早就写好的另一条\n',
     });
@@ -59,7 +59,7 @@ describe('每日任务目录：写入时机与兼容', () => {
     expect(landing.path).toBe(daily);
 
     const before = port.peek(daily)!;
-    await repo.moveTask!(task.id, landing.path, {
+    await repo.moveTask(task.id, landing.path, {
       expectedRaw: task.raw,
       patch: { scheduledDate: '2026-05-09' },
     });
@@ -72,7 +72,7 @@ describe('每日任务目录：写入时机与兼容', () => {
   });
 
   it('旧 YYYY-MM.md 不自动拆分，任务仍能被全库扫描看见', async () => {
-    const { port, repo } = await setup({
+    const { port, repo } = setup({
       [OLD_MONTH]: '# 2026-03\n\n- [ ] 旧月度任务 #Q2 📅 2026-03-01\n',
     });
     await repo.initialize();
@@ -89,7 +89,7 @@ describe('每日任务目录：写入时机与兼容', () => {
   it('换自定义目录后旧文件留在原处，新写入只进新目录', async () => {
     const oldDaily = 'Tend/任务/2026-03-04.md';
     const customDaily = '日记/任务/2026-03-04.md';
-    const { port, repo } = await setup({
+    const { port, repo } = setup({
       [INBOX]: '- [ ] 换目录前\n- [ ] 换目录后\n',
       [oldDaily]: '- [ ] 旧每日文件里的任务\n',
     });
@@ -98,7 +98,7 @@ describe('每日任务目录：写入时机与兼容', () => {
     const first = tasks.find((item) => item.title === '换目录前')!;
     const second = tasks.find((item) => item.title === '换目录后')!;
 
-    await repo.moveTask!(first.id, oldDaily, {
+    await repo.moveTask(first.id, oldDaily, {
       expectedRaw: first.raw,
       patch: { scheduledDate: '2026-03-04' },
     });
@@ -112,7 +112,7 @@ describe('每日任务目录：写入时机与兼容', () => {
       '日记/任务',
     );
     expect(landing.path).toBe(customDaily);
-    await repo.moveTask!(second.id, landing.path, {
+    await repo.moveTask(second.id, landing.path, {
       expectedRaw: second.raw,
       patch: { scheduledDate: '2026-03-04' },
     });

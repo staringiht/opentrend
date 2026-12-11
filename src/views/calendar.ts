@@ -40,15 +40,16 @@ import {
 import { resolveProject } from '../model/todo';
 import { formatDuration } from '../model/day';
 import { todayLocal } from '../storage/date';
-import { setIcon } from '../ui/dom';
+import { setIcon, createDivIn, createElIn, createSpanIn } from '../ui/dom';
+import { t } from '../i18n';
 import type { ViewRenderer } from './types';
 
 type CalendarMode = 'month' | 'week' | 'day';
 
 const MODE_LABEL: Readonly<Record<CalendarMode, string>> = {
-  month: '月',
-  week: '周',
-  day: '日',
+  month: t('calendar.mode.month'),
+  week: t('calendar.mode.week'),
+  day: t('calendar.mode.day'),
 };
 
 const CALENDAR_ICON =
@@ -85,40 +86,40 @@ export const render: ViewRenderer = (container, ctx) => {
     disposed: false,
   };
 
-  const root = doc.createElement('div');
+  const root = createDivIn(doc);
   root.className = 'tend-calendar';
   container.appendChild(root);
 
   // ---- 标题卡 ----
-  const head = doc.createElement('section');
+  const head = createElIn(doc, 'section');
   head.className = 'tend-calendar-head';
 
-  const headText = doc.createElement('div');
+  const headText = createDivIn(doc);
   headText.className = 'tend-calendar-headtext';
-  const heading = doc.createElement('h2');
+  const heading = createElIn(doc, 'h2');
   heading.className = 'tend-calendar-title';
   // 原型页头只有「日历总览 任务 + 便签 + 里程碑」：标题前无图标，
   // 标题下也没有范围 / 图例说明行；月 / 周 / 日分段保持在右上。
-  const headingTitle = doc.createElement('span');
+  const headingTitle = createSpanIn(doc);
   headingTitle.className = 'tend-calendar-heading';
-  headingTitle.textContent = '日历总览';
-  const headingScope = doc.createElement('span');
+  headingTitle.textContent = t('calendar.title');
+  const headingScope = createSpanIn(doc);
   headingScope.className = 'tend-calendar-scope';
-  headingScope.textContent = '任务 + 便签 + 里程碑';
+  headingScope.textContent = t('calendar.scope');
   heading.append(headingTitle, headingScope);
   headText.append(heading);
 
-  const tools = doc.createElement('div');
+  const tools = createDivIn(doc);
   tools.className = 'tend-calendar-tools';
 
   // 月 / 周 / 日分段控件
-  const segment = doc.createElement('div');
+  const segment = createDivIn(doc);
   segment.className = 'tend-calendar-seg';
   segment.setAttribute('role', 'group');
-  segment.setAttribute('aria-label', '日历模式');
+  segment.setAttribute('aria-label', t('calendar.modeAria'));
   const modeButtons = new Map<CalendarMode, HTMLButtonElement>();
   for (const mode of ['month', 'week', 'day'] as CalendarMode[]) {
-    const button = doc.createElement('button');
+    const button = createElIn(doc, 'button');
     button.type = 'button';
     button.className = 'tend-calendar-segbtn';
     button.textContent = MODE_LABEL[mode];
@@ -131,11 +132,11 @@ export const render: ViewRenderer = (container, ctx) => {
 
   // 翻页控件：原型没有，保留能力但收成次级（跟随分段控件的次级字号）。
   // 「今天」按钮已按原型删除，不再占页头一层。
-  const nav = doc.createElement('div');
+  const nav = createDivIn(doc);
   nav.className = 'tend-calendar-nav tend-calendar-nav-secondary';
-  const prev = navButton('‹', '上一页');
+  const prev = navButton('‹', t('calendar.prev'));
   prev.setAttribute('data-tend-calendar-prev', '');
-  const next = navButton('›', '下一页');
+  const next = navButton('›', t('calendar.next'));
   next.setAttribute('data-tend-calendar-next', '');
   nav.append(prev, next);
 
@@ -143,10 +144,10 @@ export const render: ViewRenderer = (container, ctx) => {
   head.append(headText, tools);
 
   // ---- 内容卡 ----
-  const card = doc.createElement('section');
+  const card = createElIn(doc, 'section');
   card.className = 'tend-calendar-card';
 
-  const body = doc.createElement('div');
+  const body = createDivIn(doc);
   body.className = 'tend-calendar-body';
   body.setAttribute('data-tend-calendar-mode', state.mode);
 
@@ -154,7 +155,7 @@ export const render: ViewRenderer = (container, ctx) => {
   root.append(head, card);
 
   function navButton(label: string, title: string): HTMLButtonElement {
-    const button = doc.createElement('button');
+    const button = createElIn(doc, 'button');
     button.type = 'button';
     button.className = 'tend-calendar-navbtn';
     button.textContent = label;
@@ -213,7 +214,9 @@ export const render: ViewRenderer = (container, ctx) => {
       state.projects = projects;
       paint();
     } catch (error) {
-      if (!state.disposed) ctx.toast.show(`日历加载失败：${(error as Error).message}`);
+      if (!state.disposed) {
+        ctx.toast.show(t('calendar.loadFailed', { error: (error as Error).message }));
+      }
     } finally {
       state.loading = false;
       if (state.pendingReload && !state.disposed) {
@@ -258,7 +261,7 @@ export const render: ViewRenderer = (container, ctx) => {
     // 不再新增可见的图例或说明行（原型页头只有标题 + 月/周/日）。
     heading.setAttribute(
       'aria-label',
-      `日历总览，任务、便签、里程碑；${title}，共 ${counts.total} 条`,
+      t('calendar.headingAria', { title, total: counts.total }),
     );
     root.setAttribute('data-tend-calendar-range', title);
   }
@@ -269,28 +272,28 @@ export const render: ViewRenderer = (container, ctx) => {
     paintHead(data.title, data.counts);
     root.setAttribute('data-tend-calendar-view', `month:${data.year}-${pad2(data.month)}`);
 
-    const grid = doc.createElement('div');
+    const grid = createDivIn(doc);
     grid.className = 'tend-calendar-grid';
     grid.setAttribute('role', 'grid');
-    grid.setAttribute('aria-label', '月历');
+    grid.setAttribute('aria-label', t('calendar.gridAria'));
 
-    const weekdays = doc.createElement('div');
+    const weekdays = createDivIn(doc);
     weekdays.className = 'tend-calendar-weekdays';
     weekdays.setAttribute('role', 'row');
     for (const label of data.weekdayLabels) {
-      const cell = doc.createElement('div');
+      const cell = createDivIn(doc);
       cell.className = 'tend-calendar-weekday';
       cell.setAttribute('role', 'columnheader');
       cell.textContent = label;
       weekdays.appendChild(cell);
     }
 
-    const days = doc.createElement('div');
+    const days = createDivIn(doc);
     days.className = 'tend-calendar-days';
     days.setAttribute('role', 'rowgroup');
 
     for (let start = 0; start < data.cells.length; start += 7) {
-      const row = doc.createElement('div');
+      const row = createDivIn(doc);
       row.className = 'tend-calendar-week';
       row.setAttribute('role', 'row');
       for (const cell of data.cells.slice(start, start + 7)) {
@@ -304,7 +307,7 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   function buildMonthCell(cell: CalendarMonth['cells'][number]): HTMLElement {
-    const el = doc.createElement('div');
+    const el = createDivIn(doc);
     el.className = 'tend-calendar-cell';
     el.setAttribute('role', 'gridcell');
 
@@ -321,28 +324,28 @@ export const render: ViewRenderer = (container, ctx) => {
       el.classList.add('tend-calendar-cell-selected');
     }
 
-    const top = doc.createElement('div');
+    const top = createDivIn(doc);
     top.className = 'tend-calendar-celltop';
-    const number = doc.createElement('span');
+    const number = createSpanIn(doc);
     number.className = 'tend-calendar-daynum';
     number.textContent = String(cell.day);
     top.appendChild(number);
     // 今日只靠浅描边高亮，格内不再叠「今天」徽章（原型没有）。
     if (cell.entries.length) {
-      const count = doc.createElement('span');
+      const count = createSpanIn(doc);
       count.className = 'tend-calendar-daycount';
       count.setAttribute('data-tend-calendar-count', cell.date);
       count.textContent = String(cell.entries.length);
       top.appendChild(count);
     }
 
-    const list = doc.createElement('div');
+    const list = createDivIn(doc);
     list.className = 'tend-calendar-marks';
     // 格内最多 2 条 + `+N`：与月待办（F-54）同一口径，避免标题被裁成半行。
     const preview = cell.entries.slice(0, 2);
     for (const entry of preview) list.appendChild(buildSmallEntry(entry));
     if (cell.entries.length > preview.length) {
-      const more = doc.createElement('span');
+      const more = createSpanIn(doc);
       more.className = 'tend-calendar-more';
       more.textContent = `+${cell.entries.length - preview.length}`;
       list.appendChild(more);
@@ -369,14 +372,14 @@ export const render: ViewRenderer = (container, ctx) => {
 
     el.setAttribute(
       'aria-label',
-      `${cell.date}，${cell.entries.length} 条；回车进入当天`,
+      t('calendar.cellAria', { date: cell.date, count: cell.entries.length }),
     );
     return el;
   }
 
   /** 格内 / 日卡里的小条目。 */
   function buildSmallEntry(entry: CalendarEntry): HTMLElement {
-    const item = doc.createElement('button');
+    const item = createElIn(doc, 'button');
     item.type = 'button';
     item.className = `tend-calendar-entry tend-calendar-kind-${entry.kind}`;
     item.setAttribute('data-tend-calendar-entry', entry.id);
@@ -384,9 +387,9 @@ export const render: ViewRenderer = (container, ctx) => {
     if (state.locatedId === entry.id) item.classList.add('tend-calendar-entry-located');
     if (entry.done) item.classList.add('tend-calendar-entry-done');
     item.setAttribute('title', entryTitle(entry));
-    const dot = doc.createElement('i');
+    const dot = createElIn(doc, 'i');
     dot.className = 'tend-calendar-dot';
-    const text = doc.createElement('span');
+    const text = createSpanIn(doc);
     text.className = 'tend-calendar-entrytitle';
     text.textContent = entry.title;
     // 格内只留短标题 + 色点（原型口径）；钟点留在 title 提示与日模式下钻里。
@@ -401,31 +404,31 @@ export const render: ViewRenderer = (container, ctx) => {
   // ---- F-63 周模式 ----
 
   function paintWeek(data: CalendarWeek): void {
-    paintHead(`第 ${data.isoWeek} 周 · ${data.title}`, data.counts);
+    paintHead(t('calendar.weekTitle', { week: data.isoWeek, range: data.title }), data.counts);
     root.setAttribute('data-tend-calendar-view', `week:${data.start}`);
 
-    const board = doc.createElement('div');
+    const board = createDivIn(doc);
     board.className = 'tend-calendar-weekboard';
     board.setAttribute('role', 'list');
 
     for (const day of data.days) {
-      const cardEl = doc.createElement('section');
+      const cardEl = createElIn(doc, 'section');
       cardEl.className = 'tend-calendar-daycard';
       cardEl.setAttribute('data-tend-calendar-weekday', day.date);
       cardEl.setAttribute('role', 'listitem');
       if (day.isToday) cardEl.classList.add('tend-calendar-daycard-today');
 
-      const headEl = doc.createElement('header');
+      const headEl = createElIn(doc, 'header');
       headEl.className = 'tend-calendar-daycardhead';
       headEl.tabIndex = 0;
-      const weekday = doc.createElement('b');
+      const weekday = createElIn(doc, 'b');
       weekday.className = 'tend-calendar-daycardweekday';
       weekday.textContent = day.weekday;
       // 今日列只靠暖底 / 描边高亮，不在列头插「今天」徽章（与原型周视图一致）。
-      const date = doc.createElement('span');
+      const date = createSpanIn(doc);
       date.className = 'tend-calendar-daycarddate';
       date.textContent = day.shortDate;
-      const count = doc.createElement('span');
+      const count = createSpanIn(doc);
       count.className = 'tend-calendar-daycardcount';
       count.textContent = String(day.entries.length);
       headEl.append(weekday, date, count);
@@ -442,15 +445,20 @@ export const render: ViewRenderer = (container, ctx) => {
           openDay();
         }
       });
-      headEl.setAttribute('aria-label', `${day.weekday} ${day.shortDate}，进入当天`);
+      headEl.setAttribute(
+        'aria-label',
+        t('calendar.dayCardAria', { weekday: day.weekday, date: day.shortDate }),
+      );
 
-      const list = doc.createElement('div');
+      const list = createDivIn(doc);
       list.className = 'tend-calendar-daycardlist';
       list.setAttribute('role', 'list');
       if (!day.entries.length) {
-        const empty = doc.createElement('p');
+        const empty = createElIn(doc, 'p');
         empty.className = 'tend-calendar-daycardempty';
-        empty.textContent = day.isToday ? '今天还没有安排' : '暂无条目';
+        empty.textContent = day.isToday
+          ? t('calendar.dayEmpty.today')
+          : t('calendar.dayEmpty.none');
         list.appendChild(empty);
       } else {
         for (const entry of day.entries) list.appendChild(buildSmallEntry(entry));
@@ -466,34 +474,37 @@ export const render: ViewRenderer = (container, ctx) => {
   // ---- F-64 日模式 ----
 
   function paintDay(data: CalendarDay): void {
-    paintHead(`${data.title}${data.isToday ? ' · 今天' : ''}`, data.counts);
+    paintHead(
+      data.isToday ? t('calendar.dayTitleToday', { title: data.title }) : data.title,
+      data.counts,
+    );
     root.setAttribute('data-tend-calendar-view', `day:${data.date}`);
 
-    const wrap = doc.createElement('div');
+    const wrap = createDivIn(doc);
     wrap.className = 'tend-calendar-dayview';
 
     if (!data.counts.total) {
-      const empty = doc.createElement('div');
+      const empty = createDivIn(doc);
       empty.className = 'tend-calendar-empty';
       empty.setAttribute('data-tend-calendar-empty', '');
-      const emptyIcon = doc.createElement('div');
+      const emptyIcon = createDivIn(doc);
       emptyIcon.className = 'tend-calendar-emptyico';
       setIcon(emptyIcon, CALENDAR_ICON);
-      const emptyText = doc.createElement('p');
+      const emptyText = createElIn(doc, 'p');
       emptyText.className = 'tend-calendar-emptytext';
-      emptyText.textContent = '这一天没有任务、便签或里程碑';
+      emptyText.textContent = t('calendar.empty');
       empty.append(emptyIcon, emptyText);
       wrap.appendChild(empty);
     } else {
       // 定时块：只画有数据的钟点，不补齐 24 小时空行、不伪造时间。
       for (const block of data.timed) {
-        const row = doc.createElement('div');
+        const row = createDivIn(doc);
         row.className = 'tend-calendar-block';
         row.setAttribute('data-tend-calendar-block', block.hour);
-        const hour = doc.createElement('div');
+        const hour = createDivIn(doc);
         hour.className = 'tend-calendar-blockhour';
         hour.textContent = block.hour;
-        const list = doc.createElement('div');
+        const list = createDivIn(doc);
         list.className = 'tend-calendar-blocklist';
         for (const entry of block.entries) list.appendChild(buildDayEntry(entry));
         row.append(hour, list);
@@ -501,13 +512,13 @@ export const render: ViewRenderer = (container, ctx) => {
       }
 
       if (data.untimed.length) {
-        const row = doc.createElement('div');
+        const row = createDivIn(doc);
         row.className = 'tend-calendar-block tend-calendar-block-untimed';
         row.setAttribute('data-tend-calendar-block', 'untimed');
-        const hour = doc.createElement('div');
+        const hour = createDivIn(doc);
         hour.className = 'tend-calendar-blockhour';
-        hour.textContent = '未定时';
-        const list = doc.createElement('div');
+        hour.textContent = t('calendar.untimed');
+        const list = createDivIn(doc);
         list.className = 'tend-calendar-blocklist';
         for (const entry of data.untimed) list.appendChild(buildDayEntry(entry));
         row.append(hour, list);
@@ -519,7 +530,7 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   function buildDayEntry(entry: CalendarEntry): HTMLElement {
-    const row = doc.createElement('button');
+    const row = createElIn(doc, 'button');
     row.type = 'button';
     row.className = `tend-calendar-dayentry tend-calendar-kind-${entry.kind}`;
     row.setAttribute('data-tend-calendar-entry', entry.id);
@@ -527,15 +538,15 @@ export const render: ViewRenderer = (container, ctx) => {
     if (state.locatedId === entry.id) row.classList.add('tend-calendar-entry-located');
     if (entry.done) row.classList.add('tend-calendar-entry-done');
 
-    const dot = doc.createElement('i');
+    const dot = createElIn(doc, 'i');
     dot.className = 'tend-calendar-dot';
 
-    const main = doc.createElement('span');
+    const main = createSpanIn(doc);
     main.className = 'tend-calendar-dayentrymain';
-    const title = doc.createElement('span');
+    const title = createSpanIn(doc);
     title.className = 'tend-calendar-dayentrytitle';
     title.textContent = entry.title;
-    const metaLine = doc.createElement('span');
+    const metaLine = createSpanIn(doc);
     metaLine.className = 'tend-calendar-dayentrymeta';
     const parts: string[] = [kindLabel(entry.kind)];
     if (entry.projectId) parts.push(projectOf(entry.projectId)?.name ?? entry.projectId);
@@ -544,7 +555,7 @@ export const render: ViewRenderer = (container, ctx) => {
     metaLine.textContent = parts.join(' · ');
     main.append(title, metaLine);
 
-    const path = doc.createElement('span');
+    const path = createSpanIn(doc);
     path.className = 'tend-calendar-dayentrypath';
     path.textContent = entry.filePath;
 
@@ -560,28 +571,36 @@ export const render: ViewRenderer = (container, ctx) => {
 
   function entryTitle(entry: CalendarEntry): string {
     const target = entryTarget(entry);
-    return `${entry.title}｜${kindLabel(entry.kind)}｜${target.path} 第 ${target.line + 1} 行`;
+    return t('calendar.entryTitle', {
+      title: entry.title,
+      kind: kindLabel(entry.kind),
+      path: target.path,
+      line: target.line + 1,
+    });
   }
 
   async function openSource(entry: CalendarEntry): Promise<void> {
     const target = entryTarget(entry);
     state.locatedId = entry.id;
     paint();
-    const reveal = ctx.plugin.revealLine;
-    if (typeof reveal === 'function') {
+    if (typeof ctx.plugin.revealLine === 'function') {
       try {
-        const ok = await reveal.call(ctx.plugin, target.path, target.line);
+        const ok = await ctx.plugin.revealLine(target.path, target.line);
         if (ok) {
-          ctx.toast.show(`已定位到 ${target.path} 第 ${target.line + 1} 行`);
+          ctx.toast.show(
+            t('calendar.located', { path: target.path, line: target.line + 1 }),
+          );
           clearLocated();
           return;
         }
-        ctx.toast.show(`源笔记打不开或已移动：${target.path}`);
+        ctx.toast.show(t('calendar.openFailed', { path: target.path }));
       } catch (error) {
-        ctx.toast.show(`定位失败：${(error as Error).message}`);
+        ctx.toast.show(t('calendar.locateFailed', { error: (error as Error).message }));
       }
     } else {
-      ctx.toast.show(`当前宿主不支持定位：${target.path} 第 ${target.line + 1} 行`);
+      ctx.toast.show(
+        t('calendar.locateUnsupported', { path: target.path, line: target.line + 1 }),
+      );
     }
     clearLocated();
   }

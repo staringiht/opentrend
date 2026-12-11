@@ -14,6 +14,7 @@ import { buildVaultDigest, type VaultDigest } from './attention';
 import { selectDayTasks } from './day';
 import { effectiveWeekDate, startOfIsoWeek } from './week';
 import { isInboxTask } from './inbox';
+import { t } from '../i18n';
 
 /** 待办清单顶部的固定列表标识。 */
 export type TodoListId = 'quadrants' | 'inbox' | 'today' | 'overdue' | 'nodate' | 'week';
@@ -25,12 +26,12 @@ export interface TodoListDefinition {
 
 /** 固定顺序：四象限 → 收件箱 → 今日 → 逾期 → 无日期 → 本周。 */
 export const TODO_LISTS: readonly TodoListDefinition[] = [
-  { id: 'quadrants', label: '四象限' },
-  { id: 'inbox', label: '收件箱' },
-  { id: 'today', label: '今日' },
-  { id: 'overdue', label: '逾期' },
-  { id: 'nodate', label: '无日期' },
-  { id: 'week', label: '本周' },
+  { id: 'quadrants', label: t('todo.list.quadrants') },
+  { id: 'inbox', label: t('todo.list.inbox') },
+  { id: 'today', label: t('todo.list.today') },
+  { id: 'overdue', label: t('todo.list.overdue') },
+  { id: 'nodate', label: t('todo.list.nodate') },
+  { id: 'week', label: t('todo.list.week') },
 ] as const;
 
 /** 判断 data.json 里的值是否是合法列表 id。 */
@@ -51,7 +52,7 @@ export function normalizeTodoListId(value: unknown): TodoListId {
 }
 
 export function todoListLabel(id: TodoListId): string {
-  return TODO_LISTS.find((item) => item.id === id)?.label ?? '四象限';
+  return TODO_LISTS.find((item) => item.id === id)?.label ?? t('todo.list.quadrants');
 }
 
 /** 五个智能列表的结果；四象限沿用原宫格，不在这里返回。 */
@@ -137,44 +138,44 @@ export function smartListCounts(
   };
 }
 
-/** 空态文案（完整中文句子）。 */
+/** 空态文案（完整句子）。 */
 export function smartListEmptyText(id: TodoListId): string {
   switch (id) {
     case 'inbox':
-      return '收件箱是空的';
+      return t('todo.empty.inbox');
     case 'today':
-      return '今天没有未完成任务';
+      return t('todo.empty.today');
     case 'overdue':
-      return '没有逾期任务';
+      return t('todo.empty.overdue');
     case 'nodate':
-      return '没有未安排日期的任务';
+      return t('todo.empty.nodate');
     case 'week':
-      return '本周没有未完成任务';
+      return t('todo.empty.week');
     default:
-      return '暂无任务';
+      return t('todo.empty.default');
   }
 }
 
 /** 无日期空态的第二句提示。 */
 export function smartListEmptyHint(id: TodoListId): string {
-  return id === 'nodate' ? '收件箱里尚未安排的项请到收件箱查看。' : '';
+  return id === 'nodate' ? t('todo.empty.nodateHint') : '';
 }
 
 /** 列表口径的短说明，放在列表标题的 title 里，不铺成正文。 */
 export function smartListHint(id: TodoListId, today: string = todayLocal()): string {
   switch (id) {
     case 'inbox':
-      return '收件箱文件里尚未完成的任务';
+      return t('todo.hint.inbox');
     case 'today':
-      return `计划日是 ${today}，或还没有计划日但截止日是 ${today} 的未完成任务`;
+      return t('todo.hint.today', { date: today });
     case 'overdue':
-      return '截止日早于今天的未完成任务';
+      return t('todo.hint.overdue');
     case 'nodate':
-      return '没有计划日、也没有截止日的未完成任务（不含收件箱）';
+      return t('todo.hint.nodate');
     case 'week':
-      return '计划日 / 截止日落在本周一至周日的未完成任务';
+      return t('todo.hint.week');
     default:
-      return '按重要 / 紧急分区的四象限';
+      return t('todo.hint.quadrants');
   }
 }
 

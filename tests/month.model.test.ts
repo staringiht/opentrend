@@ -56,8 +56,8 @@ describe('月历网格（F-52）', () => {
     expect(grid.cells.length % 7).toBe(0);
     const inMonth = grid.cells.filter((cell) => cell.inMonth);
     expect(inMonth).toHaveLength(31);
-    expect(inMonth[0]!.date).toBe('2026-03-01');
-    expect(inMonth[0]!.day).toBe(1);
+    expect(inMonth[0].date).toBe('2026-03-01');
+    expect(inMonth[0].day).toBe(1);
     const firstIndex = grid.cells.findIndex((cell) => cell.inMonth);
     expect(firstIndex).toBe(6);
     expect(grid.cells.slice(0, 6).every((cell) => cell.date === null && !cell.inMonth)).toBe(true);
@@ -78,8 +78,8 @@ describe('月历网格（F-52）', () => {
   it('每月第一天确实是周一列或按星期补空', () => {
     // 2026-06-01 是周一：不应有补空。
     const grid = buildMonth([], 2026, 6, '2026-06-01');
-    expect(grid.cells[0]!.inMonth).toBe(true);
-    expect(grid.cells[0]!.date).toBe('2026-06-01');
+    expect(grid.cells[0].inMonth).toBe(true);
+    expect(grid.cells[0].date).toBe('2026-06-01');
   });
 });
 
@@ -88,7 +88,7 @@ describe('今日高亮（F-53）', () => {
     const grid = buildMonth([], 2026, 11, '2026-11-11');
     const today = grid.cells.filter((cell) => cell.isToday);
     expect(today).toHaveLength(1);
-    expect(today[0]!.day).toBe(11);
+    expect(today[0].day).toBe(11);
     // 12 号不高亮
     expect(grid.cells.find((cell) => cell.day === 12)!.isToday).toBe(false);
   });

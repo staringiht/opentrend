@@ -333,14 +333,14 @@ function median(values: number[]): number {
   if (!values.length) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
 function percentile(values: number[], p: number): number {
   if (!values.length) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
-  return sorted[index]!;
+  return sorted[index];
 }
 
 function ms(value: number): string {
@@ -420,7 +420,7 @@ async function measureWriteback(port: FsBenchPort, target: string, writes: numbe
   for (let i = 0; i < writes && ids.length; i++) {
     // 每轮重新取一次当前任务：连续写同一行时，上一轮写回的 raw 才是下一个基准；
     // 拿着建索引时的旧原文会（正确地）被判成 content-changed。
-    const current = index.get(ids[i % ids.length]!);
+    const current = index.get(ids[i % ids.length]);
     if (!current) continue;
     const started = performance.now();
     await index.updateTask(current.id, { scheduledDate: isoDate(i % 5) }, current.raw);

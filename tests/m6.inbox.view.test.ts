@@ -89,7 +89,7 @@ async function flush(rounds = 3): Promise<void> {
 describe('收件箱安排：补计划日 + 移出', () => {
   it('勾选有项目的一条 → 进项目笔记，未勾选的留在收件箱', async () => {
     const { repo, port } = await setup();
-    container = document.createElement('div');
+    container = createDiv();
     document.body.appendChild(container);
     const tasks = (await repo.listTasks()).filter((task) => task.status !== 'done');
     const toasts: string[] = [];
@@ -108,7 +108,7 @@ describe('收件箱安排：补计划日 + 移出', () => {
     const rows = [...container.querySelectorAll<HTMLElement>('[data-tend-inbox-task]')];
     expect(rows).toHaveLength(4);
     // 勾第一条（带项目 + 逾期）
-    rows[0]!.querySelector<HTMLElement>('.tend-inbox-plan-check')!.click();
+    rows[0].querySelector<HTMLElement>('.tend-inbox-plan-check')!.click();
     await flush(1);
     expect(container.querySelector('.tend-inbox-plan-hint')?.textContent).toContain(PROJECT);
 
@@ -130,7 +130,7 @@ describe('收件箱安排：补计划日 + 移出', () => {
 
   it('没有项目的一条 → 进每日任务文件，且计划日按输入写入', async () => {
     const { repo, port } = await setup();
-    container = document.createElement('div');
+    container = createDiv();
     document.body.appendChild(container);
     const tasks = (await repo.listTasks()).filter((task) => task.status !== 'done');
     const toasts: string[] = [];
@@ -166,7 +166,7 @@ describe('收件箱安排：补计划日 + 移出', () => {
   it('官方复现：toast 用本次填写的计划日，不是打开面板时的今天', async () => {
     const today = '2026-12-02';
     const { repo, port } = await setup({ [INBOX]: '- [ ] 临时-M6-收件箱-待安排移出\n' });
-    container = document.createElement('div');
+    container = createDiv();
     document.body.appendChild(container);
     const tasks = (await repo.listTasks()).filter((task) => task.status !== 'done');
     const toasts: string[] = [];
@@ -206,7 +206,7 @@ describe('收件箱安排：补计划日 + 移出', () => {
     const { repo, port } = await setup({
       [INBOX]: '- [ ] 待安排甲\n- [ ] 待安排乙\n',
     });
-    container = document.createElement('div');
+    container = createDiv();
     document.body.appendChild(container);
     const tasks = (await repo.listTasks()).filter((task) => task.status !== 'done');
     const toasts: string[] = [];
@@ -247,7 +247,7 @@ describe('收件箱安排：补计划日 + 移出', () => {
   it('没有任何实际改动时：保持「这几项的安排没有变化」，不硬接计划日', async () => {
     const today = '2026-12-02';
     const { repo, port } = await setup({ [INBOX]: '- [ ] 已安排 #Q4 ⏳ 2026-12-02\n' });
-    container = document.createElement('div');
+    container = createDiv();
     document.body.appendChild(container);
     const tasks = (await repo.listTasks()).filter((task) => task.status !== 'done');
     const toasts: string[] = [];
@@ -282,7 +282,7 @@ describe('收件箱安排：补计划日 + 移出', () => {
 
   it('自定义每日任务目录：面板保存写到设置目录，而不是默认 Tend/任务', async () => {
     const { repo, port } = await setup({ [INBOX]: '- [ ] 自定义目录条目 #Q4\n' });
-    container = document.createElement('div');
+    container = createDiv();
     document.body.appendChild(container);
     const tasks = (await repo.listTasks()).filter((task) => task.status !== 'done');
     const toasts: string[] = [];
@@ -333,7 +333,7 @@ describe('收件箱安排：补计划日 + 移出', () => {
 - [ ] 收件箱裸任务
 `;
     const { repo, port } = await setup({ [INBOX]: customInbox });
-    container = document.createElement('div');
+    container = createDiv();
     document.body.appendChild(container);
     const tasks = (await repo.listTasks()).filter((task) => task.status !== 'done');
     const writesBeforeOpen = port.writeCount;
@@ -379,7 +379,7 @@ describe('收件箱安排：补计划日 + 移出', () => {
 
   it('一条都不勾就保存：给出提示且不写盘', async () => {
     const { repo, port } = await setup();
-    container = document.createElement('div');
+    container = createDiv();
     document.body.appendChild(container);
     const tasks = await repo.listTasks();
     const writes = port.writeCount;
@@ -406,7 +406,7 @@ describe('收件箱安排：补计划日 + 移出', () => {
 
   it('面板条目来自仓储当前扫描结果，与磁盘收件箱未完成行一致', async () => {
     const { repo, port } = await setup();
-    container = document.createElement('div');
+    container = createDiv();
     document.body.appendChild(container);
 
     // 与横幅 / 待办 / 日待办共用 selectInboxTasks + repo.listTasks，不另造一套扫描。

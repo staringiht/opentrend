@@ -6,10 +6,11 @@
  * 选中任务后由调用方切到四象限并登记定位请求（见 model/locate.ts）。
  */
 import type { Task } from '../model/types';
-import { setIcon } from './dom';
+import { setIcon, createDivIn, createSpanIn, createElIn } from './dom';
 import type { TendRepository } from '../model/repository';
 import { VIEWS, type ViewId } from '../router';
 import { quadrantMeta } from '../model/todo';
+import { t } from '../i18n';
 
 export interface SearchPanelOptions {
   /** 面板挂载宿主，通常是 `.tend-root`。 */
@@ -17,7 +18,7 @@ export interface SearchPanelOptions {
   repository: TendRepository;
   /** 选中某条任务：调用方负责切视图与定位（面板自己已关闭）。 */
   onSelect(task: Task): void;
-  onClose?(): void;
+  onClose?: () => void;
   doc?: Document;
 }
 
@@ -25,7 +26,7 @@ export interface PalettePanelOptions {
   container: HTMLElement;
   /** 选择某个视图（面板自己已关闭）。 */
   onSelect(view: ViewId): void;
-  onClose?(): void;
+  onClose?: () => void;
   doc?: Document;
 }
 
@@ -57,13 +58,13 @@ interface ScrimParts {
 
 /** 建一个共享的遮罩 + 卡片，Esc / 点遮罩都能关。 */
 function createScrim(doc: Document, container: HTMLElement, label: string): ScrimParts {
-  const scrim = doc.createElement('div');
+  const scrim = createDivIn(doc);
   scrim.className = 'tend-panel';
   scrim.setAttribute('role', 'dialog');
   scrim.setAttribute('aria-modal', 'true');
   scrim.setAttribute('aria-label', label);
 
-  const card = doc.createElement('div');
+  const card = createDivIn(doc);
   card.className = 'tend-panel-card';
   scrim.appendChild(card);
   container.appendChild(scrim);
@@ -120,33 +121,33 @@ function createScrim(doc: Document, container: HTMLElement, label: string): Scri
 
 /** 打开搜索面板。 */
 export function openSearchPanel(options: SearchPanelOptions): PanelHandle {
-  const doc = options.doc ?? options.container.ownerDocument ?? document;
-  const parts = createScrim(doc, options.container, '搜索任务');
+  const doc = options.doc ?? options.container.ownerDocument ?? activeDocument;
+  const parts = createScrim(doc, options.container, t('ui.search.title'));
   if (options.onClose) {
     parts.setOnClose(options.onClose);
     parts.onTeardown(() => options.onClose?.());
   }
 
-  const head = doc.createElement('div');
+  const head = createDivIn(doc);
   head.className = 'tend-panel-head';
-  const icon = doc.createElement('span');
+  const icon = createSpanIn(doc);
   icon.className = 'tend-panel-ico';
   setIcon(icon, SEARCH_ICON);
-  const input = doc.createElement('input');
+  const input = createElIn(doc, 'input');
   input.type = 'text';
   input.className = 'tend-panel-input';
-  input.placeholder = '搜索任务标题…';
-  input.setAttribute('aria-label', '搜索任务标题');
+  input.placeholder = t('ui.search.placeholder');
+  input.setAttribute('aria-label', t('ui.search.placeholder'));
   input.spellcheck = false;
   head.append(icon, input);
 
-  const results = doc.createElement('div');
+  const results = createDivIn(doc);
   results.className = 'tend-panel-results';
   results.setAttribute('role', 'listbox');
 
-  const foot = doc.createElement('div');
+  const foot = createDivIn(doc);
   foot.className = 'tend-panel-foot';
-  foot.textContent = 'Esc 关闭 · 回车取第一条';
+  foot.textContent = t('ui.search.footer');
 
   parts.card.append(head, results, foot);
   input.focus();
@@ -171,39 +172,39 @@ export function openSearchPanel(options: SearchPanelOptions): PanelHandle {
     results.textContent = '';
     const hits = hitsFor(input.value);
     if (!hits.length) {
-      const empty = doc.createElement('div');
+      const empty = createDivIn(doc);
       empty.className = 'tend-panel-empty';
-      empty.textContent = '没有匹配项';
+      empty.textContent = t('ui.search.empty');
       results.appendChild(empty);
       return;
     }
     for (const task of hits) {
-      const row = doc.createElement('button');
+      const row = createElIn(doc, 'button');
       row.type = 'button';
       row.className = 'tend-sitem';
       row.setAttribute('role', 'option');
       row.setAttribute('data-tend-search-task', task.id);
 
-      const mark = doc.createElement('span');
+      const mark = createSpanIn(doc);
       mark.className = 'tend-sitem-mark';
       mark.setAttribute('data-status', task.status);
       mark.textContent = task.status === 'done' ? '✓' : '○';
 
-      const title = doc.createElement('span');
+      const title = createSpanIn(doc);
       title.className = 'tend-sitem-title';
-      title.textContent = task.title || '（无标题任务）';
+      title.textContent = task.title || t('ui.search.untitled');
 
       row.append(mark, title);
 
       if (task.quadrant) {
-        const pill = doc.createElement('span');
+        const pill = createSpanIn(doc);
         pill.className = 'tend-sitem-pill';
         pill.textContent = quadrantMeta(task.quadrant).short;
         row.appendChild(pill);
       }
       const name = task.projectId ? projectNames.get(task.projectId) ?? task.projectId : '';
       if (name) {
-        const pill = doc.createElement('span');
+        const pill = createSpanIn(doc);
         pill.className = 'tend-sitem-pill tend-sitem-pill-project';
         pill.textContent = name;
         row.appendChild(pill);
@@ -251,9 +252,9 @@ export function openSearchPanel(options: SearchPanelOptions): PanelHandle {
     } catch (error) {
       if (!parts.handle.isOpen) return;
       results.textContent = '';
-      const failed = doc.createElement('div');
+      const failed = createDivIn(doc);
       failed.className = 'tend-panel-empty';
-      failed.textContent = `任务读取失败：${(error as Error).message}`;
+      failed.textContent = t('ui.search.failed', { error: (error as Error).message });
       results.appendChild(failed);
     }
   })();
@@ -263,28 +264,28 @@ export function openSearchPanel(options: SearchPanelOptions): PanelHandle {
 
 /** 打开视图跳转面板（F-127）：10 个视图全部可跳。 */
 export function openViewPalette(options: PalettePanelOptions): PanelHandle {
-  const doc = options.doc ?? options.container.ownerDocument ?? document;
-  const parts = createScrim(doc, options.container, '跳转到视图');
+  const doc = options.doc ?? options.container.ownerDocument ?? activeDocument;
+  const parts = createScrim(doc, options.container, t('ui.palette.title'));
   if (options.onClose) parts.onTeardown(() => options.onClose?.());
 
-  const head = doc.createElement('div');
+  const head = createDivIn(doc);
   head.className = 'tend-panel-head tend-panel-head-static';
-  head.textContent = '跳转到视图';
+  head.textContent = t('ui.palette.title');
 
-  const list = doc.createElement('div');
+  const list = createDivIn(doc);
   list.className = 'tend-panel-results';
   list.setAttribute('role', 'listbox');
 
   for (const view of VIEWS) {
-    const row = doc.createElement('button');
+    const row = createElIn(doc, 'button');
     row.type = 'button';
     row.className = 'tend-pitem';
     row.setAttribute('role', 'option');
     row.setAttribute('data-tend-palette-view', view.id);
-    const title = doc.createElement('span');
+    const title = createSpanIn(doc);
     title.className = 'tend-pitem-title';
     title.textContent = view.title;
-    const hint = doc.createElement('span');
+    const hint = createSpanIn(doc);
     hint.className = 'tend-pitem-hint';
     hint.textContent = view.hint;
     row.append(title, hint);

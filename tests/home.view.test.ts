@@ -104,7 +104,7 @@ async function mountHome(
   const repo = new MarkdownTendRepository({ port, now: () => NOW });
   await repo.initialize();
 
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   const host = createHost(overrides);
   (host as { repository: unknown }).repository = repo;
@@ -241,7 +241,7 @@ describe('首页 · 新建 / 编辑 / 删除便签（F-21 / F-22）', () => {
       x: 0,
       y: 0,
       toJSON: () => ({}),
-    } as DOMRect);
+    });
     grid.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientY }));
   }
 
@@ -289,7 +289,7 @@ describe('首页 · 新建 / 编辑 / 删除便签（F-21 / F-22）', () => {
       x: 0,
       y: 0,
       toJSON: () => ({}),
-    } as DOMRect);
+    });
     grid.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientY: 100 }));
     const modal = root.querySelector('.tend-modal')!;
     setInput(modal.querySelector<HTMLTextAreaElement>('textarea')!, '时长越界');
@@ -444,7 +444,7 @@ describe('首页 · 新建 / 编辑 / 删除便签（F-21 / F-22）', () => {
       x: 0,
       y: 0,
       toJSON: () => ({}),
-    } as DOMRect);
+    });
 
     card.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientY: 100, button: 0 }));
     document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientY: 122 }));

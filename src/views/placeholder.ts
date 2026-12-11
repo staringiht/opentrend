@@ -2,18 +2,20 @@
  * 空视图的公共空状态。第 1 阶段所有视图都只渲染标题 + 空状态。
  */
 import type { ViewDefinition } from '../router';
-import { setIcon } from '../ui/dom';
+import { t } from '../i18n';
+import { createDivIn, createElIn, setIcon } from '../ui/dom';
 
 /**
  * 渲染「本视图将在后续阶段实现」空状态。
  * 只使用带 tend- 前缀的类名，作用域在 .tend-view 内。
  */
 export function renderPlaceholder(container: HTMLElement, view: ViewDefinition): void {
-  const panel = document.createElement('section');
+  const doc = container.ownerDocument;
+  const panel = createElIn(doc, 'section');
   panel.className = 'tend-placeholder';
-  panel.setAttribute('aria-label', `${view.title}（后续阶段实现）`);
+  panel.setAttribute('aria-label', t('placeholder.aria', { title: view.title }));
 
-  const badge = document.createElement('div');
+  const badge = createDivIn(doc);
   badge.className = 'tend-placeholder-icon';
   setIcon(
     badge,
@@ -23,15 +25,15 @@ export function renderPlaceholder(container: HTMLElement, view: ViewDefinition):
       '<path d="M3.6 9.2h16.8"/><path d="M8 13h8M8 16.2h5"/></svg>',
   );
 
-  const heading = document.createElement('h2');
+  const heading = createElIn(doc, 'h2');
   heading.className = 'tend-placeholder-title';
   heading.textContent = view.title;
 
-  const note = document.createElement('p');
+  const note = createElIn(doc, 'p');
   note.className = 'tend-placeholder-text';
-  note.textContent = '本视图将在后续阶段实现';
+  note.textContent = t('placeholder.note');
 
-  const hint = document.createElement('p');
+  const hint = createElIn(doc, 'p');
   hint.className = 'tend-placeholder-hint';
   hint.textContent = view.subtitle;
 

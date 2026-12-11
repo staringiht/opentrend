@@ -614,10 +614,9 @@ export class VaultIndex {
     }
 
     let diskStat: { size: number; mtime: number } | null = null;
-    const statDisk = this.port.statDisk;
-    if (typeof statDisk === 'function') {
+    if (typeof this.port.statDisk === 'function') {
       try {
-        diskStat = await statDisk.call(this.port, path);
+        diskStat = await this.port.statDisk(path);
       } catch {
         diskStat = null;
       }
@@ -626,10 +625,9 @@ export class VaultIndex {
     // 空内容和读失败一样不可信：只要磁盘上 size > 0 就必须直读确认真身。
     const suspiciousEmpty = content !== null && content.length === 0 && (diskStat?.size ?? 0) > 0;
     if (content === null || suspiciousEmpty) {
-      const readDisk = this.port.readDisk;
-      if (typeof readDisk === 'function') {
+      if (typeof this.port.readDisk === 'function') {
         try {
-          content = await readDisk.call(this.port, path);
+          content = await this.port.readDisk(path);
         } catch {
           content = null;
         }
@@ -733,7 +731,7 @@ export class VaultIndex {
     if (task.blockId) {
       const suffix = `^${task.blockId}`;
       const matched = scanned.filter((item) => item.raw.trimEnd().endsWith(suffix));
-      if (matched.length === 1) return matched[0]!;
+      if (matched.length === 1) return matched[0];
       if (matched.length > 1) {
         throw new TaskConflictError('ambiguous', task.id, task.filePath);
       }
@@ -741,7 +739,7 @@ export class VaultIndex {
 
     // 2) 全文按原文匹配：命中恰好一条才允许写入。
     const matches = scanned.filter((item) => item.raw === expected);
-    if (matches.length === 1) return matches[0]!;
+    if (matches.length === 1) return matches[0];
     if (matches.length > 1) {
       throw new TaskConflictError('ambiguous', task.id, task.filePath);
     }
@@ -859,9 +857,9 @@ export class VaultIndex {
       this.pushUndo({
         taskId: refreshed[0]?.id ?? '',
         filePath: refreshed[0]?.filePath ?? '',
-        line: steps[0]!.line,
-        before: steps[0]!.before,
-        after: steps[0]!.after,
+        line: steps[0].line,
+        before: steps[0].before,
+        after: steps[0].after,
         at: this.now().getTime(),
         steps,
       });
@@ -935,7 +933,7 @@ export class VaultIndex {
     const scanned = scanTaskLines(nextTargetContent)
       .filter((item) => item.raw === nextLine)
       .map((item) => item.line);
-    const targetLine = scanned.length ? scanned[scanned.length - 1]! : countLines(nextTargetContent) - 1;
+    const targetLine = scanned.length ? scanned[scanned.length - 1] : countLines(nextTargetContent) - 1;
 
     // 源文件索引：删掉这条
     this.tasks.delete(id);
@@ -1194,7 +1192,7 @@ export class VaultIndex {
       if (occurrences.length !== 1) {
         throw new TaskConflictError('ambiguous', entry.taskId, entry.filePath);
       }
-      entry.line = occurrences[0]!.line;
+      entry.line = occurrences[0].line;
     }
     const sourceContent = this.port.exists(move.from) ? await this.port.read(move.from) : '';
     // 源文件里已经有这一行（用户手动搬回来过）：不再重复写一行。
@@ -1239,7 +1237,7 @@ export class VaultIndex {
         if (occurrences.length !== 1) {
           throw new TaskConflictError('ambiguous', entry.taskId, step.filePath);
         }
-        target = occurrences[0]!.line;
+        target = occurrences[0].line;
       }
       plans.push({ filePath: step.filePath, line: target, restored: step.before });
     }

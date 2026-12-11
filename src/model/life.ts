@@ -18,6 +18,7 @@
  */
 import type { Task } from './types';
 import { addDays, compareDates, formatDate, parseDate, weekdayOf } from '../storage/date';
+import { t } from '../i18n';
 
 /** 每年固定 53 格。 */
 export const LIFE_WEEKS_PER_YEAR = 53;
@@ -197,7 +198,11 @@ export function levelRange(level: number, maxCount: number): { min: number; max:
 
 /** tooltip / aria 文案：`2026 第 45 周 · 完成 7 项`。 */
 export function lifeWeekTooltip(week: Pick<LifeWeek, 'year' | 'week' | 'count'>): string {
-  return `${week.year} 第 ${week.week} 周 · 完成 ${week.count} 项`;
+  return t('life.weekTooltip', {
+    year: week.year,
+    week: week.week,
+    count: week.count,
+  });
 }
 
 /** 短日期 `MM/DD`。 */
@@ -317,13 +322,13 @@ export function buildLifeHeatmap(input: {
  * - 回落 → `YYYY 年起`（不伪造一个具体生日）。
  */
 export function lifeStartLabel(start: LifeStart): string {
-  if (start.source === 'setting') return `${start.date} 起`;
-  return `${start.year} 年起`;
+  if (start.source === 'setting') return t('life.startLabel.setting', { date: start.date });
+  return t('life.startLabel.year', { year: start.year });
 }
 
 /** 起点说明（副标题第二行，解释当前按什么起算）。 */
 export function lifeStartHint(start: LifeStart): string {
-  if (start.source === 'setting') return '起点来自设置里的「人生热力图起点日期」。';
-  if (start.source === 'completion') return '未设置起点，按库里最早一条完成记录所在年的第 1 周起算。';
-  return '未设置起点，库里还没有完成记录，从今年的第 1 周起算。';
+  if (start.source === 'setting') return t('life.startHint.setting');
+  if (start.source === 'completion') return t('life.startHint.completion');
+  return t('life.startHint.today');
 }

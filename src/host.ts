@@ -84,13 +84,13 @@ export interface TendPluginHost {
    * 测试 / 第三方宿主可以不实现，视图会退化为「复制路径 + 提示」。
    * 返回是否成功定位。
    */
-  revealLine?(filePath: string, line: number): Promise<boolean>;
+  revealLine?: (filePath: string, line: number) => Promise<boolean>;
   /**
    * 加法接口：打开一篇库内笔记（不强制跳行）。
    * 宿主实现应走 `openFile` + `revealLeaf`；测试 / 第三方宿主可以不实现。
    * 返回是否成功打开。缺少时视图可退回 `revealLine(path, 0)` 或提示路径。
    */
-  openFile?(filePath: string): Promise<boolean>;
+  openFile?: (filePath: string) => Promise<boolean>;
   /**
    * 加法接口：把任务行里的 wikilink 目标解析成库内路径。
    * 宿主实现应走 `metadataCache.getFirstLinkpathDest(linkpath, sourcePath)`；

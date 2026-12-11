@@ -80,7 +80,7 @@ async function mountMonth(initialView: 'month' | 'year' = 'month'): Promise<{
   const repo = new MarkdownTendRepository({ port, now: () => current });
   await repo.initialize();
 
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   const host = createHost();
   (host as { repository: unknown }).repository = repo;
@@ -187,7 +187,7 @@ describe('月历网格与今日高亮（F-52 / F-53）', () => {
     const { root } = await mountMonth();
     const todayCells = root.querySelectorAll('.tend-month-cell-today');
     expect(todayCells).toHaveLength(1);
-    expect(todayCells[0]!.getAttribute('data-tend-month-day')).toBe(TODAY);
+    expect(todayCells[0].getAttribute('data-tend-month-day')).toBe(TODAY);
     expect(cell(root, '2026-11-12').classList.contains('tend-month-cell-today')).toBe(false);
   });
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { LOGO_ICON, VIEW_ICONS } from '../src/icons';
-import { appendIcon, createIcon, setIcon, setIconText } from '../src/ui/dom';
+import { appendIcon, createIcon, createSpanIn, setIcon, setIconText } from '../src/ui/dom';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -32,15 +32,15 @@ describe('createIcon 为内联 SVG 补齐命名空间', () => {
   it('setIcon / appendIcon / setIconText 插入的节点同样带命名空间', () => {
     const doc = document;
 
-    const replaced = doc.createElement('span');
+    const replaced = createSpanIn(doc);
     setIcon(replaced, LOGO_ICON);
     expectSvgNamespace(replaced.querySelector('svg'));
 
-    const appended = doc.createElement('span');
+    const appended = createSpanIn(doc);
     appendIcon(appended, VIEW_ICONS.todo);
     expectSvgNamespace(appended.querySelector('svg'));
 
-    const labelled = doc.createElement('span');
+    const labelled = createSpanIn(doc);
     setIconText(labelled, VIEW_ICONS.home, '小便签', 'tend-nav-ico');
     expectSvgNamespace(labelled.querySelector('svg'));
     expect(labelled.textContent).toContain('小便签');

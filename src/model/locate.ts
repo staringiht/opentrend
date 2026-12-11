@@ -9,6 +9,8 @@
  * - 已经在四象限里搜索：已挂载的视图通过订阅立即消费请求。
  */
 
+import { t } from '../i18n';
+
 type LocateListener = () => void;
 
 let pendingTaskId: string | null = null;
@@ -21,7 +23,7 @@ export function requestTaskLocate(taskId: string): void {
     try {
       listener();
     } catch (error) {
-      console.error('Tend: 任务定位监听器出错', error);
+      console.error(t('locate.listenerFailed'), error);
     }
   }
 }

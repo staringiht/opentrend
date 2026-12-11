@@ -97,7 +97,7 @@ async function mount(
     now: () => NOW,
   });
   await repo.initialize();
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   const host = createHost(repo, options.rootFolder ? { rootFolder: options.rootFolder } : {});
   shell = mountTendShell({

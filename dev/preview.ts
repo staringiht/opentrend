@@ -83,7 +83,7 @@ async function boot(): Promise<void> {
     if (select) {
       const current = resolveViewId(state.view);
       for (const view of VIEWS) {
-        const option = document.createElement('option');
+        const option = createEl('option');
         option.value = view.id;
         option.textContent = view.title;
         if (view.id === current) option.selected = true;
@@ -114,7 +114,7 @@ boot().catch((error) => {
   console.error(error);
   const mount = document.getElementById('tend-preview-mount');
   if (mount) {
-    const message = document.createElement('pre');
+    const message = createEl('pre');
     message.className = 'tend-preview-error';
     message.textContent = `预览启动失败：${String(error)}\n\n${(error as Error)?.stack ?? ''}`;
     mount.appendChild(message);

@@ -12,9 +12,10 @@
  * 关键实现约束：**等索引与 metadata 就绪后再出数**。宿主刚加载时 metadataCache
  * 可能还没解析完，`listItems: []` 不代表「库里没有任务」；先出 0 再跳成 12 比不显示更糟。
  */
+import { t } from '../i18n';
 import type { Task } from '../model/types';
 import type { TendRepository } from '../model/repository';
-import { setIcon } from './dom';
+import { setIcon, createElIn, createDivIn, createSpanIn } from './dom';
 import {
   buildVaultDigest,
   formatDigestText,
@@ -112,9 +113,9 @@ export async function waitForMetadata(
     return { timedOut: false, pending: null };
   }
   const pending = waitForScan();
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  let timer: number | null = null;
   const limit = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => resolve(true), METADATA_WAIT_LIMIT_MS);
+    timer = window.setTimeout(() => resolve(true), METADATA_WAIT_LIMIT_MS);
   });
   try {
     const timedOut = await Promise.race([
@@ -128,7 +129,7 @@ export async function waitForMetadata(
     // 并把仍挂着的快照 promise 交回调用方武装迟到纠正。
     return { timedOut, pending: timedOut ? pending : null };
   } finally {
-    if (timer !== null) clearTimeout(timer);
+    if (timer !== null) window.clearTimeout(timer);
   }
 }
 
@@ -139,7 +140,7 @@ export function mountAttentionBanner(options: AttentionBannerOptions): Attention
   /** 时钟优先：壳注入全局时钟，保证跨日与列表同步；测试可直接给 now。 */
   const currentNow = (): Date => options.clock?.now() ?? now();
 
-  const root = doc.createElement('section');
+  const root = createElIn(doc, 'section');
   root.className = 'tend-attention';
   root.setAttribute('data-tend-attention', '');
   root.setAttribute('role', 'status');
@@ -168,11 +169,11 @@ export function mountAttentionBanner(options: AttentionBannerOptions): Attention
   let refreshAgain = false;
   let refreshPromise: Promise<void> | null = null;
 
-  const close = doc.createElement('button');
+  const close = createElIn(doc, 'button');
   close.type = 'button';
   close.className = 'tend-attention-x';
-  close.setAttribute('aria-label', '关闭本次汇总');
-  close.setAttribute('title', '关闭（本次会话不再显示）');
+  close.setAttribute('aria-label', t('digest.closeAria'));
+  close.setAttribute('title', t('digest.closeTitle'));
   setIcon(
     close,
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
@@ -185,32 +186,32 @@ export function mountAttentionBanner(options: AttentionBannerOptions): Attention
     options.onDismissed?.();
   });
 
-  const body = doc.createElement('div');
+  const body = createDivIn(doc);
   body.className = 'tend-attention-body';
 
-  const headlineRow = doc.createElement('div');
+  const headlineRow = createDivIn(doc);
   headlineRow.className = 'tend-attention-headline';
-  const headlineText = doc.createElement('span');
+  const headlineText = createSpanIn(doc);
   headlineText.className = 'tend-attention-title';
   headlineRow.appendChild(headlineText);
 
-  const counts = doc.createElement('div');
+  const counts = createDivIn(doc);
   counts.className = 'tend-attention-counts';
 
-  const detailRow = doc.createElement('div');
+  const detailRow = createDivIn(doc);
   detailRow.className = 'tend-attention-detail';
-  const detailText = doc.createElement('span');
+  const detailText = createSpanIn(doc);
   detailText.className = 'tend-attention-detailtext';
-  const inboxPreview = doc.createElement('span');
+  const inboxPreview = createSpanIn(doc);
   inboxPreview.className = 'tend-attention-inboxlist';
 
-  const actions = doc.createElement('div');
+  const actions = createDivIn(doc);
   actions.className = 'tend-attention-actions';
-  const planButton = doc.createElement('button');
+  const planButton = createElIn(doc, 'button');
   planButton.type = 'button';
   planButton.className = 'tend-attention-btn tend-attention-btn-primary';
   planButton.setAttribute('data-tend-attention-plan', '');
-  planButton.textContent = '安排收件箱';
+  planButton.textContent = t('digest.plan');
   planButton.addEventListener('click', () => {
     options.openInboxPlanner?.(digest.inbox);
   });
@@ -222,14 +223,14 @@ export function mountAttentionBanner(options: AttentionBannerOptions): Attention
 
   /** 一枚可点的数字胶囊：`今日到期 3`。 */
   const count = (label: string, value: number, tone: 'due' | 'overdue' | 'inbox'): HTMLElement => {
-    const chip = doc.createElement('button');
+    const chip = createElIn(doc, 'button');
     chip.type = 'button';
     chip.className = `tend-attention-chip tend-attention-chip-${tone}`;
     chip.setAttribute('data-tend-attention-count', tone);
     chip.disabled = value === 0;
-    const name = doc.createElement('span');
+    const name = createSpanIn(doc);
     name.textContent = label;
-    const number = doc.createElement('b');
+    const number = createElIn(doc, 'b');
     number.textContent = String(value);
     chip.append(name, number);
     chip.addEventListener('click', () => {
@@ -256,31 +257,31 @@ export function mountAttentionBanner(options: AttentionBannerOptions): Attention
 
     counts.textContent = '';
     counts.append(
-      count('今日到期', digest.dueToday.length, 'due'),
-      count('逾期', digest.overdue.length, 'overdue'),
-      count('收件箱', digest.inbox.length, 'inbox'),
+      count(t('digest.countDue'), digest.dueToday.length, 'due'),
+      count(t('digest.countOverdue'), digest.overdue.length, 'overdue'),
+      count(t('digest.countInbox'), digest.inbox.length, 'inbox'),
     );
 
     detailText.textContent = text.detail;
     inboxPreview.textContent = '';
     const preview = digest.inbox.slice(0, INBOX_PREVIEW_LIMIT);
     for (const task of preview) {
-      const item = doc.createElement('span');
+      const item = createSpanIn(doc);
       item.className = 'tend-attention-inboxitem';
-      item.textContent = task.title || '（无标题任务）';
-      item.setAttribute('title', `${task.filePath} · 第 ${task.line + 1} 行`);
+      item.textContent = task.title || t('digest.untitled');
+      item.setAttribute('title', t('digest.lineTitle', { path: task.filePath, line: task.line + 1 }));
       inboxPreview.appendChild(item);
     }
     if (digest.inbox.length > preview.length) {
-      const more = doc.createElement('span');
+      const more = createSpanIn(doc);
       more.className = 'tend-attention-inboxmore';
-      more.textContent = `等 ${digest.inbox.length} 项`;
+      more.textContent = t('digest.more', { count: digest.inbox.length });
       inboxPreview.appendChild(more);
     }
 
     planButton.hidden = digest.inbox.length === 0;
     planButton.textContent =
-      digest.inbox.length > 0 ? `给 ${digest.inbox.length} 项补计划日` : '安排收件箱';
+      digest.inbox.length > 0 ? t('digest.planCount', { count: digest.inbox.length }) : t('digest.plan');
   };
 
   const reveal = (): void => {
@@ -348,7 +349,7 @@ export function mountAttentionBanner(options: AttentionBannerOptions): Attention
       reportFirstAttempt();
     } catch (error) {
       // 汇总失败不该影响主视图：静默降级，下次数据变化再试
-      console.error('Tend: 打开库汇总失败', error);
+      console.error(t('digest.failed'), error);
       // 扫描失败时横幅不会出现，不能让打开库补生成一直等下去。
       reportFirstAttempt();
     }

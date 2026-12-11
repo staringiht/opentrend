@@ -11,6 +11,9 @@ import { buildVaultDigest, countAttention } from '../model/attention';
 import type { TendRepository } from '../model/repository';
 import { todayLocal } from '../storage/date';
 import type { TendClock } from './clock';
+import { t } from '../i18n';
+import { createElIn, createSpanIn } from './dom';
+
 
 export interface MessagesChipOptions {
   repository: TendRepository;
@@ -39,16 +42,16 @@ export function mountMessagesChip(
   options: MessagesChipOptions,
 ): MessagesChip {
   const doc = container.ownerDocument;
-  const root = doc.createElement('button');
+  const root = createElIn(doc, 'button');
   root.type = 'button';
   root.className = 'tend-chip';
   root.setAttribute('data-tend-chip', 'messages');
-  root.setAttribute('title', '查看待关注消息');
+  root.setAttribute('title', t('ui.messages.title'));
 
-  const label = doc.createElement('span');
+  const label = createSpanIn(doc);
   label.className = 'tend-chip-label';
-  label.textContent = '消息';
-  const value = doc.createElement('b');
+  label.textContent = t('ui.messages.label');
+  const value = createElIn(doc, 'b');
   value.className = 'tend-chip-value';
   value.textContent = '0';
   root.append(label, value);
@@ -65,7 +68,7 @@ export function mountMessagesChip(
   const paint = (): void => {
     const next = String(attentionCount);
     if (value.textContent !== next) value.textContent = next;
-    root.setAttribute('aria-label', `消息：${attentionCount}`);
+    root.setAttribute('aria-label', t('ui.messages.aria', { count: attentionCount }));
   };
 
   const recompute = async (): Promise<void> => {
@@ -82,7 +85,7 @@ export function mountMessagesChip(
       paint();
     } catch (error) {
       // 与统计胶囊一致：数据源失败时保留上一次数字，不把视图搞崩。
-      console.error('Tend: 消息胶囊刷新失败', error);
+      console.error(t('ui.messages.refreshFailed'), error);
     }
   };
 

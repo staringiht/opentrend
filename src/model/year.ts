@@ -15,6 +15,8 @@
 import type { Task } from './types';
 import { effectiveWeekDate } from './week';
 import { formatDate, parseDate } from '../storage/date';
+import { t } from '../i18n';
+import { monthLabel } from '../i18n/datetime';
 
 /** 一年里的一张月卡。 */
 export interface YearMonthCard {
@@ -53,17 +55,17 @@ export interface YearSummary {
 
 /** 年份标题：`2026 年`。 */
 export function yearTitle(year: number): string {
-  return `${year} 年`;
+  return t('year.title', { year });
 }
 
 /** 标题栏完成数文案：`本年 3 / 10 已完成`（原型口径）。 */
 export function formatYearMeta(summary: YearSummary): string {
-  return `本年 ${summary.done} / ${summary.total} 已完成`;
+  return t('year.meta', { done: summary.done, total: summary.total });
 }
 
 /** 月卡副标题：`完成 3 · 逾期 1`。 */
 export function formatMonthCard(card: YearMonthCard): string {
-  return `完成 ${card.done} · 逾期 ${card.overdue}`;
+  return t('year.monthCard', { done: card.done, overdue: card.overdue });
 }
 
 /** 年偏移。 */
@@ -112,7 +114,7 @@ export function buildYear(tasks: readonly Task[], year: number, today: string): 
     maxDone = Math.max(maxDone, done);
     return {
       month: index + 1,
-      label: `${index + 1} 月`,
+      label: t('year.monthLabel', { month: index + 1, monthName: monthLabel(index) }),
       total: bucket.length,
       done,
       overdue,

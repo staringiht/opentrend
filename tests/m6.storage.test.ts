@@ -21,7 +21,7 @@ function repoWith(files: Record<string, string>, extra: { settled?: () => boolea
     // 未 resolved 时宿主给的空 listItems
     const original = port.getMetadata.bind(port);
     port.getMetadata = (path: string): CachedMetadata | null =>
-      settledFn() ? original(path) : ({ listItems: [] } as CachedMetadata);
+      settledFn() ? original(path) : ({ listItems: [] });
   }
   const repo = new MarkdownTendRepository({ port, now: NOW });
   return { port, repo };
@@ -70,7 +70,7 @@ describe('metadata 未就绪：空 listItems 不能当成「这个文件没有�
     (port as unknown as { metadataSettled?: () => boolean }).metadataSettled = () => settled;
     // 模拟官方 1.15.1：resolved 已到，但该文件的缓存仍是空数组（尚未解析），
     // 文件正文里其实有任务。空数组不能锁死成「整库 0 条」。
-    port.getMetadata = () => ({ listItems: [] } as CachedMetadata);
+    port.getMetadata = () => ({ listItems: [] });
     const repo = new MarkdownTendRepository({ port, now: NOW });
     await repo.initialize();
     await expect(repo.listTasks()).resolves.toHaveLength(1);
@@ -82,7 +82,7 @@ describe('metadata 未就绪：空 listItems 不能当成「这个文件没有�
 
   it('内容确实没有任务时，空 listItems 扫出的结果才是 0', async () => {
     const port = new MemoryVaultPort({ [INBOX]: '# 收件箱\n\n只有说明文字。\n' });
-    port.getMetadata = () => ({ listItems: [] } as CachedMetadata);
+    port.getMetadata = () => ({ listItems: [] });
     const repo = new MarkdownTendRepository({ port, now: NOW });
     await repo.initialize();
     await expect(repo.listTasks()).resolves.toHaveLength(0);

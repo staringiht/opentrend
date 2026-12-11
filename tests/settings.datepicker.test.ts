@@ -9,12 +9,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { App, installDomExtensions } from '../dev/obsidian-shim';
 import { TendSettingTab } from '../main';
-import { createDefaultSettings, type TendSettings } from '../src/settings';
+import { createDefaultSettings } from '../src/settings';
 
 installDomExtensions();
 
 function fakePlugin() {
-  const state = { settings: createDefaultSettings() as TendSettings, lifetime: [] as string[] };
+  const state = { settings: createDefaultSettings(), lifetime: [] as string[] };
   const plugin = {
     settings: state.settings,
     app: new App(),
@@ -59,7 +59,7 @@ afterEach(() => {
 
 function mount(initial = '') {
   const mounted = mountTab(initial);
-  host = document.createElement('div');
+  host = createDiv();
   host.className = 'tend-settings';
   host.appendChild(mounted.tab.containerEl);
   document.body.appendChild(host);

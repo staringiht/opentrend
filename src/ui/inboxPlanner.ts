@@ -15,12 +15,15 @@
  *   端口没有 `moveTask` 时退化为「只补计划日」，不假装移动成功；
  * - 冲突（原文已变、行被挪走、目标已有同文行）直接显示在面板里，不静默跳过。
  */
+import { t } from '../i18n';
 import type { Project, Task } from '../model/types';
 import { isInboxTask, resolveInboxLanding, type InboxLanding } from '../model/inbox';
 import { createDatePicker } from './datePicker';
 import type { ModalHandle, ModalOptions } from './modal';
 import { todayLocal } from '../storage/date';
 import { parseNaturalDateInput } from '../model/naturalDate';
+import { createDivIn, createElIn, createSpanIn } from './dom';
+
 
 export interface InboxPlannerDeps {
   doc: Document;
@@ -78,16 +81,16 @@ export function openInboxPlanner(
   const dailyTaskFolder = options.dailyTaskFolder ?? '';
   const inboxPath = deps.repository.getInboxPath?.() ?? '';
 
-  const body = doc.createElement('div');
+  const body = createDivIn(doc);
   body.className = 'tend-note-form tend-inbox-plan';
 
-  const intro = doc.createElement('p');
+  const intro = createElIn(doc, 'p');
   intro.className = 'tend-inbox-plan-intro';
   intro.textContent =
-    '勾选要安排的条目，填一个计划日。保存时：有项目的移到项目笔记，没有项目的移到每日任务笔记。';
+    t('inbox.intro');
   body.appendChild(intro);
 
-  const list = doc.createElement('div');
+  const list = createDivIn(doc);
   list.className = 'tend-inbox-plan-list';
   body.appendChild(list);
 
@@ -97,36 +100,36 @@ export function openInboxPlanner(
     // 预填优先级：计划日 → 截止日 → 今天。只影响打开面板时的框内默认值，
     // 保存前不写回；用户没改预填值就保存时，按「保存安排」显式写入计划日。
     const initialDate = task.scheduledDate?.trim() || task.dueDate?.trim() || today;
-    const row = doc.createElement('div');
+    const row = createDivIn(doc);
     row.className = 'tend-inbox-plan-row';
     row.setAttribute('data-tend-inbox-task', task.id);
 
-    const select = doc.createElement('button');
+    const select = createElIn(doc, 'button');
     select.type = 'button';
     select.className = 'tend-inbox-plan-check';
     select.setAttribute('role', 'checkbox');
     select.setAttribute('aria-checked', 'false');
-    select.setAttribute('aria-label', `选择：${task.title || '（无标题任务）'}`);
+    select.setAttribute('aria-label', t('inbox.selectAria', { title: task.title || t('inbox.untitled') }));
     select.textContent = '';
 
-    const title = doc.createElement('span');
+    const title = createSpanIn(doc);
     title.className = 'tend-inbox-plan-title';
-    title.textContent = task.title || '（无标题任务）';
+    title.textContent = task.title || t('inbox.untitled');
 
     const picker = createDatePicker({
       doc,
-      label: `计划日：${task.title || '（无标题任务）'}`,
+      label: t('inbox.planLabel', { title: task.title || t('inbox.untitled') }),
       value: initialDate,
       today,
       clearable: true,
       inputClass: 'tend-input tend-inbox-plan-date',
-      placeholder: 'YYYY-MM-DD 或 明天',
+      placeholder: t('inbox.placeholder'),
       inputMode: 'text',
       inputAttributes: { 'data-tend-inbox-date': task.id },
     });
     picker.element.classList.add('tend-inbox-plan-picker');
 
-    const hint = doc.createElement('span');
+    const hint = createSpanIn(doc);
     hint.className = 'tend-inbox-plan-hint';
 
     row.append(select, title, picker.element, hint);
@@ -160,8 +163,8 @@ export function openInboxPlanner(
       const target = landing(current.date || today);
       const moves = Boolean(inboxPath) && isInboxTask(task, inboxPath) && target.path !== task.filePath;
       hint.textContent = moves
-        ? `计划日 ${current.date || today} → 移到 ${target.path}`
-        : `计划日 ${current.date || today}`;
+        ? t('inbox.moveTo', { date: current.date || today, path: target.path })
+        : t('inbox.planDate', { date: current.date || today });
       hint.setAttribute('title', hint.textContent);
       if (moves) hint.setAttribute('data-tend-inbox-landing', target.path);
       else hint.removeAttribute('data-tend-inbox-landing');
@@ -184,15 +187,15 @@ export function openInboxPlanner(
     sync();
   }
 
-  const error = doc.createElement('p');
+  const error = createElIn(doc, 'p');
   error.className = 'tend-inbox-plan-error';
   error.hidden = true;
   body.appendChild(error);
 
   if (!options.tasks.length) {
-    const empty = doc.createElement('p');
+    const empty = createElIn(doc, 'p');
     empty.className = 'tend-inbox-plan-empty';
-    empty.textContent = '收件箱已经清空，没有需要安排的条目。';
+    empty.textContent = t('inbox.empty');
     body.appendChild(empty);
   }
 
@@ -202,19 +205,19 @@ export function openInboxPlanner(
   };
 
   return deps.openModal({
-    title: '安排收件箱',
-    subtitle: `${options.tasks.length} 项未处理`,
+    title: t('inbox.title'),
+    subtitle: t('inbox.subtitle', { count: options.tasks.length }),
     width: 620,
     body,
     buttons: [
-      { label: '取消' },
+      { label: t('common.cancel') },
       {
-        label: '保存安排',
+        label: t('inbox.save'),
         primary: true,
         onClick: async () => {
           const picked = rows.filter((row) => row.checked);
           if (!picked.length) {
-            showError('先勾选要安排的条目。');
+            showError(t('inbox.selectFirst'));
             return false;
           }
           // 日期框接受与快速添加同一套自然语言；但这里只补计划日（⏳）。
@@ -222,19 +225,19 @@ export function openInboxPlanner(
           const resolved = new Map<Row, string>();
           for (const row of picked) {
             const raw = row.date.trim();
-            const label = row.task.title || '（无标题任务）';
+            const label = row.task.title || t('inbox.untitled');
             if (!raw) {
               resolved.set(row, today);
               continue;
             }
             const parsed = parseNaturalDateInput(raw, today);
             if (!parsed.ok || !parsed.date) {
-              showError(`${label}：${parsed.message ?? '日期无法识别'}`);
+              showError(t('inbox.rowError', { label, message: parsed.message ?? t('editor.dateUnknown') }));
               return false;
             }
             if (parsed.dueMarker) {
               showError(
-                `${label}：安排收件箱只补计划日，请改用「明天」这类说法，或到编辑任务里写截止日期。`,
+                t('inbox.planOnly', { label }),
               );
               return false;
             }
@@ -312,10 +315,13 @@ export function openInboxPlanner(
  */
 function describeResult(moved: number, dated: number, dates: readonly string[]): string {
   const parts: string[] = [];
-  if (moved) parts.push(`移出收件箱 ${moved} 项`);
-  if (dated) parts.push(`补上计划日 ${dated} 项`);
-  if (!parts.length) return '这几项的安排没有变化';
+  if (moved) parts.push(t('inbox.moved', { count: moved }));
+  if (dated) parts.push(t('inbox.dated', { count: dated }));
+  if (!parts.length) return t('inbox.unchanged');
   const planned = [...new Set(dates)].sort();
-  if (!planned.length) return parts.join('，');
-  return `${parts.join('，')}（计划日 ${planned.join('、')}）`;
+  if (!planned.length) return parts.join(t('inbox.partsSeparator'));
+  return t('inbox.result', {
+    parts: parts.join(t('inbox.partsSeparator')),
+    dates: planned.join(t('inbox.datesSeparator')),
+  });
 }

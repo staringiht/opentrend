@@ -101,7 +101,7 @@ describe('顶栏二级下拉：按原型左对齐 + 条目高度', () => {
       setMotto: async () => {},
       subscribe: () => () => {},
     };
-    const container = document.createElement('div');
+    const container = createDiv();
     document.body.appendChild(container);
     let shell: TendShell | null = null;
     try {
@@ -142,7 +142,7 @@ describe('顶栏二级下拉：home 项叫「小便签」，页面标题仍是�
       setMotto: async () => {},
       subscribe: () => () => {},
     };
-    const container = document.createElement('div');
+    const container = createDiv();
     document.body.appendChild(container);
     const shell = mountTendShell({ container, host, doc: document });
     return { shell, container };

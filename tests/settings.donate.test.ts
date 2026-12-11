@@ -7,12 +7,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App, installDomExtensions } from '../dev/obsidian-shim';
 import { TendSettingTab } from '../main';
 import { DONATE_DISCLAIMER, DONATE_HINT, DONATE_TITLE } from '../src/ui/donate';
-import { createDefaultSettings, type TendSettings } from '../src/settings';
+import { createDefaultSettings } from '../src/settings';
 
 installDomExtensions();
 
 function fakePlugin() {
-  const state = { settings: createDefaultSettings() as TendSettings };
+  const state = { settings: createDefaultSettings() };
   const plugin = {
     settings: state.settings,
     app: new App(),

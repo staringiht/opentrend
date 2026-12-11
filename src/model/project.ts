@@ -14,6 +14,8 @@
 import type { Project, ProjectReviewUnit, ProjectStatus, Task } from './types';
 import { PROJECT_STATUSES } from './types';
 import { addDays, addMonths, compareDates, parseDate, todayLocal, weekdayOf } from '../storage/date';
+import { t } from '../i18n';
+import { WEEKDAY_LABELS, monthLabel } from '../i18n/datetime';
 
 /** 五个筛选：原四个状态 + 「该回顾」。`all` 表示不过滤。 */
 export type ProjectFilter = 'all' | ProjectStatus | 'review';
@@ -24,18 +26,18 @@ export interface ProjectFilterDefinition {
 }
 
 export const PROJECT_FILTERS: readonly ProjectFilterDefinition[] = [
-  { id: 'all', label: '总数' },
-  { id: 'active', label: '进行中' },
-  { id: 'archived', label: '已归档' },
-  { id: 'closed', label: '已关闭' },
-  { id: 'review', label: '该回顾' },
+  { id: 'all', label: t('proj.filter.all') },
+  { id: 'active', label: t('proj.filter.active') },
+  { id: 'archived', label: t('proj.filter.archived') },
+  { id: 'closed', label: t('proj.filter.closed') },
+  { id: 'review', label: t('proj.filter.review') },
 ] as const;
 
 /** 状态徽章 / 状态胶囊文案。 */
 export const PROJECT_STATUS_LABELS: Readonly<Record<ProjectStatus, string>> = {
-  active: '进行中',
-  archived: '已归档',
-  closed: '已关闭',
+  active: t('proj.status.active'),
+  archived: t('proj.status.archived'),
+  closed: t('proj.status.closed'),
 };
 
 export function projectStatusLabel(status: ProjectStatus): string {
@@ -123,9 +125,9 @@ export function shiftReviewDate(
 
 /** 回顾间隔的中文说明（界面上不写英文单位）。 */
 export function reviewUnitLabel(unit: ProjectReviewUnit): string {
-  if (unit === 'week') return '周';
-  if (unit === 'month') return '月';
-  return '天';
+  if (unit === 'week') return t('proj.review.unit.week');
+  if (unit === 'month') return t('proj.review.unit.month');
+  return t('proj.review.unit.day');
 }
 
 /**
@@ -268,15 +270,19 @@ export function spanProgress(
 
 /** 项目头/详情里显示的日期：`M月D日 · 周X`。 */
 export function formatProjectDate(date: string | undefined): string {
-  if (!date) return '未设置开始日期';
+  if (!date) return t('proj.card.noStart');
   const parts = parseDate(date);
-  if (!parts) return '未设置开始日期';
-  return `${parts.month}月${parts.day}日 · ${WEEKDAY_LABELS[weekdayOf(date)] ?? ''}`;
+  if (!parts) return t('proj.card.noStart');
+  return t('proj.date.format', {
+    month: monthLabel(parts.month - 1),
+    day: t('date.dayNumber', { day: parts.day }),
+    weekday: WEEKDAY_LABELS[weekdayOf(date)] ?? '',
+  });
 }
 
 /** 创建时间展示：`YYYY-MM-DD HH:mm`；无法解析时原样返回日期部分。 */
 export function formatCreatedAt(createdAt: string | undefined): string {
-  if (!createdAt) return '未知';
+  if (!createdAt) return t('proj.info.unknown');
   const parsed = new Date(createdAt.trim());
   if (!Number.isNaN(parsed.getTime())) {
     const date = todayLocal(parsed);
@@ -352,5 +358,3 @@ function normalizeDate(value: string | undefined): string | undefined {
   const dateOnly = /^\d{4}-\d{2}-\d{2}/.exec(value.trim())?.[0];
   return dateOnly && parseDate(dateOnly) ? dateOnly : undefined;
 }
-
-const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;

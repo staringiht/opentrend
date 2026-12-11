@@ -5,6 +5,8 @@
  *   主功能（首页/待办清单）→ 待办任务（日/周/月/年）→ 任务规划（项目/循环任务）→ 探索（日历/人生热力图）。
  */
 
+import { t } from './i18n';
+
 /** 视图标识，也是 URL 参数 `?view=` 的取值。 */
 export type ViewId =
   | 'home'
@@ -49,83 +51,83 @@ export interface NavGroupDefinition {
 export const VIEWS: readonly ViewDefinition[] = [
   {
     id: 'home',
-    title: '首页',
-    navTitle: '小便签',
-    subtitle: '今日概览 · 问候 + 便签时间线',
-    hint: '随手记下灵感',
+    title: t('view.home.title'),
+    navTitle: t('view.home.navTitle'),
+    subtitle: t('view.home.subtitle'),
+    hint: t('view.home.hint'),
     group: 'main',
   },
   {
     id: 'todo',
-    title: '待办清单',
-    subtitle: '四象限待办 · 按重要 / 紧急分区',
-    hint: '四象限待办管理',
+    title: t('view.todo.title'),
+    subtitle: t('view.todo.subtitle'),
+    hint: t('view.todo.hint'),
     group: 'main',
   },
   {
     id: 'day',
-    title: '日待办',
-    subtitle: '今日任务 · 时间轴 + 完成度',
-    hint: '今天的任务时间轴',
+    title: t('view.day.title'),
+    subtitle: t('view.day.subtitle'),
+    hint: t('view.day.hint'),
     group: 'task',
   },
   {
     id: 'week',
-    title: '周待办',
-    subtitle: '本周七天看板',
-    hint: '本周七天看板',
+    title: t('view.week.title'),
+    subtitle: t('view.week.subtitle'),
+    hint: t('view.week.subtitle'),
     group: 'task',
   },
   {
     id: 'month',
-    title: '月待办',
-    subtitle: '整月日历 · 点击日期下钻',
-    hint: '月度待办清单',
+    title: t('view.month.title'),
+    subtitle: t('view.month.subtitle'),
+    hint: t('view.month.hint'),
     group: 'task',
   },
   {
     id: 'year',
-    title: '年待办',
-    subtitle: '全年月度目标进度',
-    hint: '年度待办清单',
+    title: t('view.year.title'),
+    subtitle: t('view.year.subtitle'),
+    hint: t('view.year.hint'),
     group: 'task',
   },
   {
     id: 'project',
-    title: '项目管理',
-    subtitle: '项目列表 + 任务视图 / 目标拆解 / 基本信息',
-    hint: '目标树 · 里程碑',
+    title: t('view.project.title'),
+    subtitle: t('view.project.subtitle'),
+    hint: t('view.project.hint'),
     group: 'plan',
   },
   {
     id: 'recur',
-    title: '循环任务',
-    subtitle: '循环规则 · 重复任务与今日执行',
-    hint: '重复规则 · 今日执行',
+    title: t('view.recur.title'),
+    subtitle: t('view.recur.subtitle'),
+    hint: t('view.recur.hint'),
     group: 'plan',
   },
   {
     id: 'calendar',
-    title: '日历视图',
-    subtitle: '日历总览 · 任务 + 便签 + 里程碑',
-    hint: '日历总览',
+    title: t('view.calendar.title'),
+    subtitle: t('view.calendar.subtitle'),
+    hint: t('view.calendar.hint'),
     group: 'explore',
   },
   {
     id: 'life',
-    title: '人生热力图',
-    subtitle: '人生格子图 · 一年一行',
-    hint: '人生格子图',
+    title: t('view.life.title'),
+    subtitle: t('view.life.subtitle'),
+    hint: t('view.life.hint'),
     group: 'explore',
   },
 ] as const;
 
 /** 导航分组，顺序即顶栏顺序。 */
 export const NAV_GROUPS: readonly NavGroupDefinition[] = [
-  { id: 'main', title: '主功能', views: ['home', 'todo'] },
-  { id: 'task', title: '待办任务', views: ['day', 'week', 'month', 'year'] },
-  { id: 'plan', title: '任务规划', views: ['project', 'recur'] },
-  { id: 'explore', title: '探索', views: ['calendar', 'life'] },
+  { id: 'main', title: t('nav.group.main'), views: ['home', 'todo'] },
+  { id: 'task', title: t('nav.group.task'), views: ['day', 'week', 'month', 'year'] },
+  { id: 'plan', title: t('nav.group.plan'), views: ['project', 'recur'] },
+  { id: 'explore', title: t('nav.group.explore'), views: ['calendar', 'life'] },
 ] as const;
 
 /** 默认视图。 */

@@ -85,7 +85,7 @@ async function flush(rounds = 3): Promise<void> {
 
 async function mount(view: 'day' | 'todo' | 'home', files: Record<string, string> = {}) {
   const context = await setup(files);
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   shell = mountTendShell({
     container,
@@ -145,7 +145,7 @@ describe('批量结转（日待办）', () => {
   });
 
   it('没有可结转任务时按钮禁用并说明原因（不摆假按钮）', async () => {
-    container = document.createElement('div');
+    container = createDiv();
     document.body.appendChild(container);
     const port = new MemoryVaultPort({ [INBOX]: '- [ ] 未来 📅 2026-06-01\n' });
     const repo = new MarkdownTendRepository({ port, now: () => NOW });

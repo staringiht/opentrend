@@ -5,21 +5,22 @@
 import { App, Modal } from 'obsidian';
 import alipayQr from '../../assets/donate/alipay-qr.png';
 import wechatQr from '../../assets/donate/wechat-qr.png';
+import { t } from '../i18n';
 
-export const DONATE_TITLE = '打赏作者';
-export const DONATE_HINT = '支持作者能继续制作下去';
-export const DONATE_DISCLAIMER = '这是自愿打赏，不是购买正式版，也不等于开通许可。';
+export const DONATE_TITLE = t('ui.donate.title');
+export const DONATE_HINT = t('ui.donate.hint');
+export const DONATE_DISCLAIMER = t('ui.donate.disclaimer');
 
 function appendQr(parent: HTMLElement, label: string, src: string, kind: 'wechat' | 'alipay'): void {
   const item = parent.createDiv({ cls: 'tend-donate-qr', attr: { 'data-tend-donate': kind } });
   item.createEl('img', {
     attr: {
       src,
-      alt: `${label}收款码`,
+      alt: t('ui.donate.qrAlt', { label }),
       'data-tend-donate-img': kind,
     },
   });
-  item.createEl('div', { cls: 'tend-donate-qr-label', text: label });
+  item.createDiv({ cls: 'tend-donate-qr-label', text: label });
 }
 
 /** 同时展示微信赞赏码和支付宝收款码，方便扫码付款。 */
@@ -40,8 +41,8 @@ export class DonateModal extends Modal {
       text: DONATE_DISCLAIMER,
     });
     const grid = contentEl.createDiv({ cls: 'tend-donate-qrs' });
-    appendQr(grid, '微信', wechatQr, 'wechat');
-    appendQr(grid, '支付宝', alipayQr, 'alipay');
+    appendQr(grid, t('ui.donate.wechat'), wechatQr, 'wechat');
+    appendQr(grid, t('ui.donate.alipay'), alipayQr, 'alipay');
   }
 
   onClose(): void {

@@ -94,7 +94,7 @@ async function mountLife(options: {
   await repo.initialize();
 
   revealCalls = [];
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   const host = createHost(options.settings);
   (host as { repository: unknown }).repository = repo;

@@ -90,7 +90,7 @@ async function mountWeek(files: Record<string, string> = {}): Promise<{
   const repo = new MarkdownTendRepository({ port, now: () => current });
   await repo.initialize();
 
-  container = document.createElement('div');
+  container = createDiv();
   document.body.appendChild(container);
   const host = createHost();
   (host as { repository: unknown }).repository = repo;
@@ -202,10 +202,10 @@ describe('周标题与七列（F-44 / F-46）', () => {
     ]);
     const todayCols = cols.filter((el) => el.classList.contains('tend-week-col-today'));
     expect(todayCols).toHaveLength(1);
-    expect(todayCols[0]!.getAttribute('data-tend-week-col')).toBe(TODAY);
+    expect(todayCols[0].getAttribute('data-tend-week-col')).toBe(TODAY);
     // 今日列只靠暖底高亮，列头不插「今天」。
-    expect(todayCols[0]!.querySelector('.tend-week-todaybadge')).toBeNull();
-    expect(todayCols[0]!.querySelector('.tend-week-colweekday')?.textContent).not.toContain('今天');
+    expect(todayCols[0].querySelector('.tend-week-todaybadge')).toBeNull();
+    expect(todayCols[0].querySelector('.tend-week-colweekday')?.textContent).not.toContain('今天');
     // 今天不是第 4 列
     expect(cols.findIndex((el) => el.classList.contains('tend-week-col-today'))).toBe(2);
   });

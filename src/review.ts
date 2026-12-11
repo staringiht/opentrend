@@ -5,6 +5,7 @@
  * 按仓储根目录落点写笔记，再交给宿主打开。缺少加法接口时给出明确失败，
  * 不退回 `createNote`（那是 Tend/便签），也不在失败时删除刚写的笔记。
  */
+import { t } from './i18n';
 import type { TendPluginHost } from './host';
 import type { Goal, Project, Task } from './model/types';
 import {
@@ -55,15 +56,15 @@ export async function openWeeklyReviewNote(
 
 /** 成功 / 打开失败时的短句；调用方决定加 Toast 还是 Notice。 */
 export function reviewOutcomeMessage(kind: ReviewKind, outcome: ReviewOutcome): string {
-  const label = kind === 'day' ? '日回顾' : '周回顾';
-  if (outcome.opened) return outcome.created ? `已生成${label}` : `已打开${label}`;
-  return `${label}已写入 ${outcome.filePath}，但未能自动打开`;
+  const label = kind === 'day' ? t('review.day') : t('review.week');
+  if (outcome.opened) return outcome.created ? t('review.created', { label }) : t('review.opened', { label });
+  return t('review.writeOpenFailed', { label, path: outcome.filePath });
 }
 
 /** 视图 / 命令共用的失败短句。 */
 export function reviewFailureMessage(kind: ReviewKind, error: unknown): string {
-  const label = kind === 'day' ? '日回顾' : '周回顾';
-  return `生成${label}失败：${(error as Error).message}`;
+  const label = kind === 'day' ? t('review.day') : t('review.week');
+  return t('review.failed', { label, error: (error as Error).message });
 }
 
 async function loadSources(
@@ -94,12 +95,13 @@ async function persistAndOpen(
   document: ReviewDocument,
 ): Promise<ReviewOutcome> {
   const repository = host.repository;
-  const readVaultFile = repository.readVaultFile;
-  const writeVaultFile = repository.writeVaultFile;
-  if (typeof readVaultFile !== 'function' || typeof writeVaultFile !== 'function') {
-    throw new Error('当前宿主不支持写入回顾笔记');
+  if (
+    typeof repository.readVaultFile !== 'function' ||
+    typeof repository.writeVaultFile !== 'function'
+  ) {
+    throw new Error(t('review.unsupported'));
   }
-  const existing = await readVaultFile.call(repository, document.filePath);
+  const existing = await repository.readVaultFile(document.filePath);
   const content = composeReviewNote(existing, document);
   if (existing === content) {
     return {
@@ -108,7 +110,7 @@ async function persistAndOpen(
       opened: await openReviewNote(host, document.filePath),
     };
   }
-  await writeVaultFile.call(repository, document.filePath, content);
+  await repository.writeVaultFile(document.filePath, content);
   return {
     filePath: document.filePath,
     created: existing === null,

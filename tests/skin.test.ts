@@ -33,7 +33,7 @@ describe('skin: 皮肤模式解析', () => {
 
   it('applySkin 只动 tend- 作用域内的皮肤类与 data 属性', () => {
     document.body.className = 'theme-dark';
-    const root = document.createElement('div');
+    const root = createDiv();
     root.className = 'tend-root';
     applySkin(root, 'dark');
     expect(root.classList.contains('tend-skin-dark')).toBe(true);
@@ -50,7 +50,7 @@ describe('skin: 皮肤模式解析', () => {
 
   it('控制器在 follow 模式下响应 css-change，切到强制模式后不再跟随', () => {
     document.body.className = 'theme-light';
-    const root = document.createElement('div');
+    const root = createDiv();
     let listener: (() => void) | null = null;
     const notify = (): void => {
       listener?.();
@@ -88,7 +88,7 @@ describe('skin: 皮肤模式解析', () => {
   });
 
   it('applyPalette：官方 B 不写属性，新配色写对应 slug，非法值回落官方 B', () => {
-    const root = document.createElement('div');
+    const root = createDiv();
     applyPalette(root, 'huaqing');
     expect(root.getAttribute('data-tend-palette')).toBe('huaqing');
     applyPalette(root, 'qingshan');
@@ -104,7 +104,7 @@ describe('skin: 皮肤模式解析', () => {
 
   it('控制器初始应用配色，setPalette 即时切换且保留皮肤类', () => {
     document.body.className = 'theme-dark';
-    const root = document.createElement('div');
+    const root = createDiv();
     const controller = createSkinController({
       root,
       mode: 'follow',

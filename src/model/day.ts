@@ -15,6 +15,8 @@
  */
 import type { Quadrant, Task, TaskResult } from './types';
 import { isTaskResult } from './result';
+import { t } from '../i18n';
+import { monthLabel, WEEKDAY_LABELS } from '../i18n/datetime';
 
 /** 今日列表里一行的来源：计划日 / 截止日 / 逾期结转。 */
 export type DayTaskSource = 'scheduled' | 'due' | 'carryover';
@@ -30,19 +32,20 @@ export interface DayEntry {
 /** 今天的标题栏文案：`今日 · 3月4日 周三`。 */
 export function formatDayHeading(today: string): string {
   const parts = parseYmd(today);
-  if (!parts) return '今日';
-  const weekday = weekdayLabel(today);
-  return `今日 · ${parts.month}月${parts.day}日 ${weekday}`;
+  if (!parts) return t('day.heading.plain');
+  return t('day.heading', {
+    month: monthLabel(parts.month - 1),
+    day: parts.day,
+    weekday: weekdayLabel(today),
+  });
 }
 
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
-
-/** 星期几的中文短标签。 */
+/** 星期几的短标签（周一 … 周日，随界面语言）。 */
 export function weekdayLabel(today: string): string {
   const parts = parseYmd(today);
   if (!parts) return '';
   const date = new Date(Date.UTC(parts.year, parts.month - 1, parts.day));
-  return WEEKDAYS[date.getUTCDay()] ?? '';
+  return WEEKDAY_LABELS[date.getUTCDay()] ?? '';
 }
 
 /** `MM-DD`：结转标注用（「承接自 11-11」）。 */
@@ -159,14 +162,17 @@ export function formatDuration(minutes: number): string {
 
 /** 标题栏副文案：`3 项 · 预计 2h10m`（全部完成时写「全部完成」）。 */
 export function formatDayMeta(summary: DaySummary): string {
-  if (summary.total === 0) return '今天没有任务';
-  if (summary.open === 0) return `${summary.total} 项 · 全部完成`;
-  return `${summary.open} 项 · 预计 ${formatDuration(summary.openMinutes)}`;
+  if (summary.total === 0) return t('day.meta.empty');
+  if (summary.open === 0) return t('day.meta.allDone', { total: summary.total });
+  return t('day.meta.open', {
+    open: summary.open,
+    duration: formatDuration(summary.openMinutes),
+  });
 }
 
 /** 标题栏右侧的完成度文案：`3 / 5 已完成`。 */
 export function formatDayProgress(summary: DaySummary): string {
-  return `${summary.done} / ${summary.total} 已完成`;
+  return t('day.progress', { done: summary.done, total: summary.total });
 }
 
 /** 环形图 `stroke-dasharray`：周长按 100 归一化，只填真实百分比。 */

@@ -15,6 +15,12 @@
 import type { Task } from './types';
 import { effectiveWeekDate, type WeekTaskSource } from './week';
 import { daysInMonth, formatDate, parseDate, weekdayOf } from '../storage/date';
+import { t } from '../i18n';
+import {
+  monthLabel,
+  WEEKDAY_LABELS,
+  WEEKDAY_SHORT_LABELS,
+} from '../i18n/datetime';
 
 /** 月历格里的一条任务。 */
 export interface MonthEntry {
@@ -64,16 +70,19 @@ export interface MonthGrid {
 }
 
 /** 月历星期头：原型用单字「一–日」，不是「周一–周日」。 */
-const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'] as const;
+const WEEKDAYS: readonly string[] = [
+  ...WEEKDAY_SHORT_LABELS.slice(1),
+  WEEKDAY_SHORT_LABELS[0] ?? '',
+];
 
 /** 月份标题：`2026 年 11 月`。 */
 export function monthTitle(year: number, month: number): string {
-  return `${year} 年 ${month} 月`;
+  return t('month.title', { year, month, monthName: monthLabel(month - 1) });
 }
 
 /** 标题栏完成数文案：`本月 3 / 10`。 */
 export function formatMonthMeta(grid: MonthGrid): string {
-  return `本月 ${grid.done} / ${grid.total}`;
+  return t('month.meta', { done: grid.done, total: grid.total });
 }
 
 /**
@@ -177,20 +186,22 @@ export function entriesOn(grid: MonthGrid, date: string): MonthEntry[] {
 export function formatDayTitle(date: string): string {
   const parts = parseDate(date);
   if (!parts) return date;
-  const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-  const weekday = weekdays[weekdayOf(date)] ?? '';
-  return `${parts.month}月${parts.day}日 ${weekday}`;
+  return t('month.dayTitle', {
+    month: monthLabel(parts.month - 1),
+    day: parts.day,
+    weekday: WEEKDAY_LABELS[weekdayOf(date)] ?? '',
+  });
 }
 
 /** 下钻里的来源文案。 */
 export function sourceLabel(source: WeekTaskSource): string {
-  return source === 'scheduled' ? '计划日' : '截止日';
+  return source === 'scheduled' ? t('month.source.scheduled') : t('month.source.due');
 }
 
 /** 下钻统计：`共 3 项 · 已完成 1`。 */
 export function formatDaySummary(entries: readonly MonthEntry[]): string {
   const done = entries.filter((entry) => entry.task.status === 'done').length;
-  return `共 ${entries.length} 项 · 已完成 ${done}`;
+  return t('month.daySummary', { total: entries.length, done });
 }
 
 /** 格内最多显示的标题条数（F-54）。 */

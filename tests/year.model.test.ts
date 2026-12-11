@@ -64,26 +64,26 @@ describe('十二月卡（F-58）', () => {
     expect(summary.months.map((card) => card.month)).toEqual([
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
     ]);
-    expect(summary.months[3]!.total).toBe(0);
-    expect(formatMonthCard(summary.months[3]!)).toBe('完成 0 · 逾期 0');
+    expect(summary.months[3].total).toBe(0);
+    expect(formatMonthCard(summary.months[3])).toBe('完成 0 · 逾期 0');
   });
 
   it('完成数 / 逾期数按状态与日期现算', () => {
     const summary = buildYear(TASKS, 2026, '2026-06-01');
-    const jan = summary.months[0]!;
+    const jan = summary.months[0];
     expect(jan.total).toBe(2);
     expect(jan.done).toBe(1);
     // 一月第二条未完成且早于 6 月 → 逾期
     expect(jan.overdue).toBe(1);
     expect(formatMonthCard(jan)).toBe('完成 1 · 逾期 1');
     // 六月之后的任务不算逾期
-    const dec = summary.months[11]!;
+    const dec = summary.months[11];
     expect(dec.overdue).toBe(0);
   });
 
   it('进度条按完成数占比（分母是当年单月最多完成数）', () => {
     const summary = buildYear(TASKS, 2026, '2026-06-01');
-    const march = summary.months[2]!;
+    const march = summary.months[2];
     expect(march.total).toBe(3);
     expect(march.done).toBe(1);
     expect(summary.maxTotal).toBe(3);
@@ -91,24 +91,24 @@ describe('十二月卡（F-58）', () => {
     // 三月完成 1 = 全年单月最多完成 1 → 满条
     expect(march.ratio).toBe(100);
     // 二月完成 0 → 空条，不再按总任务数接近满条
-    const feb = summary.months[1]!;
+    const feb = summary.months[1];
     expect(feb.total).toBe(1);
     expect(feb.ratio).toBe(0);
-    expect(summary.months[3]!.ratio).toBe(0);
+    expect(summary.months[3].ratio).toBe(0);
   });
 
   it('⏳ 优先于 📅，别的年份不混入', () => {
     const summary = buildYear(TASKS, 2026, '2026-06-01');
-    expect(summary.months[10]!.total).toBe(0);
-    expect(summary.months[11]!.total).toBe(1);
-    expect(summary.months[11]!.overdue).toBe(0);
+    expect(summary.months[10].total).toBe(0);
+    expect(summary.months[11].total).toBe(1);
+    expect(summary.months[11].overdue).toBe(0);
   });
 
   it('其他年份一律现算，不是伪随机', () => {
     const y2025 = buildYear(TASKS, 2025, '2025-12-31');
     expect(y2025.total).toBe(1);
-    expect(y2025.months[2]!.total).toBe(1);
-    expect(y2025.months[0]!.total).toBe(0);
+    expect(y2025.months[2].total).toBe(1);
+    expect(y2025.months[0].total).toBe(0);
 
     const y2027 = buildYear(TASKS, 2027, '2027-01-01');
     expect(y2027.total).toBe(0);
