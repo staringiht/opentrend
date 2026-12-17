@@ -493,3 +493,107 @@ describe('taskLine: 任务描述 📝「…」与关联笔记 📄 [[…]]', () 
     expect(parsed.fields.title).toBe('新建');
   });
 });
+
+
+describe('taskLine: 任务颜色与任务 icon（0.7 修正）', () => {
+  it('解析 🎨 四色与 🧩 icon，且不留在标题里', () => {
+    const parsed = parseTaskLine(
+      '- [ ] 写周报 #Q1 📅 2026-12-10 🎨 red 🧩 flag 📝「说明」 ⏱ 30m',
+    );
+    expect(parsed.title).toBe('写周报');
+    expect(parsed.fields.taskColor).toBe('red');
+    expect(parsed.fields.taskIcon).toBe('flag');
+    expect(parsed.fields.quadrant).toBe('Q1');
+    expect(parsed.fields.dueDate).toBe('2026-12-10');
+    expect(parsed.fields.description).toBe('说明');
+    expect(parsed.fields.estimatedMinutes).toBe(30);
+    for (const color of ['blue', 'red', 'orange', 'gray'] as const) {
+      expect(parseTaskLine(`- [ ] 任务 🎨 ${color}`).fields.taskColor).toBe(color);
+      expect(parseTaskLine(`- [ ] 任务 🎨 ${color}`).title).toBe('任务');
+    }
+  });
+
+  it('旧任务没有标记时逐字节保持原样，未知 emoji 文本不被误吞', () => {
+    const old = '- [ ] 旧任务 #Q1 #项目/alpha 📅 2026-12-10 ⏳ 2026-12-09 ✅ 2026-12-11 ⏱ 30m 📝「描述」';
+    expect(updateTaskLine(old, {})).toBe(old);
+    const weird = '- [ ] 标题里的 🎨 purple 和 🧩 rocket 原样保留';
+    const parsed = parseTaskLine(weird);
+    expect(parsed.title).toBe('标题里的 🎨 purple 和 🧩 rocket 原样保留');
+    expect(parsed.fields.taskColor).toBeUndefined();
+    expect(parsed.fields.taskIcon).toBeUndefined();
+  });
+
+  it('写入 / 改写 / 清除只动对应 token，保留其它字节', () => {
+    const base = '- [ ] 任务 #Q1 ⏳ 2026-12-10 📝「描述」 ⏱ 30m ^blk';
+    const withColor = updateTaskLine(base, { taskColor: 'blue' });
+    expect(withColor).toBe('- [ ] 任务 #Q1 ⏳ 2026-12-10 📝「描述」 ⏱ 30m 🎨 blue ^blk');
+    expect(parseTaskLine(withColor).fields.taskColor).toBe('blue');
+    expect(parseTaskLine(withColor).title).toBe('任务');
+
+    const changed = updateTaskLine(withColor, { taskColor: 'orange' });
+    expect(changed).toBe(withColor.replace('🎨 blue', '🎨 orange'));
+    const cleared = updateTaskLine(changed, { taskColor: null });
+    expect(cleared).toBe(base);
+
+    const withIcon = updateTaskLine(base, { taskIcon: 'star' });
+    expect(withIcon).toBe('- [ ] 任务 #Q1 ⏳ 2026-12-10 📝「描述」 ⏱ 30m 🧩 star ^blk');
+    expect(updateTaskLine(withIcon, { taskIcon: null })).toBe(base);
+  });
+
+  it('formatTaskLine 写入颜色与 icon，解析可读回；其它字段顺序不变', () => {
+    const line = formatTaskLine({
+      title: '新建任务',
+      taskColor: 'gray',
+      taskIcon: 'check',
+      quadrant: 'Q2',
+      dueDate: '2026-12-20',
+    });
+    const parsed = parseTaskLine(line);
+    expect(parsed.title).toBe('新建任务');
+    expect(parsed.fields.taskColor).toBe('gray');
+    expect(parsed.fields.taskIcon).toBe('check');
+    expect(parsed.fields.quadrant).toBe('Q2');
+    expect(parsed.fields.dueDate).toBe('2026-12-20');
+  });
+
+  it('解析四套皮肤色与自定义色，旧四色仍兼容且不破坏其它 token / 不自动改写', () => {
+    for (const color of ['official', 'huaqing', 'qingshan', 'daizi'] as const) {
+      const line = `- [ ] 任务 🎨 ${color}`;
+      expect(parseTaskLine(line).fields.taskColor).toBe(color);
+      expect(parseTaskLine(line).title).toBe('任务');
+      expect(formatTaskLine({ title: '任务', taskColor: color })).toBe(line);
+    }
+
+    const customRaw =
+      '- [ ] 自定义 #Q1 🎨 #AbCdEf 📅 2026-12-20 ⏳ 2026-12-19 ✅ 2026-12-18 ⏱ 30m 📝「说明」 #项目/alpha ^blk';
+    const customParsed = parseTaskLine(customRaw);
+    expect(customParsed.title).toBe('自定义');
+    expect(customParsed.fields.taskColor).toBe('#abcdef');
+    expect(customParsed.fields.quadrant).toBe('Q1');
+    expect(customParsed.fields.dueDate).toBe('2026-12-20');
+    expect(customParsed.fields.scheduledDate).toBe('2026-12-19');
+    expect(customParsed.fields.completedAt).toBe('2026-12-18');
+    expect(customParsed.fields.estimatedMinutes).toBe(30);
+    expect(customParsed.fields.description).toBe('说明');
+    expect(customParsed.fields.projectId).toBe('alpha');
+    expect(customParsed.fields.blockId).toBe('blk');
+    expect(customParsed.fields.tags).toEqual([]);
+    // 未修改时逐字节保持原样（不自动改写已有笔记）
+    expect(updateTaskLine(customRaw, {})).toBe(customRaw);
+
+    // 旧四色重新选择后改写为新格式；清除旧四色也只动对应 token
+    const legacy = '- [ ] 旧任务 #Q2 📅 2026-12-21 🎨 red ⏱ 10m';
+    expect(updateTaskLine(legacy, { taskColor: 'huaqing' })).toBe(
+      legacy.replace('🎨 red', '🎨 huaqing'),
+    );
+    expect(updateTaskLine(legacy, { taskColor: null })).toBe(
+      '- [ ] 旧任务 #Q2 📅 2026-12-21 ⏱ 10m',
+    );
+    expect(updateTaskLine(customRaw, { taskColor: 'daizi' })).toBe(
+      customRaw.replace('🎨 #AbCdEf', '🎨 daizi'),
+    );
+    expect(formatTaskLine({ title: '任务', taskColor: '#AABBCC' })).toBe(
+      '- [ ] 任务 🎨 #aabbcc',
+    );
+  });
+});

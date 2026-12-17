@@ -6,7 +6,7 @@
  * - Cmd/Ctrl+K 打开搜索、Esc 关闭、点遮罩关闭；
  * - 空查询展示前 6 条真实任务，输入按标题子串过滤，无结果显示「没有匹配项」；
  * - 回车取第一条，点击也能选中；选中后跳四象限并真正定位到那一行（不是空 toast）；
- * - 视图跳转面板列出 10 个视图，点击后 `setView`；
+ * - 视图跳转面板列出全部视图，点击后 `setView`；
  * - 日/周/月/年、日历、人生热力图都已是真实视图（空状态占位早被替换）。
  */
 import { afterEach, describe, expect, it } from 'vitest';
@@ -43,7 +43,7 @@ status: active
 };
 
 function createHost(): TendPluginHost & { settings: TendSettings } {
-  const settings = createDefaultSettings();
+  const settings = { ...createDefaultSettings(), lastSeenReleaseNotesVersion: '0.6.7' };
   const listeners = new Set<(next: TendSettings) => void>();
   const host = {
     settings,
@@ -270,7 +270,7 @@ describe('选中结果（F-126）', () => {
 });
 
 describe('视图跳转面板（F-127）', () => {
-  it('列出 10 个视图，点击关闭并真正切视图', async () => {
+  it('列出 13 个视图，点击关闭并真正切视图', async () => {
     const { shell: mounted, root } = await mountShell();
     root.querySelector<HTMLButtonElement>('[data-tend-palette-open]')!.click();
     await flush();
@@ -278,7 +278,7 @@ describe('视图跳转面板（F-127）', () => {
     const panel = searchPanel();
     expect(panel).not.toBeNull();
     const items = [...panel!.querySelectorAll<HTMLElement>('[data-tend-palette-view]')];
-    expect(items).toHaveLength(10);
+    expect(items).toHaveLength(13);
     expect(items.map((item) => item.dataset.tendPaletteView).sort()).toEqual(
       VIEWS.map((view) => view.id).sort(),
     );

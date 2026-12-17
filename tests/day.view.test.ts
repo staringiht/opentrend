@@ -55,7 +55,7 @@ function createHost(overrides: Partial<TendSettings> = {}): TendPluginHost & {
   const listeners = new Set<(next: TendSettings) => void>();
   const saved: TendSettings[] = [];
   const host = {
-    settings: { ...createDefaultSettings(), ...overrides },
+    settings: { ...createDefaultSettings(), lastSeenReleaseNotesVersion: '0.6.7', ...overrides },
     repository: null as never,
     saved,
     getVersion: () => '0.6.7',

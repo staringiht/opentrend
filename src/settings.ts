@@ -25,9 +25,9 @@ export const SKIN_MODES: readonly SkinMode[] = ['follow', 'light', 'dark'] as co
 export const DEFAULT_SKIN_MODE: SkinMode = 'follow';
 
 /** 配色皮肤：官方 B / 花青 / 青杉 / 黛紫。 */
-export type Palette = 'official' | 'huaqing' | 'qingshan' | 'daizi';
+export type Palette = 'official' | 'huaqing' | 'qingshan' | 'daizi' | 'classic';
 
-export const PALETTES: readonly Palette[] = ['official', 'huaqing', 'qingshan', 'daizi'] as const;
+export const PALETTES: readonly Palette[] = ['official', 'huaqing', 'qingshan', 'daizi', 'classic'] as const;
 
 export const DEFAULT_PALETTE: Palette = 'official';
 
@@ -96,6 +96,13 @@ export interface TendSettings {
    * 这是 UI 偏好，落 data.json，不改变任何任务 / 项目文件格式。
    */
   lifetimeStartDate: string;
+  /**
+   * 最近一次已经看过「更新内容说明」弹框的插件版本号；默认空串。
+   *
+   * 每次打开工作台壳时与当前 `getVersion()` 比较：不同就立即写入并保存，
+   * 再自动弹出一次更新说明。空串 / 非字符串统一回落空串。
+   */
+  lastSeenReleaseNotesVersion: string;
 }
 
 /** 默认设置。 */
@@ -116,6 +123,7 @@ export function createDefaultSettings(): TendSettings {
     nickname: '',
     motto: DEFAULT_MOTTO,
     lifetimeStartDate: '',
+    lastSeenReleaseNotesVersion: '',
   };
 }
 
@@ -143,6 +151,12 @@ export function normalizeLifetimeStartDate(value: unknown): string {
   return parseDate(cleaned) ? cleaned : '';
 }
 
+/** 规整「已看过更新说明的版本」：只接受字符串，非字符串回落空串。 */
+export function normalizeLastSeenReleaseNotesVersion(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value.trim();
+}
+
 /** 判断任意值是否是合法皮肤模式。 */
 export function isSkinMode(value: unknown): value is SkinMode {
   return value === 'follow' || value === 'light' || value === 'dark';
@@ -150,7 +164,13 @@ export function isSkinMode(value: unknown): value is SkinMode {
 
 /** 判断任意值是否是合法配色 slug。 */
 export function isPalette(value: unknown): value is Palette {
-  return value === 'official' || value === 'huaqing' || value === 'qingshan' || value === 'daizi';
+  return (
+    value === 'official' ||
+    value === 'huaqing' ||
+    value === 'qingshan' ||
+    value === 'daizi' ||
+    value === 'classic'
+  );
 }
 
 /** 规整配色 slug：缺失 / 非法值一律回落到官方 B。 */
@@ -275,6 +295,9 @@ export function mergeSettings(raw: unknown): TendSettings {
     nickname: normalizeNickname(input.nickname),
     motto: normalizeMotto(input.motto),
     lifetimeStartDate: normalizeLifetimeStartDate(input.lifetimeStartDate),
+    lastSeenReleaseNotesVersion: normalizeLastSeenReleaseNotesVersion(
+      input.lastSeenReleaseNotesVersion,
+    ),
   };
 }
 
@@ -296,6 +319,9 @@ export function serializeSettings(settings: TendSettings): TendSettings {
     nickname: normalizeNickname(settings.nickname),
     motto: normalizeMotto(settings.motto),
     lifetimeStartDate: normalizeLifetimeStartDate(settings.lifetimeStartDate),
+    lastSeenReleaseNotesVersion: normalizeLastSeenReleaseNotesVersion(
+      settings.lastSeenReleaseNotesVersion,
+    ),
   };
 }
 
@@ -322,5 +348,7 @@ export function paletteLabel(palette: Palette): string {
       return t('palette.qingshan');
     case 'daizi':
       return t('palette.daizi');
+    case 'classic':
+      return t('palette.classic');
   }
 }

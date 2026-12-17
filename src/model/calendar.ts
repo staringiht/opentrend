@@ -171,20 +171,26 @@ export function collectCalendarEntries(
 
   for (const task of tasks) {
     const milestone = isMilestone(task);
-    const date = dateOf(task.dueDate) ?? (milestone ? dateOf(task.scheduledDate) : undefined);
-    if (!date) continue;
-    entries.push({
-      id: `task:${task.filePath}:${task.line}`,
-      kind: milestone ? 'milestone' : 'task',
-      title: task.title || t('calendar.task.untitled'),
-      date,
-      time: null,
-      done: task.status === 'done',
-      filePath: task.filePath,
-      line: task.line,
-      projectId: task.projectId,
-      quadrant: task.quadrant,
-    });
+    // 截止日 📅、计划日 ⏳、完成日 ✅ 都参与日历聚合；同一任务同一天只出现一次。
+    const dates = new Set<string>();
+    for (const value of [task.dueDate, task.scheduledDate, task.completedAt]) {
+      const date = dateOf(value);
+      if (date) dates.add(date);
+    }
+    for (const date of dates) {
+      entries.push({
+        id: `task:${task.filePath}:${task.line}`,
+        kind: milestone ? 'milestone' : 'task',
+        title: task.title || t('calendar.task.untitled'),
+        date,
+        time: null,
+        done: task.status === 'done',
+        filePath: task.filePath,
+        line: task.line,
+        projectId: task.projectId,
+        quadrant: task.quadrant,
+      });
+    }
   }
 
   for (const note of notes) {
@@ -336,13 +342,11 @@ export function weekdayOfDate(value: string): string {
   return WEEKDAYS_SUN_FIRST[weekdayOf(value)] ?? '';
 }
 
-/** 日模式标题：`11月12日 周四`。 */
+/** 日模式标题：`2026-11-12 周四`。 */
 export function formatDayTitle(date: string): string {
-  const parts = parseDate(date);
-  if (!parts) return date;
+  if (!parseDate(date)) return date;
   return t('calendar.dayTitle', {
-    month: monthLabel(parts.month - 1),
-    day: parts.day,
+    date,
     weekday: weekdayOfDate(date),
   });
 }

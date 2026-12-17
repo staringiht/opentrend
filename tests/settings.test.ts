@@ -37,6 +37,7 @@ describe('settings: 默认值与合并', () => {
       nickname: '',
       motto: DEFAULT_MOTTO,
       lifetimeStartDate: '',
+      lastSeenReleaseNotesVersion: '',
     });
     expect(createDefaultSettings()).toEqual(settings);
     expect(DEFAULT_SKIN_MODE).toBe('follow');
@@ -168,6 +169,7 @@ describe('settings: 默认值与合并', () => {
         'nickname',
         'motto',
         'lifetimeStartDate',
+        'lastSeenReleaseNotesVersion',
       ].sort(),
     );
     expect(serialized.rootFolder).toBe('Tend');
@@ -191,6 +193,19 @@ describe('settings: 默认值与合并', () => {
       .toMatchObject({ lifetimeStartDate: '2021-02-03' });
   });
 
+  it('已看更新内容说明版本：默认空串，字符串保留，非字符串回落空串', () => {
+    expect(createDefaultSettings().lastSeenReleaseNotesVersion).toBe('');
+    expect(mergeSettings({ lastSeenReleaseNotesVersion: '0.7.1' }).lastSeenReleaseNotesVersion).toBe(
+      '0.7.1',
+    );
+    expect(mergeSettings({ lastSeenReleaseNotesVersion: 42 }).lastSeenReleaseNotesVersion).toBe('');
+    expect(mergeSettings({ lastSeenReleaseNotesVersion: null }).lastSeenReleaseNotesVersion).toBe('');
+    expect(
+      serializeSettings({ ...createDefaultSettings(), lastSeenReleaseNotesVersion: ' 0.7.1 ' })
+        .lastSeenReleaseNotesVersion,
+    ).toBe('0.7.1');
+  });
+
   it('模式/状态的类型守卫', () => {
     for (const mode of ['follow', 'light', 'dark']) expect(isSkinMode(mode)).toBe(true);
     expect(isSkinMode('system')).toBe(false);
@@ -200,13 +215,14 @@ describe('settings: 默认值与合并', () => {
 });
 
 describe('settings: 配色皮肤', () => {
-  it('四个合法 slug、默认官方 B、标签固定', () => {
-    expect(PALETTES).toEqual(['official', 'huaqing', 'qingshan', 'daizi']);
+  it('五个合法 slug、默认官方 B、标签固定（classic 不叫 Operon）', () => {
+    expect(PALETTES).toEqual(['official', 'huaqing', 'qingshan', 'daizi', 'classic']);
     expect(PALETTES.map((slug) => paletteLabel(slug))).toEqual([
       '官方 B',
       '花青',
       '青杉',
       '黛紫',
+      'classic',
     ]);
     expect(createDefaultSettings().palette).toBe('official');
     for (const slug of PALETTES) {
@@ -226,6 +242,7 @@ describe('settings: 配色皮肤', () => {
     expect(mergeSettings({ palette: 'huaqing' }).palette).toBe('huaqing');
     expect(mergeSettings({ palette: 'qingshan' }).palette).toBe('qingshan');
     expect(mergeSettings({ palette: 'daizi' }).palette).toBe('daizi');
+    expect(mergeSettings({ palette: 'classic' }).palette).toBe('classic');
   });
 
   it('serializeSettings / mergeSettings 往返保留 slug', () => {

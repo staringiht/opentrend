@@ -130,7 +130,7 @@ async function mountGoals(
 
   container = createDiv();
   document.body.appendChild(container);
-  const settings = createDefaultSettings();
+  const settings = { ...createDefaultSettings(), lastSeenReleaseNotesVersion: '0.6.7' };
   const listeners = new Set<(next: typeof settings) => void>();
   const host = {
     settings,

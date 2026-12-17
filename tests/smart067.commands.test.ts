@@ -29,7 +29,7 @@ afterEach(() => {
 
 function hostFor(repository: TendRepository): TendPluginHost {
   return {
-    settings: createDefaultSettings(),
+    settings: { ...createDefaultSettings(), lastSeenReleaseNotesVersion: '0.6.7' },
     repository,
     getVersion: () => '0.6.7',
     getStorageLabel: () => '存储：Tend',

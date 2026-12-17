@@ -158,6 +158,22 @@ describe('12 种语言字典完整性', () => {
     }
   });
 
+  it('自定义任务类型文案键在 12 种语言都齐全且非空', () => {
+    const keys: MessageKey[] = [
+      'editor.taskType',
+      'editor.taskTypePlaceholder',
+      'editor.taskTypeNone',
+      'editor.taskTypeCustom',
+      'editor.taskTypeHint',
+    ];
+    for (const lang of ALL_LANGUAGES) {
+      for (const key of keys) {
+        expect(DICTIONARIES[lang][key].trim(), `${lang}:${key}`).not.toBe('');
+        expect(DICTIONARIES[lang][key], `${lang}:${key}`).not.toMatch(/[\r\n]/);
+      }
+    }
+  });
+
   it('按语言取词，并替换占位符', () => {
     expect(t('view.home.title', undefined, 'zh')).toBe('首页');
     expect(t('view.home.title', undefined, 'en')).toBe('Home');

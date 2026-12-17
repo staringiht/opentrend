@@ -14,29 +14,32 @@ import {
 import { VIEW_RENDERERS, getRenderer } from '../src/views';
 
 /**
- * 骨架侧验收：路由表 10 个视图全部注册、分组覆盖完整、未知 id 安全回落。
+ * 骨架侧验收：路由表全部视图注册、分组覆盖完整、未知 id 安全回落。
  * 这里只做纯数据断言；实际切换行为见 shell.test.ts。
  */
 describe('router: 路由表', () => {
-  it('恰好注册 10 个视图，id 唯一', () => {
-    expect(VIEWS).toHaveLength(10);
+  it('恰好注册 13 个视图，id 唯一', () => {
+    expect(VIEWS).toHaveLength(13);
     const ids = VIEWS.map((view) => view.id);
-    expect(new Set(ids).size).toBe(10);
+    expect(new Set(ids).size).toBe(13);
     expect(ids).toEqual([
       'home',
+      'dashboard',
       'todo',
       'day',
       'week',
       'month',
       'year',
+      'table',
       'project',
       'recur',
+      'gantt',
       'calendar',
       'life',
     ]);
   });
 
-  it('10 个视图都有渲染器（路由表与渲染表一一对应）', () => {
+  it('13 个视图都有渲染器（路由表与渲染表一一对应）', () => {
     const rendererIds = Object.keys(VIEW_RENDERERS).sort();
     const viewIds = VIEWS.map((view) => view.id).sort();
     expect(rendererIds).toEqual(viewIds);
@@ -67,8 +70,17 @@ describe('router: 路由表', () => {
       }
     }
     expect(indexOf('home')).toBe(0);
-    expect(indexOf('life')).toBe(9);
-    expect(indexOf('project')).toBe(6);
+    expect(indexOf('dashboard')).toBe(1);
+    expect(indexOf('todo')).toBe(2);
+    expect(indexOf('life')).toBe(12);
+    expect(indexOf('project')).toBe(8);
+    expect(indexOf('table')).toBe(7);
+    expect(indexOf('gantt')).toBe(10);
+    expect(NAV_GROUPS.find((group) => group.id === 'main')?.views).toEqual([
+      'home',
+      'dashboard',
+      'todo',
+    ]);
   });
 
   it('未知 / 空 / 非字符串视图 id 回落到默认视图', () => {

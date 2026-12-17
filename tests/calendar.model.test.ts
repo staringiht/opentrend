@@ -58,13 +58,13 @@ describe('三源聚合（F-61 / 验收：三类条目都能出现）', () => {
     const entries = collectCalendarEntries(tasks, notes);
 
     expect(entries.map((entry) => entry.title).sort()).toEqual(
-      ['一张便签', '普通任务', '里程碑', '计划日里程碑'].sort(),
+      ['一张便签', '普通任务', '里程碑', '计划日里程碑', '只有计划日'].sort(),
     );
     expect(new Set(entries.map((entry) => entry.kind))).toEqual(
       new Set(['task', 'note', 'milestone']),
     );
     const counts = countByKind(entries);
-    expect(counts).toEqual({ task: 1, note: 1, milestone: 2, total: 4 });
+    expect(counts).toEqual({ task: 2, note: 1, milestone: 2, total: 5 });
   });
 
   it('无日期的任务、无合法 date 的便签都不进日历', () => {
@@ -75,16 +75,27 @@ describe('三源聚合（F-61 / 验收：三类条目都能出现）', () => {
     expect(entries).toHaveLength(0);
   });
 
-  it('里程碑日期优先 📅，没有时才用 ⏳；普通任务只认 📅', () => {
+  it('普通任务与里程碑都纳入 📅 / ⏳ / ✅；同一天多字段重合只出现一次', () => {
     const entries = collectCalendarEntries(
       [
         task({ id: 'm', title: '里程碑', dueDate: '2026-11-12', scheduledDate: '2026-11-13', tags: ['里程碑'] }),
         task({ id: 'p', title: '只有计划日', scheduledDate: '2026-11-14' }),
+        task({ id: 's', title: '同一天重合', dueDate: '2026-11-14', scheduledDate: '2026-11-14' }),
+        task({ id: 'd', title: '已完成任务', status: 'done', completedAt: '2026-11-15' }),
       ],
       [],
     );
-    expect(entries).toHaveLength(1);
-    expect(entries[0].date).toBe('2026-11-12');
+    expect(entries.filter((entry) => entry.title === '里程碑').map((entry) => entry.date)).toEqual([
+      '2026-11-12',
+      '2026-11-13',
+    ]);
+    expect(entries.filter((entry) => entry.title === '只有计划日').map((entry) => entry.date)).toEqual([
+      '2026-11-14',
+    ]);
+    expect(entries.filter((entry) => entry.title === '同一天重合')).toHaveLength(1);
+    const done = entries.filter((entry) => entry.title === '已完成任务');
+    expect(done).toHaveLength(1);
+    expect(done[0]).toMatchObject({ date: '2026-11-15', done: true, kind: 'task' });
   });
 
   it('便签标题取正文第一行非空文字', () => {
@@ -222,9 +233,9 @@ describe('日模式时间块（F-64）', () => {
     expect(day.isToday).toBe(false);
   });
 
-  it('日期标题按真实星期计算', () => {
-    expect(formatDayTitle('2026-11-11')).toBe('11月11日 周三');
-    expect(formatDayTitle('2026-11-12')).toBe('11月12日 周四');
+  it('日期标题按真实星期计算并显示完整日期', () => {
+    expect(formatDayTitle('2026-11-11')).toBe('2026-11-11 周三');
+    expect(formatDayTitle('2026-11-12')).toBe('2026-11-12 周四');
   });
 });
 

@@ -35,11 +35,23 @@ export const SKIN_ICONS: Record<'follow' | 'light' | 'dark', string> = {
   dark: svg('<path d="M20.4 14.6A8.6 8.6 0 0 1 9.4 3.6a8.6 8.6 0 1 0 11 11z"/>'),
 };
 
+/** 「探索」菜单里的更新内容说明图标（带星标的文档）。 */
+export const RELEASE_NOTES_ICON = svg(
+  '<path d="M6.4 3.8h8.2l3 3v13.4H6.4z"/><path d="M14.6 3.8v3h3"/>' +
+    '<path d="M9 11.4h6M9 14.8h4.4"/><path d="M17.6 14.4l.9 2 2 .9-2 .9-.9 2-.9-2-2-.9 2-.9z"/>',
+);
+
 /** 各视图在导航项里的图标。 */
 export const VIEW_ICONS: Record<ViewId, string> = {
   home: svg(
     '<rect x="4.2" y="3.4" width="15.6" height="17.2" rx="3.4" fill="currentColor" fill-opacity=".10"/>' +
       '<path d="M8 8.2h8M8 12h8M8 15.8h4.6"/>',
+  ),
+  dashboard: svg(
+    '<rect x="3.4" y="4.6" width="7.4" height="6.2" rx="1.8" fill="currentColor" fill-opacity=".16"/>' +
+      '<rect x="13.2" y="4.6" width="7.4" height="6.2" rx="1.8"/>' +
+      '<rect x="3.4" y="13.2" width="7.4" height="6.2" rx="1.8"/>' +
+      '<rect x="13.2" y="13.2" width="7.4" height="6.2" rx="1.8" fill="currentColor" fill-opacity=".16"/>',
   ),
   todo: svg(
     '<rect x="3.4" y="3.4" width="7.4" height="7.4" rx="2.2" fill="currentColor" fill-opacity=".12"/>' +
@@ -73,6 +85,14 @@ export const VIEW_ICONS: Record<ViewId, string> = {
   recur: svg(
     '<path d="M4.6 12a7.4 7.4 0 0 1 12.4-5.4"/><path d="M17.6 3.6v4h-4"/>' +
       '<path d="M19.4 12a7.4 7.4 0 0 1-12.4 5.4"/><path d="M6.4 20.4v-4h4"/>',
+  ),
+  table: svg(
+    '<rect x="3.4" y="4.6" width="17.2" height="14.8" rx="2.4" fill="currentColor" fill-opacity=".10"/>' +
+      '<path d="M3.4 9.2h17.2M9.4 9.2v10.2M9.4 14.2h11.2"/>',
+  ),
+  gantt: svg(
+    '<path d="M4 6.4h9" stroke-width="3"/><path d="M7 12h11" stroke-width="3" opacity=".7"/>' +
+      '<path d="M5 17.6h7" stroke-width="3" opacity=".45"/>',
   ),
   calendar: svg(
     '<rect x="3.4" y="4.6" width="17.2" height="15.4" rx="3.2" fill="currentColor" fill-opacity=".10"/>' +

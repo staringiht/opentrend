@@ -16,7 +16,9 @@
  *   🔁 recurrence · ⏱ estimate
  * Tend 自有：`#Q1`–`#Q4` 象限、`#项目/<slug>` 项目标签。
  */
-import type { Quadrant, TaskPriority, TaskResult, TaskStatus } from '../model/types';
+import type { Quadrant, Task, TaskColor, TaskPriority, TaskResult, TaskStatus } from '../model/types';
+import { normalizeTaskColor } from '../model/types';
+import { TASK_ICON_IDS, isTaskIconId } from '../model/taskIcons';
 import { resultFromTagName, resultTagName } from '../model/result';
 
 /** token 种类。 */
@@ -32,7 +34,10 @@ export type TaskTokenKind =
   | 'priority'
   | 'recurrence'
   | 'description'
-  | 'linkedNote';
+  | 'linkedNote'
+  | 'taskColor'
+  | 'taskIcon'
+  | 'taskType';
 
 /** 行内 token：保留绝对区间，更新时只替换 value 区间。 */
 export interface TaskToken {
@@ -90,6 +95,12 @@ export interface ParsedTaskFields {
   description?: string;
   /** 关联笔记的 wikilink 目标（不含外层 `[[ ]]`）。 */
   linkedNote?: string;
+  /** 任务颜色（`🎨 official|huaqing|qingshan|daizi|#rrggbb`，兼容旧四色）。 */
+  taskColor?: TaskColor;
+  /** 任务 icon id（`🧩 flag` 等）。 */
+  taskIcon?: string;
+  /** 任务类型自定义标签（`🏷️ <label>`）；缺省表示未设置。 */
+  taskType?: string;
   /** 任务结果（`#结果/顺利` 等）。 */
   result?: TaskResult;
   tags: string[];
@@ -142,6 +153,9 @@ export interface TaskLinePatch {
   recurrence?: string | null;
   description?: string | null;
   linkedNote?: string | null;
+  taskColor?: TaskColor | null;
+  taskIcon?: string | null;
+  taskType?: string | null;
   result?: TaskResult | null;
   tags?: string[];
   blockId?: string | null;
@@ -165,6 +179,9 @@ export interface TaskLineSpec {
   recurrence?: string;
   description?: string;
   linkedNote?: string;
+  taskColor?: TaskColor;
+  taskIcon?: string;
+  taskType?: string;
   tags?: string[];
   result?: TaskResult;
   blockId?: string;
@@ -182,6 +199,46 @@ const DATE_TOKEN_DEFS: ReadonlyArray<{ kind: TaskTokenKind; emoji: string }> = [
 ];
 
 const ESTIMATE_RE = /⏱\uFE0F?\s*(\d+(?:\.\d+)?)(?:\s*(m|min|mins|h|hr|hrs|hour|hours|d|day|days))?\b/i;
+
+/** 任务颜色 token：四套皮肤 / 自定义 `#rrggbb` / 旧四色。 */
+const TASK_COLOR_RE =
+  /🎨\uFE0F?\s*(official|huaqing|qingshan|daizi|blue|red|orange|gray|#[0-9a-fA-F]{6})(?![A-Za-z0-9_-])/g;
+
+/** 任务 icon token：`🧩 <iconId>`；只认固定集合里的 id。 */
+const TASK_ICON_RE = new RegExp(
+  `🧩\\uFE0F?\\s*(${TASK_ICON_IDS.map(escapeRegExp).sort((a, b) => b.length - a.length).join('|')})(?![A-Za-z0-9_-])`,
+  'g',
+);
+
+/**
+ * 任务类型 token：`🏷️ <label>`。
+ *
+ * 标签按「单 token」规则存储（不包含空白），因此中文 / 英文 / 数字 / 标点都能
+ * 在任意位置被逐字节精准 round-trip；emoji 后必须至少有一个空白，避免把标题里
+ * 随手写的 `🏷️贴纸` 误当成类型 token。
+ */
+const TASK_TYPE_RE = /🏷\uFE0F?[ \t]+([^\s]+)/g;
+
+/** 清理自定义任务类型标签：trim、去换行，内部空白折叠为 `-`（单 token）。 */
+export function sanitizeTaskType(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.replace(/[\r\n\t]+/g, ' ').trim();
+  if (!trimmed) return undefined;
+  const token = trimmed.replace(/\s+/g, '-');
+  return token || undefined;
+}
+
+/** 收集当前任务中已使用的非空自定义类型标签（去重排序）。 */
+export function collectTaskTypes(
+  tasks: readonly Pick<Task, 'taskType'>[],
+): string[] {
+  const found = new Set<string>();
+  for (const task of tasks) {
+    const type = sanitizeTaskType(task.taskType);
+    if (type) found.add(type);
+  }
+  return [...found].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
+}
 
 /**
  * 任务描述 token：`📝「…」`。
@@ -425,6 +482,11 @@ export function formatTaskLine(spec: TaskLineSpec): string {
   const parts: string[] = [];
   const title = sanitizeTitle(spec.title ?? '');
   if (title) parts.push(title);
+  const taskColor = normalizeTaskColor(spec.taskColor);
+  if (taskColor) parts.push(`🎨 ${taskColor}`);
+  if (spec.taskIcon && isTaskIconId(spec.taskIcon)) parts.push(`🧩 ${spec.taskIcon}`);
+  const taskType = sanitizeTaskType(spec.taskType);
+  if (taskType) parts.push(`🏷️ ${taskType}`);
   if (spec.estimatedMinutes !== undefined && spec.estimatedMinutes !== null) {
     parts.push(`⏱ ${formatEstimate(spec.estimatedMinutes)}`);
   }
@@ -493,7 +555,30 @@ export function parseTaskLine(raw: string): ParsedTaskLine {
   // 找到后连同链接、代码、HTML 一起遮罩，描述正文里的任务语法就不会再被解析。
   const descriptionSpans = findDescriptionSpans(raw, bodyStart, raw.length);
   const linkedNoteSpans = findLinkedNoteSpans(raw, bodyStart, raw.length, descriptionSpans);
-  const protectedSpans = [...descriptionSpans, ...linkedNoteSpans];
+  const baseProtected = [...descriptionSpans, ...linkedNoteSpans];
+  const typeMasked = maskNonText(
+    raw,
+    baseProtected.map((span) => [span.start, span.end] as [number, number]),
+  );
+  const taskTypeSpans: ProtectedSpan[] = [];
+  TASK_TYPE_RE.lastIndex = 0;
+  for (const found of typeMasked.matchAll(TASK_TYPE_RE)) {
+    if (found.index === undefined) continue;
+    const tokenStart = found.index;
+    const label = found[1] ?? '';
+    if (!label) continue;
+    const tokenEnd = tokenStart + found[0].length;
+    if (tokenStart < bodyStart || tokenEnd > raw.length) continue;
+    const valueStart = tokenEnd - label.length;
+    taskTypeSpans.push({
+      start: tokenStart,
+      end: tokenEnd,
+      valueStart,
+      valueEnd: tokenEnd,
+      value: label,
+    });
+  }
+  const protectedSpans = [...baseProtected, ...taskTypeSpans];
   const masked = maskNonText(
     raw,
     protectedSpans.map((span) => [span.start, span.end] as [number, number]),
@@ -583,6 +668,18 @@ export function parseTaskLine(raw: string): ParsedTaskLine {
       valueEnd: span.valueEnd,
     });
   }
+  for (const span of taskTypeSpans) {
+    if (span.start < bodyStart || span.end > scanEnd) continue;
+    tokens.push({
+      kind: 'taskType',
+      start: span.start,
+      end: span.end,
+      raw: raw.slice(span.start, span.end),
+      value: span.value,
+      valueStart: span.valueStart,
+      valueEnd: span.valueEnd,
+    });
+  }
 
   /** token 是否与循环规则区间重叠（循环规则优先，其它 token 不能切进去）。 */
   const insideRecurrence = (start: number, end: number): boolean =>
@@ -629,6 +726,47 @@ export function parseTaskLine(raw: string): ParsedTaskLine {
       end: valueEnd,
       raw: raw.slice(tokenStart, valueEnd),
       value: String(minutes),
+      valueStart,
+      valueEnd,
+    });
+  }
+
+  // ---- 任务颜色 / 任务 icon ----
+  for (const found of masked.matchAll(TASK_COLOR_RE)) {
+    if (found.index === undefined) continue;
+    const tokenStart = found.index;
+    if (tokenStart < bodyStart || tokenStart >= tokenRegionEnd) continue;
+    const color = found[1] ?? '';
+    const normalized = normalizeTaskColor(color);
+    if (!normalized) continue;
+    const valueStart = tokenStart + found[0].lastIndexOf(color);
+    const valueEnd = valueStart + color.length;
+    if (valueEnd > tokenRegionEnd || insideRecurrence(tokenStart, valueEnd)) continue;
+    tokens.push({
+      kind: 'taskColor',
+      start: tokenStart,
+      end: valueEnd,
+      raw: raw.slice(tokenStart, valueEnd),
+      value: normalized,
+      valueStart,
+      valueEnd,
+    });
+  }
+  for (const found of masked.matchAll(TASK_ICON_RE)) {
+    if (found.index === undefined) continue;
+    const tokenStart = found.index;
+    if (tokenStart < bodyStart || tokenStart >= tokenRegionEnd) continue;
+    const icon = found[1] ?? '';
+    if (!isTaskIconId(icon)) continue;
+    const valueStart = tokenStart + found[0].lastIndexOf(icon);
+    const valueEnd = valueStart + icon.length;
+    if (valueEnd > tokenRegionEnd || insideRecurrence(tokenStart, valueEnd)) continue;
+    tokens.push({
+      kind: 'taskIcon',
+      start: tokenStart,
+      end: valueEnd,
+      raw: raw.slice(tokenStart, valueEnd),
+      value: icon,
       valueStart,
       valueEnd,
     });
@@ -770,6 +908,16 @@ export function parseTaskLine(raw: string): ParsedTaskLine {
   if (description && description.value.trim() !== '') fields.description = description.value;
   const linkedNote = take('linkedNote');
   if (linkedNote) fields.linkedNote = linkedNote.value;
+  const taskColor = take('taskColor');
+  const normalizedTaskColor = normalizeTaskColor(taskColor?.value);
+  if (normalizedTaskColor) fields.taskColor = normalizedTaskColor;
+  const taskIcon = take('taskIcon');
+  if (taskIcon && isTaskIconId(taskIcon.value)) fields.taskIcon = taskIcon.value;
+  const taskType = take('taskType');
+  if (taskType) {
+    const normalized = sanitizeTaskType(taskType.value);
+    if (normalized) fields.taskType = normalized;
+  }
   if (recurrenceToken) fields.recurrence = recurrenceToken.value;
 
   return {
@@ -1106,6 +1254,49 @@ function setLinkedNote(raw: string, linkedNote: string | null | undefined): stri
   return applyEdits(raw, edits);
 }
 
+function setTaskColor(raw: string, color: TaskColor | null | undefined): string {
+  if (color === undefined) return raw;
+  const parsed = parseTaskLine(raw);
+  const token = findToken(parsed, 'taskColor');
+  const next = color !== null ? normalizeTaskColor(color) ?? null : null;
+  if (!next) {
+    if (!token) return raw;
+    const range = tokenRemovalRange(parsed, token);
+    return raw.slice(0, range.start) + raw.slice(range.end);
+  }
+  if (token) return replaceTokenValue(raw, token, next);
+  return insertToken(raw, parsed, `🎨 ${next}`);
+}
+
+function setTaskIcon(raw: string, icon: string | null | undefined): string {
+  if (icon === undefined) return raw;
+  const parsed = parseTaskLine(raw);
+  const token = findToken(parsed, 'taskIcon');
+  const next = icon !== null && isTaskIconId(icon) ? icon : null;
+  if (!next) {
+    if (!token) return raw;
+    const range = tokenRemovalRange(parsed, token);
+    return raw.slice(0, range.start) + raw.slice(range.end);
+  }
+  if (token) return replaceTokenValue(raw, token, next);
+  return insertToken(raw, parsed, `🧩 ${next}`);
+}
+
+function setTaskType(raw: string, taskType: string | null | undefined): string {
+  if (taskType === undefined) return raw;
+  const parsed = parseTaskLine(raw);
+  const tokens = tokensOfKind(parsed, 'taskType');
+  const next = taskType === null ? undefined : sanitizeTaskType(taskType);
+  if (!next) return removeTokens(raw, parsed, tokens);
+  if (!tokens.length) return insertToken(raw, parsed, `🏷️ ${next}`);
+  const [first, ...rest] = tokens;
+  const edits = [
+    { start: first.valueStart, end: first.valueEnd, text: next },
+    ...rest.map((token) => ({ ...tokenRemovalRange(parsed, token), text: '' })),
+  ];
+  return applyEdits(raw, edits);
+}
+
 function setBlockId(raw: string, blockId: string | null | undefined): string {
   if (blockId === undefined) return raw;
   const parsed = parseTaskLine(raw);
@@ -1188,6 +1379,9 @@ export function applyTaskPatch(parsedOrRaw: ParsedTaskLine | string, patch: Task
   raw = setRecurrence(raw, patch.recurrence);
   raw = setDescription(raw, patch.description);
   raw = setLinkedNote(raw, patch.linkedNote);
+  raw = setTaskColor(raw, patch.taskColor);
+  raw = setTaskIcon(raw, patch.taskIcon);
+  raw = setTaskType(raw, patch.taskType);
   raw = setResult(raw, patch.result);
   if (patch.tags !== undefined) raw = setTags(raw, patch.tags);
   raw = setBlockId(raw, patch.blockId);

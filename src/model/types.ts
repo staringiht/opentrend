@@ -24,6 +24,84 @@ export type TaskCategory = 'task' | 'plan';
 /** 优先级，沿用 Tasks 插件的四档。 */
 export type TaskPriority = 'highest' | 'high' | 'medium' | 'low' | 'lowest';
 
+/** 任务可选的四套皮肤色：按皮肤身份存储，显示时跟随当前浅色 / 深色。 */
+export type TaskSkinColor = 'official' | 'huaqing' | 'qingshan' | 'daizi';
+
+/** 旧版任务颜色：仍可解析与显示，但不再出现在选择器里。 */
+export type LegacyTaskColor = 'blue' | 'red' | 'orange' | 'gray';
+
+/** 任务颜色：皮肤身份、自定义 `#rrggbb`，或旧的蓝 / 红 / 橙 / 灰。 */
+export type TaskColor = TaskSkinColor | LegacyTaskColor | `#${string}`;
+
+/** 选择器里可选的颜色（四套皮肤；classic 不参与任务颜色）。 */
+export const TASK_COLOR_IDS: readonly TaskSkinColor[] = [
+  'official',
+  'huaqing',
+  'qingshan',
+  'daizi',
+] as const;
+
+/** 旧版四色，仅用于兼容解析与按原色显示。 */
+export const LEGACY_TASK_COLOR_IDS: readonly LegacyTaskColor[] = [
+  'blue',
+  'red',
+  'orange',
+  'gray',
+] as const;
+
+/** 四套皮肤在浅色 / 深色模式下的强调色。 */
+export const TASK_COLOR_ACCENTS: Record<TaskSkinColor, { light: string; dark: string }> = {
+  official: { light: '#c2410c', dark: '#e08a62' },
+  huaqing: { light: '#1f5a86', dark: '#7eadd0' },
+  qingshan: { light: '#14665c', dark: '#6fbfb4' },
+  daizi: { light: '#3f84a8', dark: '#3f84a8' },
+};
+
+/** 旧版四色固定显示值。 */
+export const LEGACY_TASK_COLOR_HEX: Record<LegacyTaskColor, string> = {
+  blue: '#3f84a8',
+  red: '#e41a1b',
+  orange: '#ff7124',
+  gray: '#787878',
+};
+
+/** 浅色模式下的静态颜色表（含旧四色）；保留导出方便兼容。 */
+export const TASK_COLOR_HEX: Record<TaskSkinColor | LegacyTaskColor, string> = {
+  official: TASK_COLOR_ACCENTS.official.light,
+  huaqing: TASK_COLOR_ACCENTS.huaqing.light,
+  qingshan: TASK_COLOR_ACCENTS.qingshan.light,
+  daizi: TASK_COLOR_ACCENTS.daizi.light,
+  ...LEGACY_TASK_COLOR_HEX,
+};
+
+export function isTaskSkinColor(value: unknown): value is TaskSkinColor {
+  return (
+    value === 'official' || value === 'huaqing' || value === 'qingshan' || value === 'daizi'
+  );
+}
+
+export function isLegacyTaskColor(value: unknown): value is LegacyTaskColor {
+  return value === 'blue' || value === 'red' || value === 'orange' || value === 'gray';
+}
+
+export function isHexTaskColor(value: unknown): value is `#${string}` {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+}
+
+/** 判断是否是合法任务颜色（皮肤色 / 旧四色 / `#rrggbb` 自定义色）。 */
+export function isTaskColor(value: unknown): value is TaskColor {
+  return isTaskSkinColor(value) || isLegacyTaskColor(value) || isHexTaskColor(value);
+}
+
+/** 规整任务颜色：自定义十六进制统一小写，非法值回 undefined。 */
+export function normalizeTaskColor(value: unknown): TaskColor | undefined {
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  if (isTaskSkinColor(text) || isLegacyTaskColor(text)) return text;
+  if (isHexTaskColor(text)) return text.toLowerCase() as `#${string}`;
+  return undefined;
+}
+
 /** 任务结果，用于日待办的结果记录（PRD §6.3）。 */
 export type TaskResult = 'smooth' | 'done' | 'partial' | 'undecided';
 
@@ -98,6 +176,12 @@ export interface Task {
   description?: string;
   /** 关联笔记的 wikilink 目标（不含外层 `[[ ]]`）；本版只关联 1 篇。 */
   linkedNote?: string;
+  /** 任务颜色；缺省不画任务名前的彩色竖线。 */
+  taskColor?: TaskColor;
+  /** 任务 icon 的 id；缺省不显示图标。 */
+  taskIcon?: string;
+  /** 任务类型：用户自定义标签（如「工作」「调研」）；缺省为空，不写 token。 */
+  taskType?: string;
   /** 结果记录。 */
   result?: TaskResult;
   /** 除保留标签外的其他标签。 */

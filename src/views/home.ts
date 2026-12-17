@@ -11,6 +11,7 @@ import { setIcon, setIconText, createDivIn, createElIn, createSpanIn } from '../
 import { t } from '../i18n';
 import type { ViewRenderer } from './types';
 import type { Note, Task } from '../model/types';
+import { takeHomeNoteJump } from '../model/jumpIntent';
 import {
   DAY_HEIGHT,
   NOTE_COLORS,
@@ -51,6 +52,8 @@ const TRASH_ICON =
 /** 渲染首页。 */
 export const render: ViewRenderer = (container, ctx) => {
   const doc = container.ownerDocument;
+  let pendingNoteId = takeHomeNoteJump();
+  let noteLocateTimer: number | null = null;
   const state = {
     notes: [] as Note[],
     tasks: [] as Task[],
@@ -212,6 +215,7 @@ export const render: ViewRenderer = (container, ctx) => {
       state.notes = notes;
       state.tasks = tasks;
       paintAll();
+      locatePendingNote();
       if (!state.scrolled) {
         state.scrolled = true;
         // 打开首页时把视口挪到当前时间附近，省得每次手动滚
@@ -222,6 +226,24 @@ export const render: ViewRenderer = (container, ctx) => {
       ctx.toast.show(t('home.loadFailed', { error: (error as Error).message }));
     }
   };
+
+  // ---- Dashboard 双击便签跳转：让目标便签可见 ----
+  function locatePendingNote(): void {
+    if (!pendingNoteId) return;
+    const id = pendingNoteId;
+    pendingNoteId = null;
+    const card = [...root.querySelectorAll<HTMLElement>('[data-tend-note]')].find(
+      (item) => item.getAttribute('data-tend-note') === id,
+    );
+    if (!card) return;
+    card.scrollIntoView?.({ block: 'center' });
+    card.classList.add('tend-note-located');
+    if (noteLocateTimer !== null) window.clearTimeout(noteLocateTimer);
+    noteLocateTimer = window.setTimeout(() => {
+      noteLocateTimer = null;
+      card.classList.remove('tend-note-located');
+    }, 2000);
+  }
 
   // ---- 便签卡 ----
 
@@ -546,6 +568,10 @@ export const render: ViewRenderer = (container, ctx) => {
 
   ctx.onDispose(() => {
     state.disposed = true;
+    if (noteLocateTimer !== null) {
+      window.clearTimeout(noteLocateTimer);
+      noteLocateTimer = null;
+    }
     unsubscribeRepository();
     unsubscribeClock();
     unsubscribeSettings();

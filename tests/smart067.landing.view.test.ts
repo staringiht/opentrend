@@ -15,7 +15,7 @@ const INBOX = 'Tend/收件箱.md';
 
 function createHost(landing: (date: string) => TaskLanding): TendPluginHost {
   return {
-    settings: createDefaultSettings(),
+    settings: { ...createDefaultSettings(), lastSeenReleaseNotesVersion: '0.6.7' },
     repository: null as never,
     getVersion: () => '0.6.7',
     getStorageLabel: () => '存储：Tend',

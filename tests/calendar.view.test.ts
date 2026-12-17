@@ -60,7 +60,7 @@ const NOTE_B = noteFile(TODAY, '15:30', 45, '下午的便签');
 const NOTE_C = noteFile('2026-11-12', '10:00', 30, '明天的便签');
 
 function createHost(): TendPluginHost & { settings: TendSettings } {
-  const settings = { ...createDefaultSettings() };
+  const settings = { ...createDefaultSettings(), lastSeenReleaseNotesVersion: '0.6.7' };
   const listeners = new Set<(next: TendSettings) => void>();
   const host = {
     settings,
@@ -186,7 +186,12 @@ describe('三源聚合渲染（F-61 / 验收）', () => {
       ),
     ).toContain('十一号的任务');
 
-    // 页头只剩标题 + 月/周/日分段；不再有标题下的小字 / 图例 / 今天按钮。
+    // 页头明确可见显示日期 / 范围，而不只是 aria-label / data 属性。
+    expect(
+      root.querySelector('[data-tend-calendar-daterange]')?.textContent,
+    ).toBe('2026-11-11 周三 · 今天');
+
+    // 页头不再有旧的小字 / 标题图标 / 今天按钮。
     expect(root.querySelector('.tend-calendar-sub')).toBeNull();
     expect(root.querySelector('.tend-calendar-titleico')).toBeNull();
     expect(root.querySelector('[data-tend-calendar-today]')).toBeNull();
@@ -227,6 +232,9 @@ describe('月/周/日切换（F-61）', () => {
     expect(root.querySelector('.tend-calendar')!.getAttribute('data-tend-calendar-view')).toBe(
       `day:${TODAY}`,
     );
+    expect(root.querySelector('[data-tend-calendar-daterange]')?.textContent).toBe(
+      '2026-11-11 周三 · 今天',
+    );
   });
 
   it('翻页在三种模式都改变真实范围', async () => {
@@ -242,12 +250,12 @@ describe('月/周/日切换（F-61）', () => {
     await flush();
     root.querySelector<HTMLElement>('[data-tend-calendar-next]')!.click();
     await flush();
-    expect(title()).toBe('11月12日 周四');
+    expect(title()).toBe('2026-11-12 周四');
 
     // 没有「今天」按钮：翻页回到当天即可（11-12 的上一天是 11-11）。
     root.querySelector<HTMLElement>('[data-tend-calendar-prev]')!.click();
     await flush();
-    expect(title()).toBe('11月11日 周三 · 今天');
+    expect(title()).toBe('2026-11-11 周三 · 今天');
   });
 });
 
@@ -323,7 +331,7 @@ describe('日模式时间块（F-64）', () => {
     }
     expect(
       root.querySelector('.tend-calendar')?.getAttribute('data-tend-calendar-range'),
-    ).toBe('11月20日 周五');
+    ).toBe('2026-11-20 周五');
     const empty = root.querySelector<HTMLElement>('[data-tend-calendar-empty]');
     expect(empty).not.toBeNull();
     expect(root.querySelectorAll('.tend-calendar-dayentry')).toHaveLength(0);
@@ -383,7 +391,10 @@ describe('点条目跳源笔记 / 点日期下钻（F-65）', () => {
     );
     expect(
       root.querySelector('.tend-calendar')?.getAttribute('data-tend-calendar-range'),
-    ).toBe('11月12日 周四');
+    ).toBe('2026-11-12 周四');
+    expect(root.querySelector('[data-tend-calendar-daterange]')?.textContent).toBe(
+      '2026-11-12 周四',
+    );
     const titles = [...root.querySelectorAll('.tend-calendar-dayentrytitle')].map(
       (el) => el.textContent,
     );

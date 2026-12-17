@@ -24,6 +24,7 @@ import {
   resolveProject,
 } from '../model/todo';
 import { onTaskLocate, takeTaskLocate } from '../model/locate';
+import { takeTodoJump } from '../model/jumpIntent';
 import { dueTone, dueToneLabel } from '../model/attention';
 import {
   TODO_LISTS,
@@ -39,8 +40,20 @@ import {
   type TodoListId,
 } from '../model/smartList';
 import { todayLocal } from '../storage/date';
+import { collectTaskTypes } from '../storage/taskLine';
 import { openTaskEditor } from '../ui/taskEditor';
 import { setIcon, setIconText, createDivIn, createElIn, createSpanIn } from '../ui/dom';
+import {
+  DEFAULT_CUSTOM_TASK_COLOR,
+  createTaskColorCustomInput,
+  createTaskColorSelect,
+  createTaskIconSelect,
+  createTaskTypeSelect,
+  currentTaskColorSkin,
+  readTaskAppearanceSelects,
+  taskColorHex,
+} from '../ui/taskAppearance';
+import { taskIconDef } from '../model/taskIcons';
 import { t } from '../i18n';
 import type { ViewRenderer } from './types';
 
@@ -80,6 +93,10 @@ const UNASSIGNED_TARGET = 'none';
 /** 渲染四象限待办。 */
 export const render: ViewRenderer = (container, ctx) => {
   const doc = container.ownerDocument;
+  // Dashboard 双击跳转过来时只改本次显示，不写回用户记住的 todoList 设置。
+  const jump = takeTodoJump();
+  let pendingQuadrant: Quadrant | null = jump?.quadrant ?? null;
+  let quadrantLocateTimer: number | null = null;
   const state = {
     tasks: [] as Task[],
     projects: [] as Project[],
@@ -96,7 +113,7 @@ export const render: ViewRenderer = (container, ctx) => {
     /** 今天（`YYYY-MM-DD`），到期 / 逾期标记用。 */
     today: todayLocal(ctx.clock.now()),
     /** 当前固定列表；默认四象限，非法值回落。 */
-    list: normalizeTodoListId(ctx.plugin.settings.todoList),
+    list: jump ? normalizeTodoListId(jump.list) : normalizeTodoListId(ctx.plugin.settings.todoList),
   };
 
   const root = createDivIn(doc);
@@ -122,7 +139,29 @@ export const render: ViewRenderer = (container, ctx) => {
   addButton.className = 'tend-todo-add';
   addButton.textContent = t('common.add');
 
-  inputRow.append(input, addButton);
+  const quickColorCustom = createTaskColorCustomInput(doc);
+  quickColorCustom.classList.add('tend-todo-quick-color-custom');
+  quickColorCustom.setAttribute('data-tend-quick-color-custom', '');
+  const quickColor = createTaskColorSelect(doc, { customInput: quickColorCustom });
+  quickColor.element.classList.add('tend-todo-quick-select');
+  quickColor.element.setAttribute('data-tend-quick-color', '');
+  const quickIcon = createTaskIconSelect(doc);
+  quickIcon.element.classList.add('tend-todo-quick-select');
+  quickIcon.element.setAttribute('data-tend-quick-icon', '');
+  const quickType = createTaskTypeSelect(doc, {
+    types: () => collectTaskTypes(state.tasks),
+  });
+  quickType.element.classList.add('tend-todo-quick-select');
+  quickType.element.setAttribute('data-tend-quick-type', '');
+
+  inputRow.append(
+    input,
+    quickType.element,
+    quickColor.element,
+    quickColorCustom,
+    quickIcon.element,
+    addButton,
+  );
 
   // 撰写辅助行对照原型：「任务分类：普通任务 / 计划；快捷语法写入 象限、预计用时」。
   // 真实快捷语法（/q1、/30m、#项目）保留在 kbd 里，不另造一套输入方式。
@@ -373,6 +412,7 @@ export const render: ViewRenderer = (container, ctx) => {
         resolveLink: (linkpath, sourcePath) =>
           ctx.plugin.resolveLink?.(linkpath, sourcePath) ?? null,
         openFile: (path) => ctx.plugin.openFile?.(path) ?? Promise.resolve(false),
+        taskTypes: collectTaskTypes(state.tasks),
       },
       () => void refresh(),
       { focusDescription },
@@ -419,6 +459,7 @@ export const render: ViewRenderer = (container, ctx) => {
       state.projects = projects;
       paint();
       locatePendingTask();
+      locatePendingQuadrant();
     } catch (error) {
       if (!state.disposed) toast(t('todo.toast.loadFailed', { error: (error as Error).message }));
     } finally {
@@ -437,6 +478,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
   function paint(): void {
     if (state.disposed) return;
+    quickType.refresh();
     const inboxPath = ctx.plugin.repository.getInboxPath?.() ?? '';
     const buckets = buildSmartLists(state.tasks, state.today, inboxPath);
     paintListBar(buckets);
@@ -572,7 +614,27 @@ export const render: ViewRenderer = (container, ctx) => {
 
     const title = createDivIn(doc);
     title.className = 'tend-todo-tasktitle';
-    title.textContent = task.title || t('todo.untitled');
+    const colorHex = task.taskColor
+      ? taskColorHex(task.taskColor, currentTaskColorSkin(doc))
+      : undefined;
+    if (colorHex) {
+      const colorBar = createSpanIn(doc);
+      colorBar.className = 'tend-todo-colorbar ot-task-colorbar';
+      colorBar.setAttribute('data-tend-task-color', task.taskColor ?? '');
+      colorBar.setAttribute('aria-hidden', 'true');
+      colorBar.style.background = colorHex;
+      title.appendChild(colorBar);
+    }
+    const iconDef = task.taskIcon ? taskIconDef(task.taskIcon) : undefined;
+    if (iconDef) {
+      const iconEl = createSpanIn(doc);
+      iconEl.className = 'tend-todo-taskicon tend-task-icon-mark';
+      iconEl.setAttribute('data-tend-task-icon', iconDef.id);
+      iconEl.setAttribute('aria-hidden', 'true');
+      setIcon(iconEl, iconDef.svg);
+      title.appendChild(iconEl);
+    }
+    title.appendChild(doc.createTextNode(task.title || t('todo.untitled')));
 
     const pills = createDivIn(doc);
     pills.className = 'tend-todo-pills';
@@ -927,6 +989,24 @@ export const render: ViewRenderer = (container, ctx) => {
     }
   }
 
+  // ---- Dashboard 双击定位象限 ----
+  function locatePendingQuadrant(): void {
+    if (!pendingQuadrant) return;
+    const quadrant = pendingQuadrant;
+    pendingQuadrant = null;
+    const target = root.querySelector<HTMLElement>(
+      `.tend-todo-q[data-tend-quadrant="${quadrant}"]`,
+    );
+    if (!target) return;
+    target.scrollIntoView?.({ block: 'center' });
+    target.classList.add('tend-todo-q-located');
+    if (quadrantLocateTimer !== null) window.clearTimeout(quadrantLocateTimer);
+    quadrantLocateTimer = window.setTimeout(() => {
+      quadrantLocateTimer = null;
+      target.classList.remove('tend-todo-q-located');
+    }, 2000);
+  }
+
   // ---- 搜索定位（F-126）：滚动到目标行并短暂高亮 ----
   let locateTimer: number | null = null;
   function locatePendingTask(): void {
@@ -974,6 +1054,7 @@ export const render: ViewRenderer = (container, ctx) => {
     try {
       const draft = parsed.task;
       const landing = ctx.plugin.resolveTaskLanding?.(state.today);
+      const appearance = readTaskAppearanceSelects(quickColor, quickIcon, quickColorCustom);
       await ctx.plugin.repository.createTask({
         title: draft.title,
         // undefined = 待分配：createTask / formatTaskLine 不写 #Qn。
@@ -982,9 +1063,16 @@ export const render: ViewRenderer = (container, ctx) => {
         projectId: draft.projectId,
         scheduledDate: draft.scheduledDate,
         dueDate: draft.dueDate,
+        taskColor: appearance.taskColor,
+        taskIcon: appearance.taskIcon,
+        taskType: quickType.getValue() || undefined,
         filePath: landing?.filePath,
       });
       input.value = '';
+      quickColorCustom.value = DEFAULT_CUSTOM_TASK_COLOR;
+      quickColor.setValue('');
+      quickIcon.setValue('');
+      quickType.setValue('');
       state.pending = DEFAULT_QUADRANT;
       renderTarget();
       if (!draft.quadrant) {
@@ -1108,6 +1196,11 @@ export const render: ViewRenderer = (container, ctx) => {
     locatePendingTask();
   });
 
+  // 浅 / 深皮肤切换时，任务颜色竖条要跟着解析到当前模式的强调色。
+  const unsubscribeSkin = ctx.onCssChange(() => {
+    if (!state.disposed) paint();
+  });
+
   // 跨零点时到期 / 逾期标记要跟着换日，否则「今日到期」会停在昨天。
   const unsubscribeClock = ctx.clock.subscribe(() => {
     if (state.disposed) return;
@@ -1119,12 +1212,17 @@ export const render: ViewRenderer = (container, ctx) => {
 
   ctx.onDispose(() => {
     state.disposed = true;
+    unsubscribeSkin();
     unsubscribeClock();
     detachPointerDrag?.();
     detachPointerDrag = null;
     if (locateTimer !== null) {
       window.clearTimeout(locateTimer);
       locateTimer = null;
+    }
+    if (quadrantLocateTimer !== null) {
+      window.clearTimeout(quadrantLocateTimer);
+      quadrantLocateTimer = null;
     }
     unsubscribe();
     unsubscribeLocate();

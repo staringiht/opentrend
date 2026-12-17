@@ -79,6 +79,13 @@ export interface TendPluginHost {
   /** 订阅设置变化（设置页改了皮肤 / 根目录，视图内的按钮与状态栏同步）。 */
   subscribe(listener: (settings: TendSettings) => void): Unsubscribe;
   /**
+   * 将当前 `settings` 持久化到 `data.json`。
+   *
+   * 壳体在把 `lastSeenReleaseNotesVersion` 写成当前版本后调用，确保同一版本
+   * 不会再次自动弹窗；第三方 / 测试宿主可以不实现。
+   */
+  saveSettings?(): Promise<void>;
+  /**
    * 加法接口：打开源笔记并定位到某一行（0-based）。
    * 宿主实现应走 `revealLeaf` + `setEphemeralState({ line })`；
    * 测试 / 第三方宿主可以不实现，视图会退化为「复制路径 + 提示」。

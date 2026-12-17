@@ -13,7 +13,7 @@ import {
   resolveViewId,
   type ViewId,
 } from './router';
-import { CHEVRON_ICON, LOGO_ICON, SKIN_ICONS, VIEW_ICONS } from './icons';
+import { CHEVRON_ICON, LOGO_ICON, RELEASE_NOTES_ICON, SKIN_ICONS, VIEW_ICONS } from './icons';
 import { t } from './i18n';
 import { createSkinController, type SkinController } from './skin';
 import { SKIN_MODES, normalizePalette, skinModeLabel, type Palette, type SkinMode } from './settings';
@@ -31,8 +31,10 @@ import type { Task } from './model/types';
 import { selectInboxTasks } from './model/attention';
 import { todayLocal } from './storage/date';
 import { openInboxPlanner } from './ui/inboxPlanner';
+import { openReleaseNotesModal } from './ui/releaseNotes';
 import { openSearchPanel, openViewPalette, type PanelHandle } from './ui/panel';
 import { clearTaskLocate, requestTaskLocate } from './model/locate';
+import { clearJumpIntents } from './model/jumpIntent';
 import { appendIcon, createDivIn, createElIn, createSpanIn, setIcon } from './ui/dom';
 import type { TodoListId } from './model/smartList';
 
@@ -101,7 +103,31 @@ const CLOCK_INTERVAL_MS = 1000;
 export function mountTendShell(options: TendShellOptions): TendShell {
   const doc = options.doc ?? options.container.ownerDocument ?? activeDocument;
   const host = options.host;
-  const subscribeCssChange = options.subscribeCssChange ?? (() => () => {});
+  const cssChangeListeners = new Set<() => void>();
+  const notifyCssChange = (): void => {
+    for (const listener of [...cssChangeListeners]) {
+      try {
+        listener();
+      } catch (error) {
+        console.error(error);
+      }
+    }
+  };
+  const externalCssChange = options.subscribeCssChange;
+  let unsubscribeExternalCssChange: (() => void) | null = null;
+  const subscribeCssChange = (listener: () => void): (() => void) => {
+    cssChangeListeners.add(listener);
+    if (externalCssChange && !unsubscribeExternalCssChange) {
+      unsubscribeExternalCssChange = externalCssChange(notifyCssChange);
+    }
+    return () => {
+      cssChangeListeners.delete(listener);
+      if (cssChangeListeners.size === 0 && unsubscribeExternalCssChange) {
+        unsubscribeExternalCssChange();
+        unsubscribeExternalCssChange = null;
+      }
+    };
+  };
   const now = options.now ?? (() => new Date());
   const initialView = options.initialView ?? resolveViewId(host.settings.lastView);
 
@@ -148,6 +174,14 @@ export function mountTendShell(options: TendShellOptions): TendShell {
       button.setAttribute('aria-expanded', 'false');
       const panel = groupPanels.get(id);
       if (panel) panel.hidden = true;
+    });
+  };
+
+  const openReleaseNotes = (): void => {
+    openReleaseNotesModal({
+      container: root,
+      doc,
+      currentVersion: host.getVersion(),
     });
   };
 
@@ -214,6 +248,35 @@ export function mountTendShell(options: TendShellOptions): TendShell {
       });
       panel.appendChild(item);
       navItems.set(def.id, item);
+    }
+
+    // 「探索」菜单末尾追加弹框动作项：点击后关闭下拉并弹出更新内容说明，
+    // 不切当前视图；结构与其它子菜单项一致（图标 + 标题 + 说明）。
+    if (group.id === 'explore') {
+      const item = createElIn(doc, 'button');
+      item.type = 'button';
+      item.className = 'tend-nav-item tend-nav-action';
+      item.setAttribute('role', 'menuitem');
+      item.setAttribute('data-tend-action', 'release-notes');
+      const navIcon = createSpanIn(doc);
+      navIcon.className = 'tend-nav-ico';
+      setIcon(navIcon, RELEASE_NOTES_ICON);
+      const navText = createSpanIn(doc);
+      navText.className = 'tend-nav-text';
+      const navTitle = createSpanIn(doc);
+      navTitle.className = 'tend-nav-title';
+      navTitle.textContent = t('nav.explore.releaseNotes');
+      const navHint = createSpanIn(doc);
+      navHint.className = 'tend-nav-hint';
+      navHint.textContent = t('nav.explore.releaseNotesHint');
+      navText.append(navTitle, navHint);
+      item.append(navIcon, navText);
+      item.addEventListener('click', () => {
+        closeAllGroups();
+        groupButtons.get(group.id)?.focus();
+        openReleaseNotes();
+      });
+      panel.appendChild(item);
     }
 
     button.addEventListener('click', (event) => {
@@ -467,6 +530,7 @@ export function mountTendShell(options: TendShellOptions): TendShell {
     skinMode = next;
     skinController.setMode(next);
     renderSkinButton();
+    notifyCssChange();
   }
 
   const unsubscribeHost = host.subscribe((settings) => {
@@ -474,6 +538,7 @@ export function mountTendShell(options: TendShellOptions): TendShell {
     if (settings.palette !== palette) {
       palette = normalizePalette(settings.palette);
       skinController.setPalette(palette);
+      notifyCssChange();
     }
   });
 
@@ -724,6 +789,24 @@ export function mountTendShell(options: TendShellOptions): TendShell {
 
   setView(initialView);
 
+  // ---- 新版本首次打开自动弹一次更新内容说明 ----
+  // 先把已看版本写入设置并持久化，再弹框；同一版本后续打开不再自动弹。
+  const currentVersionRaw = host.getVersion();
+  const currentVersion = typeof currentVersionRaw === 'string' ? currentVersionRaw.trim() : '';
+  if (currentVersion && host.settings.lastSeenReleaseNotesVersion !== currentVersion) {
+    host.settings.lastSeenReleaseNotesVersion = currentVersion;
+    if (typeof host.saveSettings === 'function') {
+      try {
+        void Promise.resolve(host.saveSettings()).catch((error) => {
+          console.error(error);
+        });
+      } catch (error) {
+        console.error(error);
+      }
+    }
+    openReleaseNotes();
+  }
+
   return {
     get currentView(): ViewId {
       return currentView;
@@ -744,6 +827,7 @@ export function mountTendShell(options: TendShellOptions): TendShell {
     destroy(): void {
       closePanels();
       clearTaskLocate();
+      clearJumpIntents();
       unsubscribeClock();
       clock.dispose();
       stats.destroy();

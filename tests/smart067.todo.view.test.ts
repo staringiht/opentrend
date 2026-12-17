@@ -42,7 +42,7 @@ function createHost(overrides: Partial<TendSettings> = {}, landing?: TaskLanding
     plannerOpened: 0,
   };
   const host = {
-    settings: { ...createDefaultSettings(), ...overrides },
+    settings: { ...createDefaultSettings(), lastSeenReleaseNotesVersion: '0.6.7', ...overrides },
     repository: null as never,
     getVersion: () => '0.6.7',
     getStorageLabel: () => '存储：Tend',
@@ -150,8 +150,8 @@ describe('待办清单：切换条与记忆', () => {
       '无日期',
       '本周',
     ]);
-    // 仍是 10 个主视图，没有第 11 个
-    expect(root.querySelectorAll('.tend-nav-item')).toHaveLength(10);
+    // 主视图数量与路由表一致
+    expect(root.querySelectorAll('.tend-nav-item[data-tend-view]')).toHaveLength(13);
   });
 
   it('切换后记住设置；再次打开待办回到上次列表', async () => {

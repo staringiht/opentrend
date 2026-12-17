@@ -1,0 +1,1659 @@
+/**
+ * Dashboard · 重新设计后的首页概览（0.7）＋ 今日便签时间线。
+ *
+ * 上方：问候 / 本月·本年完成度 / 今天先做 / 今天要处理六项统计。
+ * 中部：四象限分区 / 今日清单 / 需要关注 / 今日便签时间线。
+ * 底部：近 14 日完成量 / 按项目完成 / 接下来 7 天。
+ *
+ * 所有任务、便签、项目都走 `TendRepository` 真实数据，订阅 onChange 刷新；
+ * 保留 0.6.13 的便签新建 / 编辑 / 删除 / 拖拽与 24 小时时间线能力。
+ */
+import { setIcon, setIconText, createDivIn, createElIn, createSpanIn } from '../ui/dom';
+import { t } from '../i18n';
+import type { ViewRenderer } from './types';
+import type { ModalHandle } from '../ui/modal';
+import type { TodoListId } from '../model/smartList';
+import type { Note, Project, Quadrant, Task } from '../model/types';
+import { QUADRANTS } from '../model/types';
+import {
+  DAY_HEIGHT,
+  NOTE_COLORS,
+  clampNoteDuration,
+  completionSummary,
+  formatChineseDate,
+  formatMonthDay,
+  formatNoteMeta,
+  greetingText,
+  hourLabels,
+  minutesToPercent,
+  minutesToTime,
+  normalizeNoteColor,
+  noteLayout,
+  noteTitle,
+  notesForDate,
+  nowLabel,
+  nowLinePercent,
+  pointToMinutes,
+  snapMinutes,
+  timeToMinutes,
+  todayOf,
+} from '../model/home';
+import {
+  buildDashboard,
+  daysBetween,
+  shortMonthDay,
+  weekdayFullKey,
+  weekdayShortKey,
+  type AttentionItem,
+  type DashboardData,
+  type DashboardReason,
+  type DashboardStatKey,
+  type DayCompletion,
+  type FocusItem,
+  type ProjectCompletion,
+  type UpcomingDay,
+} from '../model/dashboard';
+import { addDays, parseDate } from '../storage/date';
+import {
+  requestCalendarJump,
+  requestHomeNoteJump,
+  requestProjectJump,
+  requestTableJump,
+  requestTodoJump,
+} from '../model/jumpIntent';
+
+const PENCIL_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M4 20h4.2L19 9.2a2 2 0 0 0 0-2.8l-1.4-1.4a2 2 0 0 0-2.8 0L4 15.8V20z"/>' +
+  '<path d="M13.6 6.6l3.8 3.8"/></svg>';
+
+const TRASH_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M4.6 7.2h14.8"/><path d="M9.4 7.2V5.4a1.4 1.4 0 0 1 1.4-1.4h2.4a1.4 1.4 0 0 1 1.4 1.4v1.8"/>' +
+  '<path d="M6.8 7.2l.8 11.2a1.6 1.6 0 0 0 1.6 1.5h5.6a1.6 1.6 0 0 0 1.6-1.5l.8-11.2"/>' +
+  '<path d="M10.4 10.6v5.6M13.6 10.6v5.6"/></svg>';
+
+/** 首页四象限固定色（所有皮肤一致；classic 也不用粉色）。 */
+export const HOME_QUADRANT_COLORS: Record<Quadrant, string> = {
+  Q1: '#e41a1b',
+  Q2: '#3f84a8',
+  Q3: '#ff7124',
+  Q4: '#787878',
+};
+
+interface DashTipSpec {
+  title?: string;
+  meta?: string[];
+  body?: string;
+  list?: string[];
+  more?: string;
+  empty?: string;
+}
+
+type DashTipSource = DashTipSpec | (() => DashTipSpec);
+
+/** 渲染首页。 */
+export const render: ViewRenderer = (container, ctx) => {
+  const doc = container.ownerDocument;
+  const state = {
+    notes: [] as Note[],
+    tasks: [] as Task[],
+    projects: [] as Project[],
+    /** 正在拖拽的便签 id，防止 onChange 重绘把拖拽节点换掉。 */
+    dragging: false,
+    disposed: false,
+    /** 首次加载完成后滚动到当前时间。 */
+    scrolled: false,
+    /** 当前渲染的日期，跨天时用来触发重绘。 */
+    lastDate: todayOf(ctx.clock.now()),
+  };
+
+  let latestData: DashboardData | null = null;
+  let latestSummary = completionSummary([], ctx.clock.now());
+
+  const root = createDivIn(doc);
+  root.className = 'tend-home home';
+  container.appendChild(root);
+
+  // ---- 自绘悬停浮层：跟随皮肤变量，固定在当前项旁边，不挡正在看的项 ----
+  const tooltip = createDivIn(doc);
+  tooltip.className = 'tend-dash-tooltip tend-tooltip';
+  tooltip.setAttribute('role', 'tooltip');
+  tooltip.setAttribute('data-tend-tooltip', '');
+  tooltip.setAttribute('data-tend-dash-tooltip', '');
+  tooltip.hidden = true;
+  root.appendChild(tooltip);
+
+  const boundTipEls = new WeakSet<HTMLElement>();
+  const field = (label: string, value: string): string =>
+    t('home.dash.tip.field', { label, value });
+  const taskTitle = (task: Task): string => task.title || t('todo.untitled');
+  const quadrantTitle = (quadrant: Quadrant): string => {
+    const key = `todo.quadrant.${quadrant.toLowerCase() as 'q1' | 'q2' | 'q3' | 'q4'}.title` as const;
+    return `${quadrant} · ${t(key)}`;
+  };
+
+  function hideTip(): void {
+    tooltip.hidden = true;
+    tooltip.removeAttribute('data-tend-tooltip-for');
+  }
+
+  function renderTip(spec: DashTipSpec): boolean {
+    tooltip.textContent = '';
+    if (spec.title) {
+      const title = createDivIn(doc);
+      title.className = 'tend-dash-tip-title';
+      title.textContent = spec.title;
+      tooltip.appendChild(title);
+    }
+    if (spec.meta) {
+      for (const line of spec.meta) {
+        if (!line) continue;
+        const meta = createDivIn(doc);
+        meta.className = 'tend-dash-tip-line';
+        meta.textContent = line;
+        tooltip.appendChild(meta);
+      }
+    }
+    if (spec.list && spec.list.length > 0) {
+      const head = createDivIn(doc);
+      head.className = 'tend-dash-tip-listhead';
+      head.textContent = t('home.dash.tip.tasks');
+      tooltip.appendChild(head);
+      const list = createElIn(doc, 'ul');
+      list.className = 'tend-dash-tip-list';
+      for (const item of spec.list) {
+        const li = createElIn(doc, 'li');
+        li.textContent = item;
+        list.appendChild(li);
+      }
+      tooltip.appendChild(list);
+    }
+    if (spec.more) {
+      const more = createDivIn(doc);
+      more.className = 'tend-dash-tip-more';
+      more.textContent = spec.more;
+      tooltip.appendChild(more);
+    }
+    if (spec.body) {
+      const body = createDivIn(doc);
+      body.className = 'tend-dash-tip-body';
+      body.textContent = spec.body;
+      tooltip.appendChild(body);
+    }
+    if (spec.empty) {
+      const empty = createDivIn(doc);
+      empty.className = 'tend-dash-tip-empty';
+      empty.textContent = spec.empty;
+      tooltip.appendChild(empty);
+    }
+    return tooltip.childNodes.length > 0;
+  }
+
+  function positionTip(anchor: HTMLElement): void {
+    const win = doc.defaultView;
+    const vw = win?.innerWidth || 1024;
+    const vh = win?.innerHeight || 768;
+    const rect = anchor.getBoundingClientRect();
+    const text = tooltip.textContent ?? '';
+    const width = tooltip.offsetWidth || Math.min(320, Math.max(160, text.length * 12));
+    const height = tooltip.offsetHeight || Math.min(220, 44 + text.length / 10);
+    const gap = 8;
+    let left = rect.left + rect.width / 2 - width / 2;
+    left = Math.max(8, Math.min(left, Math.max(8, vw - width - 8)));
+    let top = rect.top - height - gap;
+    let placement = 'top';
+    if (top < 8) {
+      top = rect.bottom + gap;
+      placement = 'bottom';
+    }
+    const maxTop = Math.max(8, vh - height - 8);
+    if (top > maxTop) top = maxTop;
+    tooltip.style.left = `${Math.round(left)}px`;
+    tooltip.style.top = `${Math.round(top)}px`;
+    tooltip.setAttribute('data-placement', placement);
+  }
+
+  function showTip(anchor: HTMLElement, source: DashTipSource): void {
+    const spec = typeof source === 'function' ? source() : source;
+    if (!renderTip(spec)) {
+      hideTip();
+      return;
+    }
+    tooltip.hidden = false;
+    positionTip(anchor);
+    const id =
+      anchor.getAttribute('data-tend-task') ??
+      anchor.getAttribute('data-date') ??
+      anchor.getAttribute('data-project-id') ??
+      '';
+    if (id) tooltip.setAttribute('data-tend-tooltip-for', id);
+    else tooltip.removeAttribute('data-tend-tooltip-for');
+  }
+
+  function attachTip(target: HTMLElement, source: DashTipSource): void {
+    const bind = (el: HTMLElement): void => {
+      if (boundTipEls.has(el)) return;
+      boundTipEls.add(el);
+      el.setAttribute('data-tend-tip', '');
+      const show = (): void => showTip(el, source);
+      el.addEventListener('mouseenter', show);
+      el.addEventListener('mouseover', (event) => {
+        const node = event.target as Element | null;
+        if (node && typeof node.closest === 'function') {
+          const owner = node.closest('[data-tend-tip]');
+          if (owner && owner !== el) return;
+        }
+        show();
+      });
+      el.addEventListener('mouseleave', hideTip);
+      el.addEventListener('mouseout', (event) => {
+        const related = event.relatedTarget as Node | null;
+        if (related && el.contains(related)) return;
+        hideTip();
+      });
+      el.addEventListener('focus', show);
+      el.addEventListener('blur', hideTip);
+    };
+    bind(target);
+    for (const child of target.querySelectorAll<HTMLElement>('*')) bind(child);
+  }
+
+  function bindDblclick(target: HTMLElement, handler: () => void): void {
+    target.addEventListener('dblclick', (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      handler();
+    });
+  }
+
+  function listFields(tasks: readonly Task[]): Pick<DashTipSpec, 'list' | 'more' | 'empty'> {
+    if (tasks.length === 0) return { empty: t('home.dash.tip.empty') };
+    return {
+      list: tasks.slice(0, 5).map(taskTitle),
+      ...(tasks.length > 5
+        ? { more: t('home.dash.tip.more', { count: tasks.length - 5 }) }
+        : {}),
+    };
+  }
+
+  function progressTip(label: string, pair: { done: number; total: number }): DashTipSpec {
+    const percent = pair.total > 0 ? Math.round((pair.done / pair.total) * 100) : 0;
+    return {
+      title: label,
+      meta: [
+        t('home.dash.tip.progress', {
+          done: pair.done,
+          total: pair.total,
+          percent,
+        }),
+        t('home.dash.tip.monthFormula'),
+      ],
+    };
+  }
+
+  function quadrantTip(quadrant: Quadrant): DashTipSpec {
+    const bucket = latestData?.quadrants.find((item) => item.quadrant === quadrant);
+    const tasks = bucket?.tasks ?? [];
+    const openCount = bucket?.openCount ?? 0;
+    return {
+      title: quadrantTitle(quadrant),
+      meta: [t('home.dash.tip.open', { count: openCount })],
+      ...listFields(tasks),
+    };
+  }
+
+  function deriveTaskReason(
+    task: Task,
+    today: string,
+  ): { reason: DashboardReason; overdueDays?: number } | null {
+    const due = task.dueDate && parseDate(task.dueDate) ? task.dueDate : undefined;
+    const scheduled =
+      task.scheduledDate && parseDate(task.scheduledDate) ? task.scheduledDate : undefined;
+    if (task.status !== 'done') {
+      if (due && due < today) {
+        return { reason: 'overdue', overdueDays: daysBetween(due, today) };
+      }
+      if (due === today) return { reason: 'due-today' };
+      if (scheduled === today) return { reason: 'planned-today' };
+      if (task.filePath === inboxPath()) return { reason: 'inbox' };
+    }
+    return null;
+  }
+
+  function taskTip(
+    task: Task,
+    reason?: DashboardReason,
+    overdueDays?: number,
+  ): DashTipSpec {
+    const meta: string[] = [];
+    if (task.quadrant) {
+      meta.push(field(t('home.dash.tip.quadrant'), quadrantTitle(task.quadrant)));
+    }
+    const project = projectName(task.projectId);
+    if (project) meta.push(field(t('home.dash.tip.project'), project));
+    if (task.scheduledDate && parseDate(task.scheduledDate)) {
+      meta.push(field(t('home.dash.tip.scheduled'), task.scheduledDate));
+    }
+    if (task.dueDate && parseDate(task.dueDate)) {
+      meta.push(field(t('home.dash.tip.due'), task.dueDate));
+    }
+    const effective =
+      reason !== undefined
+        ? { reason, overdueDays }
+        : deriveTaskReason(task, latestData?.today ?? todayOf(ctx.clock.now()));
+    if (effective) {
+      meta.push(
+        field(t('home.dash.tip.reason'), reasonLabel(effective.reason, effective.overdueDays)),
+      );
+    }
+    return { title: taskTitle(task), meta };
+  }
+
+  function dayTip(day: DayCompletion): DashTipSpec {
+    return {
+      title: `${shortMonthDay(day.date)} · ${day.date}`,
+      meta: [t('home.dash.tip.completedCount', { count: day.count })],
+      ...listFields(day.tasks),
+    };
+  }
+
+  function projectTip(row: ProjectCompletion): DashTipSpec {
+    return {
+      title: row.name,
+      meta: [t('home.dash.tip.projectCount', { count: row.count })],
+      ...listFields(row.tasks),
+    };
+  }
+
+  function upcomingTip(day: UpcomingDay): DashTipSpec {
+    return {
+      title: day.date,
+      meta: [
+        field(t('home.dash.tip.weekday'), t(weekdayFullKey(day.weekday))),
+        field(t('home.dash.tip.count'), String(day.count)),
+      ],
+      ...listFields(day.tasks),
+    };
+  }
+
+  function noteTip(note: Note): DashTipSpec {
+    return { title: note.startTime, body: note.content };
+  }
+
+  function focusPanelTip(): DashTipSpec {
+    const items = latestData?.todayFocus ?? [];
+    return {
+      title: t('home.dash.todayFocus'),
+      ...(items.length > 0
+        ? { meta: [field(t('home.dash.tip.count'), String(items.length))] }
+        : {}),
+      ...listFields(items.map((item) => item.task)),
+    };
+  }
+
+  function openTodoListIntent(list: TodoListId): void {
+    hideTip();
+    requestTodoJump({ list });
+    ctx.navigate('todo');
+  }
+
+  function openTodoQuadrantIntent(quadrant: Quadrant): void {
+    hideTip();
+    requestTodoJump({ list: 'quadrants', quadrant });
+    ctx.navigate('todo');
+  }
+
+  function openTaskIntent(taskId: string): void {
+    hideTip();
+    requestTableJump({ taskId });
+    ctx.navigate('table');
+  }
+
+  function openDoneTableIntent(): void {
+    hideTip();
+    requestTableJump({ filter: 'done' });
+    ctx.navigate('table');
+  }
+
+  function openCalendarIntent(date: string): void {
+    hideTip();
+    requestCalendarJump(date);
+    ctx.navigate('calendar');
+  }
+
+  function openProjectIntent(projectId: string): void {
+    hideTip();
+    requestProjectJump(projectId);
+    ctx.navigate('project');
+  }
+
+  function openNoteIntent(note: Note): void {
+    hideTip();
+    requestHomeNoteJump(note.id);
+    ctx.navigate('home');
+  }
+
+  // ---- Hero：问候 + 完成度 + 今天先做 ----
+  const hero = createDivIn(doc);
+  hero.className = 'home-hero';
+
+  const hello = createElIn(doc, 'section');
+  hello.className = 'home-hello tend-greet';
+  hello.setAttribute('aria-label', t('home.aria.greeting'));
+
+  const greetDate = createDivIn(doc);
+  greetDate.className = 'home-kicker tend-greet-date';
+
+  const greetRow = createDivIn(doc);
+  greetRow.className = 'home-hi tend-greet-hi';
+  const greetText = createSpanIn(doc);
+  greetText.className = 'tend-greet-text';
+  greetRow.append(greetText);
+
+  const motto = createElIn(doc, 'p');
+  motto.className = 'home-motto tend-greet-motto';
+
+  const progress = createDivIn(doc);
+  progress.className = 'home-progress';
+  const monthLabel = t('home.dash.monthDone');
+  const yearLabel = t('home.dash.yearDone');
+  const monthBox = progressBox(doc, monthLabel, 'month');
+  const yearBox = progressBox(doc, yearLabel, 'year');
+  progress.append(monthBox.box, yearBox.box);
+  attachTip(monthBox.box, () => progressTip(monthLabel, latestSummary.month));
+  attachTip(yearBox.box, () => progressTip(yearLabel, latestSummary.year));
+  bindDblclick(monthBox.box, () => openDoneTableIntent());
+  bindDblclick(yearBox.box, () => openDoneTableIntent());
+
+  const focusPanel = createDivIn(doc);
+  focusPanel.className = 'home-focus';
+  const focusKicker = createDivIn(doc);
+  focusKicker.className = 'home-focus-k';
+  focusKicker.textContent = t('home.dash.todayFocus');
+  const focusList = createDivIn(doc);
+  focusList.className = 'home-focus-list';
+  focusPanel.append(focusKicker, focusList);
+  attachTip(focusPanel, () => focusPanelTip());
+
+  hello.append(greetDate, greetRow, motto, progress, focusPanel);
+
+  // ---- 今天要处理：六项统计 ----
+  const side = createElIn(doc, 'section');
+  side.className = 'home-side';
+  const pulseTitle = createElIn(doc, 'h3');
+  pulseTitle.textContent = t('home.dash.todayPulse');
+  const pulse = createDivIn(doc);
+  pulse.className = 'pulse';
+  const statLabels: Record<DashboardStatKey, string> = {
+    overdue: t('attention.tone.overdue'),
+    dueToday: t('attention.tone.dueToday'),
+    plannedToday: t('home.dash.plannedToday'),
+    inbox: t('todo.list.inbox'),
+    noDate: t('todo.list.nodate'),
+    weekDone: t('home.dash.weekDone'),
+  };
+  const statHints: Record<DashboardStatKey, string> = {
+    overdue: t('home.dash.overdueHint'),
+    dueToday: t('home.dash.dueTodayHint'),
+    plannedToday: t('home.dash.plannedTodayHint'),
+    inbox: t('home.dash.inboxHint'),
+    noDate: t('home.dash.noDateHint'),
+    weekDone: t('home.dash.weekDoneHint'),
+  };
+  const statRefs = {
+    overdue: statCard(doc, 'overdue', 'q1', statLabels.overdue, statHints.overdue),
+    dueToday: statCard(doc, 'dueToday', 'q3', statLabels.dueToday, statHints.dueToday),
+    plannedToday: statCard(doc, 'plannedToday', 'q2', statLabels.plannedToday, statHints.plannedToday),
+    inbox: statCard(doc, 'inbox', 'q4', statLabels.inbox, statHints.inbox),
+    noDate: statCard(doc, 'noDate', 'q4', statLabels.noDate, statHints.noDate),
+    weekDone: statCard(doc, 'weekDone', 'q2', statLabels.weekDone, statHints.weekDone),
+  };
+  const statActions: Record<DashboardStatKey, () => void> = {
+    overdue: () => openTodoListIntent('overdue'),
+    dueToday: () => openTodoListIntent('today'),
+    plannedToday: () => openTodoListIntent('today'),
+    inbox: () => openTodoListIntent('inbox'),
+    noDate: () => openTodoListIntent('nodate'),
+    weekDone: () => openDoneTableIntent(),
+  };
+  for (const key of Object.keys(statRefs) as DashboardStatKey[]) {
+    const card = statRefs[key];
+    attachTip(card.box, () => {
+      const tasks = latestData?.statTasks[key] ?? [];
+      const count = latestData?.stats[key] ?? 0;
+      return {
+        title: statLabels[key],
+        meta: [field(t('home.dash.tip.count'), String(count)), statHints[key]],
+        ...listFields(tasks),
+      };
+    });
+    bindDblclick(card.box, statActions[key]);
+  }
+  pulse.append(
+    statRefs.overdue.box,
+    statRefs.dueToday.box,
+    statRefs.plannedToday.box,
+    statRefs.inbox.box,
+    statRefs.noDate.box,
+    statRefs.weekDone.box,
+  );
+  side.append(pulseTitle, pulse);
+  hero.append(hello, side);
+
+  // ---- 四象限分区 ----
+  const quads = createDivIn(doc);
+  quads.className = 'quads';
+  const quadRefs = new Map<
+    Quadrant,
+    { article: HTMLElement; count: HTMLElement; list: HTMLElement }
+  >();
+  for (const quadrant of QUADRANTS) {
+    const qid = quadrant.toLowerCase() as 'q1' | 'q2' | 'q3' | 'q4';
+    const article = createElIn(doc, 'article');
+    article.className = `hq ${qid}`;
+    article.setAttribute('data-tend-quadrant', quadrant);
+    const top = createDivIn(doc);
+    top.className = 'hq-top';
+    const name = createDivIn(doc);
+    name.className = 'hq-name';
+    name.textContent = `${quadrant} · ${t(`todo.quadrant.${qid}.title`)}`;
+    const act = createDivIn(doc);
+    act.className = 'hq-act';
+    act.textContent = t(`todo.quadrant.${qid}.hint`);
+    top.append(name, act);
+    const count = createDivIn(doc);
+    count.className = 'hq-count';
+    const countNum = createSpanIn(doc);
+    countNum.className = 'hq-count-num';
+    countNum.textContent = '0';
+    const countLabel = createElIn(doc, 'small');
+    countLabel.textContent = t('home.dash.open');
+    count.append(countNum, countLabel);
+    const list = createElIn(doc, 'ul');
+    list.className = 'hq-list';
+    article.append(top, count, list);
+    attachTip(article, () => quadrantTip(quadrant));
+    article.addEventListener('dblclick', (event) => {
+      const node = event.target as Element | null;
+      if (node && typeof node.closest === 'function' && node.closest('[data-tend-task]')) {
+        return;
+      }
+      event.stopPropagation();
+      event.preventDefault();
+      openTodoQuadrantIntent(quadrant);
+    });
+    quads.appendChild(article);
+    quadRefs.set(quadrant, { article, count: countNum, list });
+  }
+
+  // ---- 中部：今日清单 / 需要关注 / 今日便签 ----
+  const mid = createDivIn(doc);
+  mid.className = 'home-mid';
+
+  const todayPanel = createElIn(doc, 'section');
+  todayPanel.className = 'hpanel tend-dash-today';
+  const todayHead = createElIn(doc, 'header');
+  const todayTitle = createElIn(doc, 'h3');
+  todayTitle.textContent = t('home.dash.todayList');
+  const todayHint = createSpanIn(doc);
+  todayHint.textContent = t('home.dash.todayListHint');
+  todayHead.append(todayTitle, todayHint);
+  const todayListEl = createDivIn(doc);
+  todayListEl.className = 'todo';
+  todayPanel.append(todayHead, todayListEl);
+
+  const attentionPanel = createElIn(doc, 'section');
+  attentionPanel.className = 'hpanel tend-dash-attention';
+  const attentionHead = createElIn(doc, 'header');
+  const attentionTitle = createElIn(doc, 'h3');
+  attentionTitle.textContent = t('home.dash.attention');
+  const attentionHint = createSpanIn(doc);
+  attentionHint.textContent = t('home.dash.attentionHint');
+  attentionHead.append(attentionTitle, attentionHint);
+  const attentionListEl = createElIn(doc, 'ul');
+  attentionListEl.className = 'att';
+  attentionPanel.append(attentionHead, attentionListEl);
+
+  const notesPanel = createElIn(doc, 'section');
+  notesPanel.className = 'hpanel tend-dash-notes';
+  const notesHead = createElIn(doc, 'header');
+  const notesTitle = createElIn(doc, 'h3');
+  notesTitle.textContent = t('home.dash.todayNotes');
+  const notesHint = createSpanIn(doc);
+  notesHint.textContent = t('home.dash.todayNotesHint');
+  notesHead.append(notesTitle, notesHint);
+  const notesListEl = createElIn(doc, 'ul');
+  notesListEl.className = 'notes tend-notes-list';
+
+  // ---- 右：24 小时便签时间线（保留拖拽 / 双击新建，默认折叠在今日便签下方） ----
+  const timeline = createElIn(doc, 'section');
+  timeline.className = 'tend-tl';
+  timeline.setAttribute('aria-label', t('home.aria.timeline'));
+
+  const tlHead = createElIn(doc, 'h2');
+  tlHead.className = 'tend-tl-head';
+  const tlHeadDot = createElIn(doc, 'i');
+  const tlHeadLabel = createSpanIn(doc);
+  tlHeadLabel.textContent = t('home.timeline');
+  tlHead.append(tlHeadDot, tlHeadLabel);
+
+  const canvas = createDivIn(doc);
+  canvas.className = 'tend-tl-canvas';
+
+  const hours = createDivIn(doc);
+  hours.className = 'tend-hours';
+
+  const labels = createDivIn(doc);
+  labels.className = 'tend-hrs';
+  labels.setAttribute('aria-hidden', 'true');
+  for (const label of hourLabels()) {
+    const cell = createDivIn(doc);
+    cell.className = 'tend-hr';
+    cell.textContent = label;
+    labels.appendChild(cell);
+  }
+
+  const grid = createDivIn(doc);
+  grid.className = 'tend-grid';
+  grid.setAttribute('data-tend-grid', '');
+  grid.style.height = `${DAY_HEIGHT}px`;
+
+  const dayCol = createDivIn(doc);
+  dayCol.className = 'tend-daycol';
+  dayCol.setAttribute('aria-hidden', 'true');
+
+  const nowline = createDivIn(doc);
+  nowline.className = 'tend-nowline';
+  nowline.style.top = `${nowLinePercent(ctx.clock.now())}%`;
+  const nowlineLabel = createSpanIn(doc);
+  nowlineLabel.className = 'tend-nowline-label';
+  nowlineLabel.textContent = nowLabel(ctx.clock.now());
+  nowline.appendChild(nowlineLabel);
+
+  const cardLayer = createDivIn(doc);
+  cardLayer.className = 'tend-stickies';
+  cardLayer.setAttribute('data-tend-stickies', '');
+
+  const empty = createDivIn(doc);
+  empty.className = 'tend-tl-empty';
+  empty.hidden = true;
+  const emptyIcon = createDivIn(doc);
+  emptyIcon.className = 'tend-tl-empty-icon';
+  setIcon(emptyIcon, PENCIL_ICON);
+  const emptyTitle = createDivIn(doc);
+  emptyTitle.className = 'tend-tl-empty-title';
+  emptyTitle.textContent = t('home.empty.title');
+  const emptyHint = createDivIn(doc);
+  emptyHint.className = 'tend-tl-empty-hint';
+  emptyHint.textContent = t('home.empty.hint');
+  empty.append(emptyIcon, emptyTitle, emptyHint);
+  attachTip(empty, () => ({
+    title: t('home.dash.todayNotes'),
+    empty: t('home.dash.tip.empty'),
+  }));
+
+  const dayLabel = createDivIn(doc);
+  dayLabel.className = 'tend-daylbl';
+
+  grid.append(dayCol, nowline, cardLayer, empty, dayLabel);
+  hours.append(labels, grid);
+  canvas.appendChild(hours);
+  timeline.append(tlHead, canvas);
+
+  const timelineDetails = createElIn(doc, 'details');
+  timelineDetails.className = 'tend-tl-details';
+  const timelineSummary = createElIn(doc, 'summary');
+  timelineSummary.textContent = t('home.dash.timelineToggle');
+  timelineDetails.append(timelineSummary, timeline);
+  notesPanel.append(notesHead, notesListEl, timelineDetails);
+
+  mid.append(todayPanel, attentionPanel, notesPanel);
+
+  // ---- 底部：近 14 日完成量 / 按项目完成 / 接下来 7 天 ----
+  const bot = createDivIn(doc);
+  bot.className = 'home-bot';
+
+  const chartPanel = createElIn(doc, 'section');
+  chartPanel.className = 'hpanel tend-dash-chart14';
+  const chartHead = createElIn(doc, 'header');
+  const chartTitle = createElIn(doc, 'h3');
+  chartTitle.textContent = t('home.dash.chart14');
+  const chartHint = createSpanIn(doc);
+  chartHint.textContent = t('home.dash.chart14Hint');
+  chartHead.append(chartTitle, chartHint);
+  const chartEl = createDivIn(doc);
+  chartEl.className = 'chart';
+  chartEl.setAttribute('aria-hidden', 'true');
+  const chartX = createDivIn(doc);
+  chartX.className = 'chart-x';
+  chartX.setAttribute('aria-hidden', 'true');
+  chartPanel.append(chartHead, chartEl, chartX);
+
+  const projectPanel = createElIn(doc, 'section');
+  projectPanel.className = 'hpanel tend-dash-projects';
+  const projectHead = createElIn(doc, 'header');
+  const projectTitle = createElIn(doc, 'h3');
+  projectTitle.textContent = t('home.dash.byProject');
+  const projectHint = createSpanIn(doc);
+  projectHint.textContent = t('home.dash.byProjectHint');
+  projectHead.append(projectTitle, projectHint);
+  const projectBars = createDivIn(doc);
+  projectBars.className = 'project-bars';
+  projectPanel.append(projectHead, projectBars);
+
+  const upcomingPanel = createElIn(doc, 'section');
+  upcomingPanel.className = 'hpanel tend-dash-upcoming';
+  const upcomingHead = createElIn(doc, 'header');
+  const upcomingTitle = createElIn(doc, 'h3');
+  upcomingTitle.textContent = t('home.dash.upcoming');
+  const upcomingHint = createSpanIn(doc);
+  upcomingHint.textContent = t('home.dash.upcomingHint');
+  upcomingHead.append(upcomingTitle, upcomingHint);
+  const weekEl = createDivIn(doc);
+  weekEl.className = 'week';
+  upcomingPanel.append(upcomingHead, weekEl);
+
+  bot.append(chartPanel, projectPanel, upcomingPanel);
+  root.append(hero, quads, mid, bot);
+
+  // ---- 数据加载与渲染 ----
+
+  const updateHeader = (now: Date): void => {
+    greetText.textContent = greetingText(now, ctx.plugin.settings.nickname);
+    greetDate.textContent = formatChineseDate(now);
+    motto.textContent = `「${ctx.plugin.settings.motto}」`;
+    dayLabel.textContent = formatMonthDay(now);
+  };
+
+  const renderStats = (): void => {
+    const summary = completionSummary(state.tasks, ctx.clock.now());
+    latestSummary = summary;
+    setProgress(monthBox, summary.month.done, summary.month.total);
+    setProgress(yearBox, summary.year.done, summary.year.total);
+  };
+
+  const inboxPath = (): string => {
+    const repo = ctx.plugin.repository as { getInboxPath?: () => string } | undefined;
+    return typeof repo?.getInboxPath === 'function' ? repo.getInboxPath() : '';
+  };
+
+  const projectName = (projectId: string | undefined): string => {
+    if (!projectId) return '';
+    const found = state.projects.find(
+      (project) => project.slug === projectId || project.id === projectId,
+    );
+    return found?.name ?? projectId;
+  };
+
+  const reasonLabel = (reason: DashboardReason, overdueDays?: number): string => {
+    if (reason === 'overdue') {
+      return overdueDays && overdueDays > 0
+        ? t('home.dash.overdueDays', { days: overdueDays })
+        : t('attention.tone.overdue');
+    }
+    if (reason === 'due-today') return t('attention.tone.dueToday');
+    if (reason === 'planned-today') return t('home.dash.plannedToday');
+    return t('todo.list.inbox');
+  };
+
+  const taskDateLabel = (task: Task, today: string): string => {
+    const due = task.dueDate && parseDate(task.dueDate) ? task.dueDate : undefined;
+    const scheduled =
+      task.scheduledDate && parseDate(task.scheduledDate) ? task.scheduledDate : undefined;
+    const tomorrow = addDays(today, 1);
+    if (due) {
+      if (due < today) return t('home.dash.overdueDays', { days: daysBetween(due, today) });
+      if (due === today) return t('common.today');
+      if (due === tomorrow) return t('common.tomorrow');
+      return shortMonthDay(due);
+    }
+    if (scheduled) {
+      if (scheduled === today) return t('common.today');
+      if (scheduled === tomorrow) return t('common.tomorrow');
+      if (scheduled < today) return t('attention.tone.overdue');
+      return shortMonthDay(scheduled);
+    }
+    if (task.filePath === inboxPath()) return t('todo.list.inbox');
+    return '';
+  };
+
+  const renderDashboard = (): void => {
+    const now = ctx.clock.now();
+    const today = todayOf(now);
+    const data = buildDashboard(
+      state.tasks,
+      state.notes,
+      state.projects,
+      today,
+      inboxPath(),
+    );
+    latestData = data;
+
+    // 六项统计
+    statRefs.overdue.value.textContent = String(data.stats.overdue);
+    statRefs.dueToday.value.textContent = String(data.stats.dueToday);
+    statRefs.plannedToday.value.textContent = String(data.stats.plannedToday);
+    statRefs.inbox.value.textContent = String(data.stats.inbox);
+    statRefs.noDate.value.textContent = String(data.stats.noDate);
+    statRefs.weekDone.value.textContent = String(data.stats.weekDone);
+
+    paintFocus(data.todayFocus);
+    paintQuadrants(data);
+    paintTodayList(data.todayList, data.today);
+    paintAttention(data.attention);
+    paintCharts(data);
+  };
+
+  function paintFocus(items: FocusItem[]): void {
+    focusList.textContent = '';
+    for (const item of items) {
+      const row = createDivIn(doc);
+      row.className = 'home-focus-row';
+      row.setAttribute('data-tend-task', item.task.id);
+      const tag = createSpanIn(doc);
+      const quadrant = item.task.quadrant;
+      tag.className = `qtag ${quadrant ? quadrant.toLowerCase() : 'q4'}`;
+      tag.textContent = quadrant ?? '—';
+      const title = createSpanIn(doc);
+      title.textContent = item.task.title || t('todo.untitled');
+      const em = createElIn(doc, 'em');
+      em.textContent = reasonLabel(item.reason, item.overdueDays);
+      row.append(tag, title, em);
+      attachTip(row, () => taskTip(item.task, item.reason, item.overdueDays));
+      bindDblclick(row, () => openTaskIntent(item.task.id));
+      focusList.appendChild(row);
+    }
+  }
+
+  function paintQuadrants(data: DashboardData): void {
+    for (const bucket of data.quadrants) {
+      const refs = quadRefs.get(bucket.quadrant);
+      if (!refs) continue;
+      refs.count.textContent = String(bucket.openCount);
+      refs.list.textContent = '';
+      for (const task of bucket.tasks) {
+        const li = createElIn(doc, 'li');
+        li.setAttribute('data-tend-task', task.id);
+        const title = createSpanIn(doc);
+        title.textContent = task.title || t('todo.untitled');
+        const date = createSpanIn(doc);
+        date.textContent = taskDateLabel(task, data.today);
+        li.append(title, date);
+        attachTip(li, () => {
+          const reason = deriveTaskReason(task, data.today);
+          return taskTip(task, reason?.reason, reason?.overdueDays);
+        });
+        bindDblclick(li, () => openTaskIntent(task.id));
+        refs.list.appendChild(li);
+      }
+    }
+  }
+
+  function paintTodayList(items: FocusItem[], today: string): void {
+    todayListEl.textContent = '';
+    if (items.length === 0) {
+      const emptyRow = createDivIn(doc);
+      emptyRow.className = 'todo-empty';
+      emptyRow.textContent = t('todo.empty.today');
+      attachTip(emptyRow, () => ({
+        title: t('home.dash.todayList'),
+        empty: t('home.dash.tip.empty'),
+      }));
+      todayListEl.appendChild(emptyRow);
+      return;
+    }
+    for (const item of items) {
+      const task = item.task;
+      const row = createDivIn(doc);
+      row.className = 'todo-row';
+      row.setAttribute('data-tend-task', task.id);
+
+      const check = createElIn(doc, 'button');
+      check.type = 'button';
+      check.className = 'box';
+      check.setAttribute('role', 'checkbox');
+      check.setAttribute('aria-checked', 'false');
+      check.setAttribute(
+        'aria-label',
+        t('todo.aria.completeTask', { title: task.title || t('todo.untitled') }),
+      );
+      let lastToggleAt = 0;
+      check.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const now = Date.now();
+        if (event.detail > 1 || now - lastToggleAt < 350) {
+          event.preventDefault();
+          return;
+        }
+        lastToggleAt = now;
+        void toggleHomeTask(task);
+      });
+      check.addEventListener('dblclick', (event) => {
+        event.stopPropagation();
+        event.preventDefault();
+      });
+
+      const body = createDivIn(doc);
+      body.className = 'todo-body';
+      const title = createDivIn(doc);
+      title.className = 'todo-title';
+      title.textContent = task.title || t('todo.untitled');
+      const meta = createDivIn(doc);
+      meta.className = 'meta';
+      const parts: string[] = [];
+      const project = projectName(task.projectId);
+      if (project) parts.push(project);
+      parts.push(reasonLabel(item.reason, item.overdueDays));
+      if (task.estimatedMinutes && task.estimatedMinutes > 0) {
+        parts.push(t('note.minutes', { minutes: task.estimatedMinutes }));
+      }
+      meta.textContent = parts.join(' · ');
+      body.append(title, meta);
+
+      const tag = createSpanIn(doc);
+      const quadrant = task.quadrant;
+      tag.className = `qtag ${quadrant ? quadrant.toLowerCase() : 'q4'}`;
+      tag.textContent = quadrant ?? '—';
+
+      row.append(check, body, tag);
+      attachTip(row, () => taskTip(task, item.reason, item.overdueDays));
+      row.addEventListener('dblclick', (event) => {
+        const node = event.target as Element | null;
+        if (node && typeof node.closest === 'function' && node.closest('.box')) return;
+        event.stopPropagation();
+        event.preventDefault();
+        openTaskIntent(task.id);
+      });
+      void today;
+      todayListEl.appendChild(row);
+    }
+  }
+
+  function paintAttention(items: AttentionItem[]): void {
+    attentionListEl.textContent = '';
+    if (items.length === 0) {
+      const emptyItem = createElIn(doc, 'li');
+      emptyItem.className = 'att-empty';
+      emptyItem.textContent = t('todo.empty.overdue');
+      attachTip(emptyItem, () => ({
+        title: t('home.dash.attention'),
+        empty: t('home.dash.tip.empty'),
+      }));
+      attentionListEl.appendChild(emptyItem);
+      return;
+    }
+    for (const item of items) {
+      const task = item.task;
+      const li = createElIn(doc, 'li');
+      li.setAttribute('data-tend-task', task.id);
+      const dot = createElIn(doc, 'i');
+      const quadrant = task.quadrant;
+      dot.className = `att-dot ${quadrant ? quadrant.toLowerCase() : 'q4'}`;
+      const body = createDivIn(doc);
+      const title = createElIn(doc, 'b');
+      title.textContent = task.title || t('todo.untitled');
+      const sub = createDivIn(doc);
+      sub.className = 'sub';
+      const parts = [reasonLabel(item.reason, item.overdueDays)];
+      const project = projectName(task.projectId);
+      if (project) parts.push(project);
+      sub.textContent = parts.join(' · ');
+      body.append(title, sub);
+      li.append(dot, body);
+      attachTip(li, () => taskTip(task, item.reason, item.overdueDays));
+      bindDblclick(li, () => openTaskIntent(task.id));
+      attentionListEl.appendChild(li);
+    }
+  }
+
+  function paintCharts(data: DashboardData): void {
+    // 近 14 日完成量
+    chartEl.textContent = '';
+    chartX.textContent = '';
+    const max = Math.max(1, ...data.last14.map((day) => day.count));
+    for (const day of data.last14) {
+      const col = createDivIn(doc);
+      col.className = 'chart-col';
+      const value = createSpanIn(doc);
+      value.className = 'chart-val';
+      value.textContent = t('home.dash.chart14Count', { count: day.count });
+      const bar = createElIn(doc, 'i');
+      bar.setAttribute('data-date', day.date);
+      bar.setAttribute('data-count', String(day.count));
+      bar.style.height = `${Math.max(6, Math.round((day.count / max) * 80))}px`;
+      col.append(value, bar);
+      chartEl.appendChild(col);
+      attachTip(col, () => dayTip(day));
+      bindDblclick(col, () => openCalendarIntent(day.date));
+      const label = createSpanIn(doc);
+      label.setAttribute('data-date', day.date);
+      label.textContent = String(day.day);
+      attachTip(label, () => dayTip(day));
+      bindDblclick(label, () => openCalendarIntent(day.date));
+      chartX.appendChild(label);
+    }
+
+    // 按项目完成（近 7 日）
+    projectBars.textContent = '';
+    if (data.byProject.length === 0) {
+      const emptyRow = createDivIn(doc);
+      emptyRow.className = 'tend-dash-empty';
+      emptyRow.textContent = t('todo.empty.default');
+      attachTip(emptyRow, () => ({
+        title: t('home.dash.byProject'),
+        empty: t('home.dash.tip.empty'),
+      }));
+      projectBars.appendChild(emptyRow);
+    } else {
+      const maxProject = Math.max(1, ...data.byProject.map((row) => row.count));
+      data.byProject.forEach((row, index) => {
+        projectBars.appendChild(buildProjectRow(row, maxProject, index));
+      });
+    }
+
+    // 接下来 7 天
+    weekEl.textContent = '';
+    for (const day of data.upcoming) {
+      const cell = createDivIn(doc);
+      cell.className = `week-day${day.isToday ? ' today' : ''}`;
+      cell.setAttribute('data-date', day.date);
+      cell.setAttribute('data-count', String(day.count));
+      const d = createDivIn(doc);
+      d.className = 'd';
+      d.textContent = t(weekdayShortKey(day.weekday));
+      const n = createDivIn(doc);
+      n.className = 'n';
+      n.textContent = String(day.day);
+      const c = createDivIn(doc);
+      c.className = 'c';
+      c.textContent = String(day.count);
+      const dots = createDivIn(doc);
+      dots.className = 'dots';
+      for (const quadrant of day.quadrants) {
+        const dot = createElIn(doc, 'i');
+        dot.className = quadrant.toLowerCase();
+        dot.style.background = HOME_QUADRANT_COLORS[quadrant];
+        dots.appendChild(dot);
+      }
+      cell.append(d, n, c, dots);
+      attachTip(cell, () => upcomingTip(day));
+      bindDblclick(cell, () => openCalendarIntent(day.date));
+      weekEl.appendChild(cell);
+    }
+  }
+
+  function buildProjectRow(
+    row: ProjectCompletion,
+    maxProject: number,
+    index: number,
+  ): HTMLElement {
+    const colors = ['#e41a1b', '#3f84a8', '#ff7124', '#787878'];
+    const wrap = createDivIn(doc);
+    wrap.className = 'prow';
+    wrap.setAttribute('data-project-id', row.projectId);
+    const name = createSpanIn(doc);
+    name.className = 'prow-name';
+    name.textContent = row.name;
+    const track = createDivIn(doc);
+    track.className = 'ptrack';
+    const fill = createDivIn(doc);
+    fill.className = 'pfill';
+    fill.style.width = `${Math.round((row.count / maxProject) * 100)}%`;
+    fill.style.background = colors[index % colors.length];
+    track.appendChild(fill);
+    const count = createSpanIn(doc);
+    count.className = 'prow-count';
+    count.textContent = String(row.count);
+    wrap.append(name, track, count);
+    attachTip(wrap, () => projectTip(row));
+    bindDblclick(wrap, () => openProjectIntent(row.projectId));
+    return wrap;
+  }
+
+  const renderNotes = (): void => {
+    const today = todayOf(ctx.clock.now());
+    const notes = notesForDate(state.notes, today);
+    // 今日便签时间线列表（原型紧凑样式）
+    notesListEl.textContent = '';
+    if (notes.length === 0) {
+      const emptyItem = createElIn(doc, 'li');
+      emptyItem.className = 'notes-empty';
+      emptyItem.textContent = t('home.empty.title');
+      attachTip(emptyItem, () => ({
+        title: t('home.dash.todayNotes'),
+        empty: t('home.dash.tip.empty'),
+      }));
+      notesListEl.appendChild(emptyItem);
+    } else {
+      for (const note of notes) {
+        const item = createElIn(doc, 'li');
+        item.setAttribute('data-tend-note', note.id);
+        item.tabIndex = 0;
+        item.setAttribute('role', 'button');
+        item.setAttribute('aria-label', t('home.editAria', { title: noteTitle(note.content) }));
+        const time = createElIn(doc, 'time');
+        time.textContent = note.startTime;
+        const body = createElIn(doc, 'p');
+        body.textContent = note.content;
+        item.append(time, body);
+        attachTip(item, () => noteTip(note));
+        let editHandle: ModalHandle | null = null;
+        item.addEventListener('click', (event) => {
+          event.stopPropagation();
+          if (event.detail > 1 || editHandle?.isOpen) return;
+          editHandle = openNoteEditor(note);
+        });
+        item.addEventListener('dblclick', (event) => {
+          event.stopPropagation();
+          event.preventDefault();
+          if (editHandle?.isOpen) {
+            editHandle.close();
+            editHandle = null;
+          }
+          openNoteIntent(note);
+        });
+        item.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            editHandle = openNoteEditor(note);
+          }
+        });
+        notesListEl.appendChild(item);
+      }
+    }
+    if (state.dragging) return;
+    cardLayer.textContent = '';
+    for (const note of notes) cardLayer.appendChild(buildNoteCard(note));
+    empty.hidden = notes.length > 0;
+    timeline.classList.toggle('tend-tl-has-notes', notes.length > 0);
+  };
+
+  const paintAll = (): void => {
+    if (state.disposed) return;
+    hideTip();
+    updateHeader(ctx.clock.now());
+    renderStats();
+    renderNotes();
+    renderDashboard();
+  };
+
+  const refresh = async (): Promise<void> => {
+    const repository = ctx.plugin.repository;
+    // 极端情况（宿主替换了数据源）下不能让首页崩掉
+    if (typeof repository?.listNotes !== 'function' || typeof repository.listTasks !== 'function') {
+      return;
+    }
+    try {
+      const [notes, tasks, projects] = await Promise.all([
+        repository.listNotes(),
+        repository.listTasks(),
+        typeof repository.listProjects === 'function'
+          ? repository.listProjects()
+          : Promise.resolve([] as Project[]),
+      ]);
+      if (state.disposed) return;
+      state.notes = notes;
+      state.tasks = tasks;
+      state.projects = projects;
+      paintAll();
+      if (!state.scrolled) {
+        state.scrolled = true;
+        // 打开首页时把视口挪到当前时间附近，省得每次手动滚
+        const target = (nowLinePercent(ctx.clock.now()) / 100) * DAY_HEIGHT - canvas.clientHeight / 2;
+        canvas.scrollTop = Math.max(0, target);
+      }
+    } catch (error) {
+      ctx.toast.show(t('home.loadFailed', { error: (error as Error).message }));
+    }
+  };
+
+  async function toggleHomeTask(task: Task): Promise<void> {
+    const next = task.status === 'done' ? 'open' : 'done';
+    try {
+      await ctx.plugin.repository.updateTask(task.id, { status: next }, task.raw);
+      ctx.toast.show(next === 'done' ? t('todo.toast.done') : t('todo.toast.restored'));
+      await refresh();
+    } catch (error) {
+      ctx.toast.show(
+        t(next === 'done' ? 'todo.toast.completeFailed' : 'todo.toast.restoreFailed', {
+          error: (error as Error).message,
+        }),
+      );
+      await refresh();
+    }
+  }
+
+  // ---- 便签卡 ----
+
+  function buildNoteCard(note: Note): HTMLElement {
+    const card = createElIn(doc, 'article');
+    card.className = 'tend-sticky';
+    card.setAttribute('data-tend-note', note.id);
+    card.setAttribute('data-tend-color', normalizeNoteColor(note.color));
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.setAttribute('aria-label', t('home.editAria', { title: noteTitle(note.content) }));
+
+    const layout = noteLayout(note);
+    card.style.top = `${layout.top}%`;
+    card.style.height = `${Math.max(layout.height, 4)}%`;
+
+    const title = createDivIn(doc);
+    title.className = 'tend-sticky-title';
+    title.textContent = noteTitle(note.content);
+    const meta = createElIn(doc, 'small');
+    meta.className = 'tend-sticky-meta';
+    meta.textContent = formatNoteMeta(note);
+    card.append(title, meta);
+    attachTip(card, () => noteTip(note));
+
+    let editHandle: ModalHandle | null = null;
+    // 单击（不是拖拽）打开编辑
+    card.addEventListener('click', (event) => {
+      if (state.dragging) return;
+      event.stopPropagation();
+      if (event.detail > 1 || editHandle?.isOpen) return;
+      editHandle = openNoteEditor(note);
+    });
+    card.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        editHandle = openNoteEditor(note);
+      }
+    });
+    card.addEventListener('dblclick', (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      if (editHandle?.isOpen) {
+        editHandle.close();
+        editHandle = null;
+      }
+      openNoteIntent(note);
+    });
+
+    // 拖拽改 start（吸附 15 分钟）
+    card.addEventListener('mousedown', (event) => beginDrag(event, note, card));
+    card.addEventListener('dragstart', (event) => event.preventDefault());
+    return card;
+  }
+
+  function beginDrag(event: MouseEvent, note: Note, card: HTMLElement): void {
+    if (event.button !== 0) return;
+    // 不阻止默认行为的话，文字会被选中；这里只在真正开始拖动后阻止
+    const startY = event.clientY;
+    const baseMinutes = snapMinutes(timeToMinutes(note.startTime));
+    const gridHeight = grid.getBoundingClientRect().height || DAY_HEIGHT;
+    let moved = false;
+    let nextMinutes = baseMinutes;
+    const doc = card.ownerDocument;
+
+    const onMove = (move: MouseEvent): void => {
+      const delta = move.clientY - startY;
+      if (!moved && Math.abs(delta) < 3) return;
+      moved = true;
+      state.dragging = true;
+      card.classList.add('tend-sticky-drag');
+      const deltaMinutes = (delta / gridHeight) * 24 * 60;
+      nextMinutes = snapMinutes(baseMinutes + deltaMinutes);
+      card.style.top = `${minutesToPercent(nextMinutes)}%`;
+      card.style.height = `${Math.max(noteLayout({ ...note, startTime: minutesToTime(nextMinutes) }).height, 4)}%`;
+      const meta = card.querySelector<HTMLElement>('.tend-sticky-meta');
+      if (meta) meta.textContent = `${minutesToTime(nextMinutes)} · ${t('note.minutes', { minutes: clampNoteDuration(note.durationMinutes) })}`;
+      move.preventDefault();
+    };
+
+    const finish = (): void => {
+      doc.removeEventListener('mousemove', onMove);
+      doc.removeEventListener('mouseup', onUp);
+      card.classList.remove('tend-sticky-drag');
+      if (!moved) {
+        // 没有位移：交给 click 打开编辑
+        return;
+      }
+      const startTime = minutesToTime(nextMinutes);
+      // 等这一轮事件走完再解除 dragging，避免 click 紧跟着打开编辑
+      window.setTimeout(() => {
+        state.dragging = false;
+        if (startTime === note.startTime) return;
+        void ctx.plugin.repository
+          .updateNote(note.id, { startTime })
+          .then(() => {
+            ctx.toast.show(t('home.moveDone', { time: startTime }));
+            void refresh();
+          })
+          .catch((error: Error) => {
+            ctx.toast.show(t('home.moveFailed', { error: error.message }));
+            void refresh();
+          });
+      }, 0);
+    };
+
+    const onUp = (): void => finish();
+
+    doc.addEventListener('mousemove', onMove);
+    doc.addEventListener('mouseup', onUp);
+  }
+
+  // ---- 新建：双击空白处（F-22） ----
+
+  // 命令「新建便签」：打开与双击时间轴相同的表单，开始时间取当前时刻并吸附 15 分钟。
+  const onNewNoteIntent = (): void => {
+    if (state.disposed) return;
+    const start = minutesToTime(snapMinutes(timeToMinutes(nowLabel(ctx.clock.now()))));
+    openNoteEditor(null, start);
+  };
+  ctx.root.addEventListener('tend:home-new-note', onNewNoteIntent);
+
+  grid.addEventListener('dblclick', (event) => {
+    if ((event.target as HTMLElement).closest('.tend-sticky')) return;
+    const rect = grid.getBoundingClientRect();
+    const height = rect.height || DAY_HEIGHT;
+    const minutes = snapMinutes(pointToMinutes(event.clientY, rect.top, height));
+    openNoteEditor(null, minutesToTime(minutes));
+  });
+
+  // ---- 编辑 / 新建模态 ----
+
+  function openNoteEditor(note: Note | null, startTime?: string): ModalHandle | null {
+    const isNew = note === null;
+    const initialStart = startTime ?? note?.startTime ?? nowLabel(ctx.clock.now());
+    const initialDuration = note ? clampNoteDuration(note.durationMinutes) : 60;
+    const initialColor = normalizeNoteColor(note?.color);
+
+    const body = createDivIn(doc);
+    body.className = 'tend-note-form';
+
+    const titleLabel = createElIn(doc, 'label');
+    titleLabel.className = 'tend-field';
+    const titleSpan = createSpanIn(doc);
+    titleSpan.className = 'tend-field-label';
+    titleSpan.textContent = t('home.note.content');
+    const titleInput = createElIn(doc, 'textarea');
+    titleInput.className = 'tend-input tend-textarea';
+    titleInput.rows = 3;
+    titleInput.value = note?.content ?? '';
+    titleInput.placeholder = t('home.note.placeholder');
+    titleInput.setAttribute('aria-label', t('home.note.content'));
+    titleLabel.append(titleSpan, titleInput);
+
+    const row = createDivIn(doc);
+    row.className = 'tend-note-form-row';
+
+    const durationLabel = createElIn(doc, 'label');
+    durationLabel.className = 'tend-field';
+    const durationSpan = createSpanIn(doc);
+    durationSpan.className = 'tend-field-label';
+    durationSpan.textContent = t('home.note.duration');
+    const durationInput = createElIn(doc, 'input');
+    durationInput.type = 'number';
+    durationInput.className = 'tend-input';
+    durationInput.min = '5';
+    durationInput.max = '1440';
+    durationInput.step = '5';
+    durationInput.value = String(initialDuration);
+    durationInput.setAttribute('aria-label', t('home.note.duration'));
+    durationLabel.append(durationSpan, durationInput);
+
+    const startLabel = createElIn(doc, 'label');
+    startLabel.className = 'tend-field';
+    const startSpan = createSpanIn(doc);
+    startSpan.className = 'tend-field-label';
+    startSpan.textContent = t('home.note.start');
+    const startInput = createElIn(doc, 'input');
+    startInput.type = 'time';
+    startInput.className = 'tend-input';
+    startInput.step = '900';
+    startInput.value = initialStart;
+    startInput.setAttribute('aria-label', t('home.note.startAria'));
+    startLabel.append(startSpan, startInput);
+
+    row.append(durationLabel, startLabel);
+
+    const colorField = createDivIn(doc);
+    colorField.className = 'tend-field';
+    const colorSpan = createSpanIn(doc);
+    colorSpan.className = 'tend-field-label';
+    colorSpan.textContent = t('home.note.color');
+    const swatches = createDivIn(doc);
+    swatches.className = 'tend-swatches';
+    let selectedColor = initialColor;
+    const colorButtons = new Map<string, HTMLButtonElement>();
+    for (const color of NOTE_COLORS) {
+      const button = createElIn(doc, 'button');
+      button.type = 'button';
+      button.className = 'tend-swatch';
+      button.setAttribute('data-tend-color', color.id);
+      button.setAttribute('aria-label', color.label);
+      button.setAttribute('aria-pressed', color.id === initialColor ? 'true' : 'false');
+      button.addEventListener('click', () => {
+        selectedColor = color.id;
+        colorButtons.forEach((element, id) => {
+          element.setAttribute('aria-pressed', id === color.id ? 'true' : 'false');
+        });
+      });
+      colorButtons.set(color.id, button);
+      swatches.appendChild(button);
+    }
+    colorField.append(colorSpan, swatches);
+    body.append(titleLabel, row, colorField);
+
+    const submit = (): boolean => {
+      const content = titleInput.value.trim();
+      if (!content) {
+        titleInput.focus();
+        titleInput.classList.add('tend-input-error');
+        return false;
+      }
+      const duration = clampNoteDuration(Number(durationInput.value));
+      const start = minutesToTime(snapMinutes(timeToMinutes(startInput.value)));
+      if (isNew) {
+        void ctx.plugin.repository
+          .createNote({
+            content,
+            date: todayOf(ctx.clock.now()),
+            startTime: start,
+            durationMinutes: duration,
+            color: selectedColor,
+          })
+          .then(() => {
+            ctx.toast.show(t('home.note.created', { time: start }));
+            void refresh();
+          })
+          .catch((error: Error) => ctx.toast.show(t('home.note.createFailed', { error: error.message })));
+      } else {
+        void ctx.plugin.repository
+          .updateNote(note.id, {
+            content,
+            startTime: start,
+            durationMinutes: duration,
+            color: selectedColor,
+          })
+          .then(() => {
+            ctx.toast.show(t('home.note.updated'));
+            void refresh();
+          })
+          .catch((error: Error) => ctx.toast.show(t('home.note.saveFailed', { error: error.message })));
+      }
+      return true;
+    };
+
+    const buttons = [
+      { label: t('common.cancel') },
+      {
+        label: isNew ? t('home.note.create') : t('common.save'),
+        primary: true,
+        onClick: submit,
+      },
+    ];
+
+    if (!isNew) {
+      const handle = ctx.openModal({
+        title: t('home.note.editTitle'),
+        subtitle: initialStart,
+        body,
+        buttons,
+      });
+      // 删除放按钮栏最左，与「取消 / 保存」拉开距离
+      const deleteButton = createElIn(doc, 'button');
+      deleteButton.type = 'button';
+      deleteButton.className = 'tend-modal-btn tend-modal-btn-danger tend-modal-btn-start';
+      setIconText(deleteButton, TRASH_ICON, t('common.delete'));
+      deleteButton.addEventListener('click', () => {
+        handle.close();
+        void removeNote(note);
+      });
+      handle.card.querySelector('.tend-modal-foot')?.prepend(deleteButton);
+      return handle;
+    }
+
+    return ctx.openModal({ title: t('home.note.newTitle'), subtitle: initialStart, body, buttons });
+  }
+
+  async function removeNote(note: Note): Promise<void> {
+    const confirmed = await ctx.confirm({
+      title: t('home.note.deleteTitle'),
+      message: t('home.note.deleteMessage', { title: noteTitle(note.content) }),
+      confirmLabel: t('home.note.trash'),
+      cancelLabel: t('common.cancel'),
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await ctx.plugin.repository.deleteNote(note.id);
+      ctx.toast.show(t('home.note.trashed'));
+      await refresh();
+    } catch (error) {
+      ctx.toast.show(t('home.note.deleteFailed', { error: (error as Error).message }));
+    }
+  }
+
+  // ---- 订阅 ----
+
+  // 索引在一次写回 / 重建时会按任务逐条广播；合并同一轮同步变更，避免首页
+  // 为几百条任务逐条重绘整套 Dashboard。
+  let refreshScheduled = false;
+  const scheduleRefresh = (): void => {
+    if (state.disposed || refreshScheduled) return;
+    refreshScheduled = true;
+    queueMicrotask(() => {
+      refreshScheduled = false;
+      if (!state.disposed) void refresh();
+    });
+  };
+
+  const unsubscribeRepository =
+    typeof ctx.plugin.repository?.onChange === 'function'
+      ? ctx.plugin.repository.onChange(() => {
+          scheduleRefresh();
+        })
+      : () => {};
+
+  const unsubscribeClock = ctx.clock.subscribe((now) => {
+    if (state.disposed) return;
+    updateHeader(now);
+    nowline.style.top = `${nowLinePercent(now)}%`;
+    nowlineLabel.textContent = nowLabel(now);
+    // 跨天时重算「今日」列与完成数
+    const today = todayOf(now);
+    if (today !== state.lastDate) {
+      state.lastDate = today;
+      renderStats();
+      renderNotes();
+      renderDashboard();
+    }
+  });
+
+  const unsubscribeSettings = ctx.plugin.subscribe(() => {
+    if (state.disposed) return;
+    updateHeader(ctx.clock.now());
+  });
+
+  ctx.onDispose(() => {
+    state.disposed = true;
+    unsubscribeRepository();
+    unsubscribeClock();
+    unsubscribeSettings();
+    ctx.root.removeEventListener('tend:home-new-note', onNewNoteIntent);
+    root.remove();
+  });
+
+  paintAll();
+  void refresh();
+
+};
+
+interface ProgressBox {
+  box: HTMLElement;
+  ring: HTMLElement;
+  ringLabel: HTMLElement;
+  done: HTMLElement;
+  total: HTMLElement;
+}
+
+function progressBox(doc: Document, label: string, kind: 'month' | 'year'): ProgressBox {
+  const box = createDivIn(doc);
+  box.className = 'hp tend-metric';
+  box.setAttribute('data-metric', kind);
+  const ring = createDivIn(doc);
+  ring.className = `ring ${kind}`;
+  const ringLabel = createElIn(doc, 'b');
+  ringLabel.textContent = '0%';
+  ring.appendChild(ringLabel);
+  const info = createDivIn(doc);
+  const caption = createDivIn(doc);
+  caption.className = 'lbl';
+  caption.textContent = label;
+  const value = createDivIn(doc);
+  value.className = 'num tend-metric-value';
+  const done = createElIn(doc, 'b');
+  done.textContent = '0';
+  const slash = createSpanIn(doc);
+  slash.textContent = ' / ';
+  const total = createSpanIn(doc);
+  total.textContent = '0';
+  value.append(done, slash, total);
+  info.append(caption, value);
+  box.append(ring, info);
+  return { box, ring, ringLabel, done, total };
+}
+
+function setProgress(box: ProgressBox, done: number, total: number): void {
+  box.done.textContent = String(done);
+  box.total.textContent = String(total);
+  const percent = total > 0 ? Math.round((done / total) * 100) : 0;
+  box.ringLabel.textContent = `${percent}%`;
+  const color = box.box.getAttribute('data-metric') === 'month' ? '#3f84a8' : '#ff7124';
+  box.ring.style.background = `conic-gradient(${color} 0 ${percent}%, #ececec ${percent}% 100%)`;
+  box.box.setAttribute('data-percent', String(percent));
+}
+
+interface StatCard {
+  box: HTMLElement;
+  value: HTMLElement;
+}
+
+function statCard(
+  doc: Document,
+  key: string,
+  tone: 'q1' | 'q2' | 'q3' | 'q4',
+  label: string,
+  hint: string,
+): StatCard {
+  const box = createDivIn(doc);
+  box.className = `pulse-cell ${tone}`;
+  box.setAttribute('data-tend-stat', key);
+  const k = createDivIn(doc);
+  k.className = 'k';
+  k.textContent = label;
+  const value = createDivIn(doc);
+  value.className = 'v';
+  value.textContent = '0';
+  const s = createDivIn(doc);
+  s.className = 's';
+  s.textContent = hint;
+  box.append(k, value, s);
+  return { box, value };
+}

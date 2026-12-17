@@ -13,15 +13,16 @@
  * - 任务标题不允许清空：空标题就地提示，不写盘；比较前先走存储层同款
  *   `sanitizeTitle`，只改空白 / 换行不算改动。
  */
-import type { Project, Quadrant, Task } from '../model/types';
+import type { Project, Quadrant, Task, TaskColor } from '../model/types';
 import { QUADRANTS } from '../model/types';
 import { isDateString, todayLocal } from '../storage/date';
 import { parseNaturalDateInput } from '../model/naturalDate';
-import { sanitizeTitle } from '../storage/taskLine';
+import { sanitizeTaskType, sanitizeTitle } from '../storage/taskLine';
 import { createDatePicker } from './datePicker';
 import type { ModalHandle, ModalOptions } from './modal';
 import { t } from '../i18n';
 import { createDivIn, createElIn, createSpanIn } from './dom';
+import { createTaskColorPicker, createTaskIconPicker } from './taskAppearance';
 
 
 /** 编辑器需要的壳能力；只取最小集合，避免和视图层循环依赖。 */
@@ -41,6 +42,8 @@ export interface TaskEditorDeps {
   openFile?: (filePath: string) => Promise<boolean>;
   /** 「今天」；默认本地今天，测试可注入固定日期。 */
   today?: string;
+  /** 当前库里已有的自定义类型标签候选（去重排序）。 */
+  taskTypes?: readonly string[];
 }
 
 /** 打开编辑器的可选行为。 */
@@ -59,6 +62,9 @@ interface TaskPatch {
   estimatedMinutes?: number | null;
   projectId?: string | null;
   quadrant?: Quadrant | null;
+  taskColor?: TaskColor | null;
+  taskIcon?: string | null;
+  taskType?: string | null;
 }
 
 const CUSTOM_PROJECT = '__custom__';
@@ -376,6 +382,62 @@ export function openTaskEditor(
   const quadrantError = errorLine(doc, 'quadrant');
   quadrantField.append(quadrantSelect, quadrantError);
 
+  // ---- 任务类型（自定义标签，无默认值；可选已有或输入新标签，留空清除） ----
+  const typeField = field(doc, t('editor.taskType'), t('editor.taskTypeHint'));
+  const typeWrap = createDivIn(doc);
+  typeWrap.className = 'tend-task-type-field';
+  const typeInput = createElIn(doc, 'input');
+  typeInput.type = 'text';
+  typeInput.className = 'tend-input';
+  typeInput.placeholder = t('editor.taskTypePlaceholder');
+  typeInput.value = sanitizeTaskType(task.taskType) ?? '';
+  typeInput.setAttribute('data-tend-field', 'taskType');
+  typeInput.setAttribute('aria-label', t('editor.taskType'));
+  typeInput.setAttribute('autocomplete', 'off');
+  const typeSuggestions = createDivIn(doc);
+  typeSuggestions.className = 'tend-task-type-suggestions';
+  typeSuggestions.setAttribute('role', 'group');
+  typeSuggestions.setAttribute('aria-label', t('editor.taskTypeCustom'));
+  const knownTypes = [...new Set(
+    (deps.taskTypes ?? [])
+      .map((item) => sanitizeTaskType(item))
+      .filter((item): item is string => Boolean(item)),
+  )].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
+  for (const type of knownTypes) {
+    const suggestion = createElIn(doc, 'button');
+    suggestion.type = 'button';
+    suggestion.className = 'tend-task-type-suggestion';
+    suggestion.setAttribute('data-tend-task-type-option', type);
+    suggestion.setAttribute('data-tend-type-option', type);
+    suggestion.setAttribute('aria-label', type);
+    suggestion.textContent = type;
+    suggestion.addEventListener('click', () => {
+      typeInput.value = type;
+      typeInput.focus();
+    });
+    typeSuggestions.appendChild(suggestion);
+  }
+  typeWrap.append(typeInput, typeSuggestions);
+  typeField.appendChild(typeWrap);
+
+  // ---- 任务颜色（四套皮肤强调色 / 自定义取色，可清除） ----
+  const colorField = field(doc, t('editor.taskColor'));
+  let selectedColor: TaskColor | null = task.taskColor ?? null;
+  const colorPicker = createTaskColorPicker(doc, selectedColor, (next) => {
+    selectedColor = next;
+  });
+  colorPicker.element.setAttribute('data-tend-field', 'taskColor');
+  colorField.appendChild(colorPicker.element);
+
+  // ---- 任务 icon（固定图标集，可清除） ----
+  const iconField = field(doc, t('editor.taskIcon'));
+  let selectedIcon: string | null = task.taskIcon ?? null;
+  const iconPicker = createTaskIconPicker(doc, selectedIcon, (next) => {
+    selectedIcon = next;
+  });
+  iconPicker.element.setAttribute('data-tend-field', 'taskIcon');
+  iconField.appendChild(iconPicker.element);
+
   body.append(
     titleField,
     descriptionField,
@@ -385,6 +447,9 @@ export function openTaskEditor(
     estField,
     projectField,
     quadrantField,
+    typeField,
+    colorField,
+    iconField,
   );
 
   const resetError = (): void => {
@@ -528,6 +593,12 @@ export function openTaskEditor(
     }
     if (projectId !== (task.projectId ?? null)) patch.projectId = projectId;
     if (quadrant !== (task.quadrant ?? null)) patch.quadrant = quadrant;
+    if (selectedColor !== (task.taskColor ?? null)) patch.taskColor = selectedColor;
+    if (selectedIcon !== (task.taskIcon ?? null)) patch.taskIcon = selectedIcon;
+    const taskType = sanitizeTaskType(typeInput.value) ?? null;
+    if (taskType !== (sanitizeTaskType(task.taskType) ?? null)) {
+      patch.taskType = taskType;
+    }
 
     if (Object.keys(patch).length === 0) {
       deps.toast(t('editor.noChanges'));

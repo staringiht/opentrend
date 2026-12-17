@@ -102,6 +102,13 @@ describe('preview: 插件入口到视图壳', () => {
     mount.appendChild(leaves[0].containerEl!);
     const root = mount.querySelector<HTMLElement>('.tend-root')!;
 
+    // 新版本首次打开会自动弹出更新内容说明；本用例只测视图渲染，先关掉它。
+    const releaseModal = root.querySelector<HTMLElement>('.tend-modal');
+    expect(releaseModal).not.toBeNull();
+    expect(releaseModal!.querySelector('.tend-modal-title')?.textContent).toBe('更新内容说明');
+    releaseModal!.querySelector<HTMLButtonElement>('.tend-modal-btn-primary')!.click();
+    expect(root.querySelector('.tend-modal')).toBeNull();
+
     // 循环任务：左列表有 5 条规则，右侧先空态
     root.querySelector<HTMLElement>('.tend-nav-item[data-tend-view="recur"]')!.click();
     await new Promise((resolve) => setTimeout(resolve, 30));

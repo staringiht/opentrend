@@ -51,7 +51,7 @@ function createHost(
   repository: MarkdownTendRepository,
   overrides: Partial<TendSettings> = {},
 ): TendPluginHost & { openFile: ReturnType<typeof vi.fn> } {
-  const settings = { ...createDefaultSettings(), ...overrides };
+  const settings = { ...createDefaultSettings(), lastSeenReleaseNotesVersion: '0.6.7', ...overrides };
   const listeners = new Set<(next: TendSettings) => void>();
   return {
     settings,

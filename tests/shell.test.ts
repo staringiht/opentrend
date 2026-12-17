@@ -13,7 +13,7 @@ function createHost(overrides: Partial<TendSettings> = {}): TendPluginHost & {
   savedSkins: SkinMode[];
   savedPalettes: Palette[];
 } {
-  const settings = { ...createDefaultSettings(), ...overrides };
+  const settings = { ...createDefaultSettings(), lastSeenReleaseNotesVersion: '0.6.7', ...overrides };
   const savedViews: ViewId[] = [];
   const savedSkins: SkinMode[] = [];
   const savedPalettes: Palette[] = [];
@@ -80,17 +80,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('shell: 10 个视图注册与切换', () => {
-  it('顶部导航渲染 4 组、10 个导航项，顺序与路由表一致', () => {
+describe('shell: 13 个视图注册与切换', () => {
+  it('顶部导航渲染 4 组、13 个导航项，顺序与路由表一致', () => {
     const { shell: mounted, container: host } = mount();
     const groups = [...host.querySelectorAll('.tend-gbtn')];
     expect(groups.map((button) => button.querySelector('.tend-gbtn-label')?.textContent)).toEqual(
       NAV_GROUPS.map((group) => group.title),
     );
 
-    const navIds = [...host.querySelectorAll<HTMLElement>('.tend-nav-item')].map((item) =>
-      item.getAttribute('data-tend-view'),
-    );
+    const navIds = [
+      ...host.querySelectorAll<HTMLElement>('.tend-nav-item[data-tend-view]'),
+    ].map((item) => item.getAttribute('data-tend-view'));
     expect(navIds.sort()).toEqual(VIEWS.map((view) => view.id).sort());
 
     expect(mounted.currentView).toBe('home');

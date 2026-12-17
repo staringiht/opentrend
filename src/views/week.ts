@@ -16,6 +16,16 @@ import type { Project, Quadrant, Task } from '../model/types';
 import type { TendRepository } from '../model/repository';
 import { parseQuickTask, resolveProject } from '../model/todo';
 import {
+  createTaskColorCustomInput,
+  createTaskColorSelect,
+  createTaskIconSelect,
+  createTaskTypeSelect,
+  readTaskAppearanceSelects,
+  type TaskColorQuickSelect,
+  type TaskIconQuickSelect,
+  type TaskTypeQuickSelect,
+} from '../ui/taskAppearance';
+import {
   addWeeks,
   buildWeek,
   formatWeekCount,
@@ -27,6 +37,7 @@ import {
 } from '../model/week';
 import { formatDuration } from '../model/day';
 import { todayLocal } from '../storage/date';
+import { collectTaskTypes } from '../storage/taskLine';
 import { setIcon, createDivIn, createElIn, createSpanIn } from '../ui/dom';
 import { t } from '../i18n';
 import {
@@ -448,7 +459,27 @@ export const render: ViewRenderer = (container, ctx) => {
     hint.className = 'tend-week-quickhint';
     hint.textContent = `⏳ ${column.date}`;
 
-    const submit = (): void => void submitQuick(column.date, input);
+    const colorCustom = createTaskColorCustomInput(doc);
+    colorCustom.classList.add('tend-week-quick-color-custom');
+    colorCustom.setAttribute('data-tend-week-quick-color-custom', column.date);
+    colorCustom.setAttribute('data-tend-quick-color-custom', '');
+    const colorSelect = createTaskColorSelect(doc, { customInput: colorCustom });
+    colorSelect.element.classList.add('tend-week-quick-select');
+    colorSelect.element.setAttribute('data-tend-week-quick-color', column.date);
+    colorSelect.element.setAttribute('data-tend-quick-color', '');
+    const iconSelect = createTaskIconSelect(doc);
+    iconSelect.element.classList.add('tend-week-quick-select');
+    iconSelect.element.setAttribute('data-tend-week-quick-icon', column.date);
+    iconSelect.element.setAttribute('data-tend-quick-icon', '');
+    const typeSelect = createTaskTypeSelect(doc, {
+      types: () => collectTaskTypes(state.tasks),
+    });
+    typeSelect.element.classList.add('tend-week-quick-select');
+    typeSelect.element.setAttribute('data-tend-week-quick-type', column.date);
+    typeSelect.element.setAttribute('data-tend-quick-type', '');
+
+    const submit = (): void =>
+      void submitQuick(column.date, input, colorSelect, iconSelect, typeSelect, colorCustom);
 
     input.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') {
@@ -467,11 +498,26 @@ export const render: ViewRenderer = (container, ctx) => {
     ok.setAttribute('data-tend-week-quicksave', column.date);
     ok.addEventListener('click', submit);
 
-    wrap.append(input, hint, ok);
+    wrap.append(
+      input,
+      typeSelect.element,
+      colorSelect.element,
+      colorCustom,
+      iconSelect.element,
+      hint,
+      ok,
+    );
     return wrap;
   }
 
-  async function submitQuick(date: string, input: HTMLInputElement): Promise<void> {
+  async function submitQuick(
+    date: string,
+    input: HTMLInputElement,
+    colorSelect: TaskColorQuickSelect,
+    iconSelect: TaskIconQuickSelect,
+    typeSelect: TaskTypeQuickSelect,
+    colorCustom: HTMLInputElement,
+  ): Promise<void> {
     if (!repository || state.submitting) return;
     const raw = input.value.trim();
     if (!raw) {
@@ -500,6 +546,7 @@ export const render: ViewRenderer = (container, ctx) => {
         : parsed.task.dueDate
           ? undefined
           : date;
+      const appearance = readTaskAppearanceSelects(colorSelect, iconSelect, colorCustom);
       await repository.createTask({
         title: parsed.task.title,
         quadrant: parsed.task.quadrant,
@@ -507,8 +554,12 @@ export const render: ViewRenderer = (container, ctx) => {
         projectId: parsed.task.projectId,
         scheduledDate,
         dueDate: parsed.task.dueDate,
+        taskColor: appearance.taskColor,
+        taskIcon: appearance.taskIcon,
+        taskType: typeSelect.getValue() || undefined,
         filePath: landing?.filePath,
       });
+      typeSelect.setValue('');
       state.addingDate = null;
       toast(
         landing?.fellBack

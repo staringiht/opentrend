@@ -981,7 +981,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     }
   }
 
-  private async saveSettings(): Promise<void> {
+  async saveSettings(): Promise<void> {
     // 只存 UI 偏好与计时状态。绝不在这里落任务正文或实体。
     await this.saveData(serializeSettings(this.settings));
   }

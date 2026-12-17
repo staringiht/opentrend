@@ -1,0 +1,366 @@
+// @vitest-environment jsdom
+/**
+ * 「更新内容说明」子菜单、新版本首次自动弹窗与 12 语言完整性。
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mountTendShell, type TendShell } from '../src/shell';
+import { createDefaultSettings, type TendSettings } from '../src/settings';
+import type { TendPluginHost } from '../src/host';
+import type { TendRepository } from '../src/model/repository';
+import { openReleaseNotesModal } from '../src/ui/releaseNotes';
+import { t, type Language, type MessageKey } from '../src/i18n';
+import {
+  RELEASE_NOTES,
+  RELEASE_NOTES_GROUPS,
+  RELEASE_NOTES_ITEM_COUNT,
+  RELEASE_NOTES_TEXTS,
+  getReleaseNotes,
+} from '../src/model/releaseNotes';
+
+const ALL_LANGUAGES: Language[] = [
+  'zh',
+  'zh-TW',
+  'en',
+  'tr',
+  'de',
+  'fr',
+  'es',
+  'ja',
+  'ru',
+  'it',
+  'pt-BR',
+  'ko',
+];
+
+interface TestHost extends TendPluginHost {
+  settings: TendSettings;
+  saved: number;
+  setVersion(version: string): void;
+}
+
+function createHost(overrides: Partial<TendSettings> = {}, initialVersion = '0.7.1'): TestHost {
+  const settings: TendSettings = { ...createDefaultSettings(), ...overrides };
+  let version = initialVersion;
+  const listeners = new Set<(next: TendSettings) => void>();
+  const host: TestHost = {
+    settings,
+    repository: {} as TendRepository,
+    saved: 0,
+    setVersion(next: string) {
+      version = next;
+    },
+    getVersion: () => version,
+    getStorageLabel: () => '存储：Tend',
+    async saveSettings() {
+      host.saved += 1;
+    },
+    async setSkinMode() {},
+    async setLastView() {},
+    async setRootFolder() {},
+    async setTasksCompat() {},
+    async setNickname() {},
+    async setMotto() {},
+    subscribe(listener: (next: TendSettings) => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  return host;
+}
+
+let shell: TendShell | null = null;
+let container: HTMLElement | null = null;
+
+afterEach(() => {
+  shell?.destroy();
+  shell = null;
+  container?.remove();
+  container = null;
+  document.body.className = '';
+  vi.useRealTimers();
+});
+
+function mount(host: TestHost, initialView: 'home' | 'calendar' | 'life' = 'calendar'): {
+  shell: TendShell;
+  root: HTMLElement;
+} {
+  container = createDiv();
+  document.body.appendChild(container);
+  shell = mountTendShell({
+    container,
+    host,
+    doc: document,
+    initialView,
+    now: () => new Date(2026, 11, 15, 9, 30, 0),
+  });
+  return { shell, root: shell.root };
+}
+
+describe('探索菜单：更新内容说明子菜单', () => {
+  it('探索菜单末尾有「更新内容说明」项，带图标与说明，点击只弹框不切视图', () => {
+    const host = createHost({ lastSeenReleaseNotesVersion: '0.7.1', lastView: 'life' });
+    const { shell: mounted, root } = mount(host, 'life');
+
+    const panel = [...root.querySelectorAll<HTMLElement>('.tend-dd')].find((el) =>
+      el.querySelector('[data-tend-action="release-notes"]'),
+    );
+    expect(panel).toBeDefined();
+    const items = [...panel!.querySelectorAll<HTMLButtonElement>('.tend-nav-item')];
+    expect(items).toHaveLength(3);
+    expect(items[1].getAttribute('data-tend-view')).toBe('life');
+    const action = items[2];
+    expect(action.getAttribute('data-tend-action')).toBe('release-notes');
+    expect(action.getAttribute('role')).toBe('menuitem');
+    expect(action.querySelector('.tend-nav-ico svg')).not.toBeNull();
+    expect(action.querySelector('.tend-nav-title')?.textContent).toBe(
+      t('nav.explore.releaseNotes', undefined, 'zh'),
+    );
+    expect(action.querySelector('.tend-nav-hint')?.textContent).toBe(
+      t('nav.explore.releaseNotesHint', undefined, 'zh'),
+    );
+
+    const groupButton = action.closest('.tend-gwrap')!.querySelector<HTMLButtonElement>('.tend-gbtn')!;
+    groupButton.click();
+    expect(groupButton.getAttribute('aria-expanded')).toBe('true');
+
+    action.click();
+    expect(groupButton.getAttribute('aria-expanded')).toBe('false');
+    expect(mounted.currentView).toBe('life');
+    expect(root.getAttribute('data-tend-view')).toBe('life');
+    expect(root.querySelector<HTMLElement>('.tend-view-title')?.textContent).toBe(
+      t('view.life.title', undefined, 'zh'),
+    );
+
+    const modal = root.querySelector<HTMLElement>('.tend-modal');
+    expect(modal).not.toBeNull();
+    expect(modal!.querySelector('.tend-modal-title')?.textContent).toBe(
+      t('releaseNotes.title', undefined, 'zh'),
+    );
+    expect(modal!.querySelector('.tend-modal-sub')?.textContent).toBe('v0.7.1');
+    // 最新版本组带当前版本标记
+    const latest = modal!.querySelector<HTMLElement>('.tend-rn-section[data-tend-release-version="0.7.1"]');
+    expect(latest).not.toBeNull();
+    expect(latest!.querySelector('.tend-rn-current-badge')?.textContent).toBe(
+      t('releaseNotes.currentVersion', undefined, 'zh'),
+    );
+  });
+
+  it('模态支持点遮罩、关闭按钮、底部「知道了」与 Esc 关闭', () => {
+    const host = createHost({ lastSeenReleaseNotesVersion: '0.7.1' });
+    const { root } = mount(host);
+    const open = (): HTMLElement => {
+      root.querySelector<HTMLButtonElement>('[data-tend-action="release-notes"]')!.click();
+      const modal = root.querySelector<HTMLElement>('.tend-modal');
+      expect(modal).not.toBeNull();
+      return modal!;
+    };
+
+    // 底部「知道了」按钮
+    let modal = open();
+    const footerButton = [...modal.querySelectorAll<HTMLButtonElement>('.tend-modal-btn')].find(
+      (button) => button.textContent?.trim() === t('releaseNotes.close', undefined, 'zh'),
+    );
+    expect(footerButton).toBeDefined();
+    footerButton!.click();
+    expect(root.querySelector('.tend-modal')).toBeNull();
+
+    // 右上角关闭按钮
+    modal = open();
+    modal.querySelector<HTMLButtonElement>('.tend-modal-x')!.click();
+    expect(root.querySelector('.tend-modal')).toBeNull();
+
+    // 点遮罩关闭；点卡片内部不关闭
+    modal = open();
+    modal.querySelector<HTMLElement>('.tend-modal-card')!.click();
+    expect(root.querySelector('.tend-modal')).not.toBeNull();
+    modal.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(root.querySelector('.tend-modal')).toBeNull();
+
+    // Esc 关闭
+    modal = open();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(root.querySelector('.tend-modal')).toBeNull();
+  });
+});
+
+describe('新版本首次自动弹出与持久化', () => {
+  it('首次打开自动弹窗、立即写入并保存当前版本号', () => {
+    const host = createHost({}, '0.7.1');
+    const { root } = mount(host);
+
+    expect(host.settings.lastSeenReleaseNotesVersion).toBe('0.7.1');
+    expect(host.saved).toBe(1);
+    const modal = root.querySelector<HTMLElement>('.tend-modal');
+    expect(modal).not.toBeNull();
+    expect(modal!.querySelector('.tend-modal-sub')?.textContent).toBe('v0.7.1');
+    expect(root.querySelector('.tend-release-notes')).not.toBeNull();
+  });
+
+  it('同版本第二次打开不再自动弹出（切视图 / 重开标签页）', () => {
+    const host = createHost({}, '0.7.1');
+    const first = mount(host);
+    expect(first.root.querySelector('.tend-modal')).not.toBeNull();
+    first.shell.destroy();
+    shell = null;
+    first.root.remove();
+    container = null;
+
+    // 模拟重开标签页：用已经持久化的 settings 重新挂壳
+    const secondHost = createHost(
+      { lastSeenReleaseNotesVersion: host.settings.lastSeenReleaseNotesVersion },
+      '0.7.1',
+    );
+    const second = mount(secondHost);
+    expect(second.root.querySelector('.tend-modal')).toBeNull();
+    expect(secondHost.saved).toBe(0);
+
+    // 同会话切换视图也不会再次弹出
+    second.shell.setView('home');
+    second.shell.setView('life');
+    expect(second.root.querySelector('.tend-modal')).toBeNull();
+  });
+
+  it('版本升级（0.7.0 → 0.7.1）后首次打开再次自动弹出一次', () => {
+    const host = createHost({ lastSeenReleaseNotesVersion: '0.7.0' }, '0.7.1');
+    const first = mount(host);
+    expect(host.settings.lastSeenReleaseNotesVersion).toBe('0.7.1');
+    expect(host.saved).toBe(1);
+    expect(first.root.querySelector('.tend-modal')).not.toBeNull();
+
+    // 同版本第二次打开不弹
+    first.shell.destroy();
+    shell = null;
+    first.root.remove();
+    container = null;
+    const same = mount(createHost({ lastSeenReleaseNotesVersion: host.settings.lastSeenReleaseNotesVersion }, '0.7.1'));
+    expect(same.root.querySelector('.tend-modal')).toBeNull();
+
+    // 未来再升到 0.7.2 又弹一次
+    same.shell.destroy();
+    shell = null;
+    same.root.remove();
+    container = null;
+    const upgradedHost = createHost({ lastSeenReleaseNotesVersion: '0.7.1' }, '0.7.2');
+    const upgraded = mount(upgradedHost);
+    expect(upgradedHost.settings.lastSeenReleaseNotesVersion).toBe('0.7.2');
+    expect(upgradedHost.saved).toBe(1);
+    expect(upgraded.root.querySelector('.tend-modal-sub')?.textContent).toBe('v0.7.2');
+  });
+
+  it('版本号为空时不自动弹窗也不写入设置', () => {
+    const host = createHost({}, '');
+    const { root } = mount(host);
+    expect(root.querySelector('.tend-modal')).toBeNull();
+    expect(host.settings.lastSeenReleaseNotesVersion).toBe('');
+    expect(host.saved).toBe(0);
+  });
+});
+
+describe('12 种语言更新日志完整性与语言切换', () => {
+  it('12 种语言、8 个版本分组、17 条说明全部非空且无缺漏', () => {
+    expect(RELEASE_NOTES_GROUPS.map((group) => group.version)).toEqual([
+      '0.7.1',
+      '0.6.13',
+      '0.6.12',
+      '0.6.8–0.6.10',
+      '0.6.7',
+      '0.6.4–0.6.6',
+      '0.6.0–0.6.2',
+      '0.5.0',
+    ]);
+    expect(RELEASE_NOTES_ITEM_COUNT).toBe(17);
+    expect(Object.keys(RELEASE_NOTES_TEXTS).sort()).toEqual([...ALL_LANGUAGES].sort());
+
+    for (const lang of ALL_LANGUAGES) {
+      const texts = RELEASE_NOTES_TEXTS[lang];
+      expect(texts, lang).toHaveLength(RELEASE_NOTES_ITEM_COUNT);
+      const sections = RELEASE_NOTES[lang];
+      expect(sections, lang).toHaveLength(RELEASE_NOTES_GROUPS.length);
+      expect(sections.map((section) => section.version)).toEqual(
+        RELEASE_NOTES_GROUPS.map((group) => group.version),
+      );
+
+      // 整体校验：每个版本每条说明都非空、单行
+      for (const section of sections) {
+        expect(section.items.length, `${lang}:${section.version}`).toBeGreaterThan(0);
+        for (const item of section.items) {
+          expect(item.trim(), `${lang}:${section.version}`).not.toBe('');
+          expect(item, `${lang}:${section.version}`).not.toMatch(/[\r\n]/);
+        }
+      }
+      expect(getReleaseNotes(lang)).toEqual(sections);
+
+      // 非中/英语言不能整句照抄中文或英文，避免占位 / 混用
+      if (lang !== 'zh' && lang !== 'zh-TW' && lang !== 'en') {
+        for (let index = 0; index < texts.length; index += 1) {
+          expect(texts[index], `${lang}#${index} 不应等于中文`).not.toBe(RELEASE_NOTES_TEXTS.zh[index]);
+          expect(texts[index], `${lang}#${index} 不应等于英文`).not.toBe(RELEASE_NOTES_TEXTS.en[index]);
+        }
+      }
+    }
+  });
+
+  it('菜单 / 标题 / 按钮 / 当前版本标记等 UI 文案 12 语言齐全', () => {
+    const keys: MessageKey[] = [
+      'nav.explore.releaseNotes',
+      'nav.explore.releaseNotesHint',
+      'releaseNotes.title',
+      'releaseNotes.close',
+      'releaseNotes.currentVersion',
+    ];
+    for (const lang of ALL_LANGUAGES) {
+      for (const key of keys) {
+        const value = t(key, undefined, lang);
+        expect(value.trim(), `${lang}:${key}`).not.toBe('');
+        expect(value, `${lang}:${key}`).not.toMatch(/[\r\n]/);
+      }
+    }
+    expect(t('nav.explore.releaseNotes', undefined, 'zh')).toBe('更新内容说明');
+    expect(t('nav.explore.releaseNotes', undefined, 'en')).toBe("What's new");
+    expect(t('releaseNotes.currentVersion', undefined, 'zh')).toBe('当前版本');
+    expect(t('releaseNotes.close', undefined, 'en')).toBe('Got it');
+  });
+
+  it('切换语言后弹框展示对应语言的标题、按钮与每条更新说明', () => {
+    container = createDiv();
+    document.body.appendChild(container);
+    const seenTitles = new Set<string>();
+    for (const lang of ALL_LANGUAGES) {
+      const handle = openReleaseNotesModal({
+        container,
+        doc: document,
+        currentVersion: '0.7.1',
+        lang,
+      });
+      const modal = handle.root;
+      expect(modal.querySelector('.tend-modal-title')?.textContent).toBe(
+        t('releaseNotes.title', undefined, lang),
+      );
+      const closeButton = [...modal.querySelectorAll<HTMLButtonElement>('.tend-modal-btn')].find(
+        (button) => button.textContent?.trim() === t('releaseNotes.close', undefined, lang),
+      );
+      expect(closeButton, `${lang}:close`).toBeDefined();
+      expect(modal.querySelector('.tend-modal-sub')?.textContent).toBe('v0.7.1');
+
+      const sections = [...modal.querySelectorAll<HTMLElement>('.tend-rn-section')];
+      expect(sections, lang).toHaveLength(RELEASE_NOTES_GROUPS.length);
+      const expected = RELEASE_NOTES[lang];
+      sections.forEach((sectionEl, sectionIndex) => {
+        const section = expected[sectionIndex];
+        expect(sectionEl.getAttribute('data-tend-release-version')).toBe(section.version);
+        expect(sectionEl.querySelector('.tend-rn-version')?.textContent).toBe(`v${section.version}`);
+        const items = [...sectionEl.querySelectorAll('.tend-rn-item')].map(
+          (item) => item.textContent ?? '',
+        );
+        expect(items, `${lang}:${section.version}`).toEqual([...section.items]);
+      });
+      expect(modal.querySelector('.tend-rn-current-badge')?.textContent).toBe(
+        t('releaseNotes.currentVersion', undefined, lang),
+      );
+      seenTitles.add(modal.querySelector('.tend-modal-title')?.textContent ?? '');
+      handle.close();
+    }
+    // 至少中文 / 英文 / 日文等标题互不相同，确认真的切换了语言
+    expect(seenTitles.size).toBeGreaterThan(6);
+  });
+});

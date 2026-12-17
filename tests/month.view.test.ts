@@ -39,7 +39,7 @@ const TASKS = `# 收件箱
 function createHost(overrides: Partial<TendSettings> = {}): TendPluginHost & {
   settings: TendSettings;
 } {
-  const settings = { ...createDefaultSettings(), ...overrides };
+  const settings = { ...createDefaultSettings(), lastSeenReleaseNotesVersion: '0.6.7', ...overrides };
   const listeners = new Set<(next: TendSettings) => void>();
   const host = {
     settings,

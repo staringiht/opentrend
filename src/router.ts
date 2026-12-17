@@ -10,11 +10,14 @@ import { t } from './i18n';
 /** 视图标识，也是 URL 参数 `?view=` 的取值。 */
 export type ViewId =
   | 'home'
+  | 'dashboard'
   | 'todo'
   | 'day'
   | 'week'
   | 'month'
   | 'year'
+  | 'table'
+  | 'gantt'
   | 'calendar'
   | 'life'
   | 'project'
@@ -58,6 +61,13 @@ export const VIEWS: readonly ViewDefinition[] = [
     group: 'main',
   },
   {
+    id: 'dashboard',
+    title: t('view.dashboard.title'),
+    subtitle: t('view.dashboard.subtitle'),
+    hint: t('view.dashboard.hint'),
+    group: 'main',
+  },
+  {
     id: 'todo',
     title: t('view.todo.title'),
     subtitle: t('view.todo.subtitle'),
@@ -93,6 +103,13 @@ export const VIEWS: readonly ViewDefinition[] = [
     group: 'task',
   },
   {
+    id: 'table',
+    title: t('view.table.title'),
+    subtitle: t('view.table.subtitle'),
+    hint: t('view.table.hint'),
+    group: 'task',
+  },
+  {
     id: 'project',
     title: t('view.project.title'),
     subtitle: t('view.project.subtitle'),
@@ -104,6 +121,13 @@ export const VIEWS: readonly ViewDefinition[] = [
     title: t('view.recur.title'),
     subtitle: t('view.recur.subtitle'),
     hint: t('view.recur.hint'),
+    group: 'plan',
+  },
+  {
+    id: 'gantt',
+    title: t('view.gantt.title'),
+    subtitle: t('view.gantt.subtitle'),
+    hint: t('view.gantt.hint'),
     group: 'plan',
   },
   {
@@ -124,9 +148,9 @@ export const VIEWS: readonly ViewDefinition[] = [
 
 /** 导航分组，顺序即顶栏顺序。 */
 export const NAV_GROUPS: readonly NavGroupDefinition[] = [
-  { id: 'main', title: t('nav.group.main'), views: ['home', 'todo'] },
-  { id: 'task', title: t('nav.group.task'), views: ['day', 'week', 'month', 'year'] },
-  { id: 'plan', title: t('nav.group.plan'), views: ['project', 'recur'] },
+  { id: 'main', title: t('nav.group.main'), views: ['home', 'dashboard', 'todo'] },
+  { id: 'task', title: t('nav.group.task'), views: ['day', 'week', 'month', 'year', 'table'] },
+  { id: 'plan', title: t('nav.group.plan'), views: ['project', 'recur', 'gantt'] },
   { id: 'explore', title: t('nav.group.explore'), views: ['calendar', 'life'] },
 ] as const;
 

@@ -39,7 +39,8 @@ import {
 } from '../model/calendar';
 import { resolveProject } from '../model/todo';
 import { formatDuration } from '../model/day';
-import { todayLocal } from '../storage/date';
+import { parseDate, todayLocal } from '../storage/date';
+import { takeCalendarJump } from '../model/jumpIntent';
 import { setIcon, createDivIn, createElIn, createSpanIn } from '../ui/dom';
 import { t } from '../i18n';
 import type { ViewRenderer } from './types';
@@ -64,17 +65,19 @@ export const render: ViewRenderer = (container, ctx) => {
   const repository: TendRepository | undefined = ctx.plugin.repository;
 
   const initialToday = todayLocal(ctx.clock.now());
-  const initialMonth = todayMonth(initialToday);
+  const jumpDate = takeCalendarJump();
+  const initialDate = jumpDate && parseDate(jumpDate) ? jumpDate : initialToday;
+  const initialMonth = todayMonth(initialDate);
 
   const state = {
-    mode: 'month' as CalendarMode,
+    mode: (jumpDate && parseDate(jumpDate) ? 'day' : 'month') as CalendarMode,
     /** 月模式锚点。 */
     year: initialMonth.year,
     month: initialMonth.month,
     /** 周模式锚点（该周任意一天）。 */
-    weekAnchor: startOfWeek(initialToday),
+    weekAnchor: startOfWeek(initialDate),
     /** 日模式日期。 */
-    dayDate: initialToday,
+    dayDate: initialDate,
     today: initialToday,
     tasks: [] as Task[],
     notes: [] as Note[],
@@ -107,7 +110,10 @@ export const render: ViewRenderer = (container, ctx) => {
   headingScope.className = 'tend-calendar-scope';
   headingScope.textContent = t('calendar.scope');
   heading.append(headingTitle, headingScope);
-  headText.append(heading);
+  const headingRange = createSpanIn(doc);
+  headingRange.className = 'tend-calendar-daterange';
+  headingRange.setAttribute('data-tend-calendar-daterange', '');
+  headText.append(heading, headingRange);
 
   const tools = createDivIn(doc);
   tools.className = 'tend-calendar-tools';
@@ -257,8 +263,8 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   function paintHead(title: string, counts: { total: number }): void {
-    // 页头只显示标题本体；具体范围与条数收进 aria-label / data 属性，
-    // 不再新增可见的图例或说明行（原型页头只有标题 + 月/周/日）。
+    // 当前日期 / 范围在页头明确可见；条数等信息仍收进 aria-label。
+    headingRange.textContent = title;
     heading.setAttribute(
       'aria-label',
       t('calendar.headingAria', { title, total: counts.total }),

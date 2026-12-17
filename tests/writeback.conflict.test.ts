@@ -145,25 +145,59 @@ describe('写回安全：文件被外部改动后拒绝写回', () => {
     expect(content).toContain('  #Q1   行尾备注 <!-- keep -->');
   });
 
-  it('同一 raw 重复行且行号未漂移：仍判 ambiguous，不得写盘（B3 真机路径）', async () => {
+  it('同一 raw 重复行且行号未漂移：完成第 1 条只改第 1 条，第 2 条保持未完成', async () => {
+    const line = '- [ ] A';
+    const { port, repo } = await setup({ [FILE]: `${line}\n${line}\n` });
+    const tasks = await repo.listTasks();
+    expect(tasks).toHaveLength(2);
+    expect(tasks.map((task) => task.line)).toEqual([0, 1]);
+    expect(tasks.map((task) => task.raw)).toEqual([line, line]);
+
+    const updated = await repo.updateTask(tasks[0].id, { status: 'done' });
+    expect(updated.status).toBe('done');
+    expect(updated.line).toBe(0);
+    const lines = port.peek(FILE)!.split('\n');
+    expect(lines[0].startsWith('- [x] A')).toBe(true);
+    expect(lines[0]).toContain(`✅ ${'2026-03-04'}`);
+    expect(lines[1]).toBe(line);
+  });
+
+  it('同一 raw 重复行且行号未漂移：编辑只改目标行，另一条原封不动', async () => {
+    const line = '- [ ] A';
+    const { port, repo } = await setup({ [FILE]: `${line}\n${line}\n` });
+    const tasks = await repo.listTasks();
+
+    await repo.updateTask(tasks[0].id, { quadrant: 'Q1' });
+    expect(port.peek(FILE)).toBe('- [ ] A #Q1\n- [ ] A\n');
+    const after = await repo.listTasks();
+    expect(after.map((task) => [task.line, task.raw])).toEqual([
+      [0, '- [ ] A #Q1'],
+      [1, '- [ ] A'],
+    ]);
+
+    // 同文件两条重复行也能在同一个批次里分别编辑，不互相覆盖。
+    await repo.updateTasks([
+      { id: after[0].id, patch: { quadrant: 'Q2' } },
+      { id: after[1].id, patch: { quadrant: 'Q3' } },
+    ]);
+    expect(port.peek(FILE)).toBe('- [ ] A #Q2\n- [ ] A #Q3\n');
+  });
+
+  it('同一 raw 重复行且行号漂移（文件顶部被外部插入新行）：仍判 ambiguous 且不落盘', async () => {
     const line = '- [ ] 重复的任务';
     const { port, repo } = await setup({
       [FILE]: `${line}\n- [ ] 中间\n${line}\n`,
     });
     const tasks = await repo.listTasks();
-    expect(tasks).toHaveLength(3);
-    const duplicates = tasks.filter((task) => task.raw === line);
-    expect(duplicates).toHaveLength(2);
-    // 关键：不做任何外部插入，两条重复行的行号与索引完全一致
-    expect(port.peek(FILE)).toBe(`${line}\n- [ ] 中间\n${line}\n`);
+    const target = tasks.find((task) => task.line === 0)!;
 
-    for (const task of duplicates) {
-      const error = await capture(repo.updateTask(task.id, { status: 'done' }));
-      expect(error.reason).toBe('ambiguous');
-      expect(error.message).toBe('该任务行不唯一，请手动修改');
-      expect(port.peek(FILE)).toBe(`${line}\n- [ ] 中间\n${line}\n`);
-      expect(port.peek(FILE)).not.toContain('[x]');
-    }
+    port.externalEditBeforeRead = (path, content) =>
+      path === FILE ? `# 外部插入\n${content}` : null;
+
+    const error = await capture(repo.updateTask(target.id, { status: 'done' }));
+    expect(error.reason).toBe('ambiguous');
+    expect(port.peek(FILE)).toBe(`# 外部插入\n${line}\n- [ ] 中间\n${line}\n`);
+    expect(port.peek(FILE)).not.toContain('[x]');
   });
 
   it('重复行中带唯一块引用的那一条仍可按锚点安全写回', async () => {
@@ -226,12 +260,35 @@ describe('写回安全：文件被外部改动后拒绝写回', () => {
     expect(port.peek(FILE)).toContain('- [x] 连续写回');
   });
 
-  it('重复行且行号未漂移的删除也判 ambiguous，不误删任何一行', async () => {
+  it('同一 raw 重复行且行号未漂移：删除第 1 条只删第 1 条，第 2 条保留且索引重编号', async () => {
+    const line = '- [ ] A';
+    const { port, repo } = await setup({ [FILE]: `${line}\n${line}\n` });
+    const tasks = await repo.listTasks();
+    expect(tasks.map((task) => task.line)).toEqual([0, 1]);
+
+    await repo.deleteTask(tasks[0].id);
+    expect(port.peek(FILE)).toBe(`${line}\n`);
+    const remaining = await repo.listTasks();
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].raw).toBe(line);
+    expect(remaining[0].line).toBe(0);
+    expect(remaining[0].id).toBe(`${FILE}#L1`);
+
+    // 剩余那条仍可正常完成，且只改这一行。
+    const updated = await repo.updateTask(remaining[0].id, { status: 'done' });
+    expect(updated.status).toBe('done');
+    expect(port.peek(FILE)).toBe(`- [x] A ✅ 2026-03-04\n`);
+  });
+
+  it('同一 raw 重复行且行号漂移时删除也判 ambiguous，不误删任何一行', async () => {
     const line = '- [ ] 重复的任务';
     const { port, repo } = await setup({ [FILE]: `${line}\n- [ ] 中间\n${line}\n` });
     const tasks = await repo.listTasks();
-    const duplicate = tasks.find((task) => task.raw === line)!;
-    await capture(repo.deleteTask(duplicate.id));
-    expect(port.peek(FILE)).toBe(`${line}\n- [ ] 中间\n${line}\n`);
+    const target = tasks.find((task) => task.line === 0)!;
+    port.externalEditBeforeRead = (path, content) =>
+      path === FILE ? `# 外部插入\n${content}` : null;
+    const error = await capture(repo.deleteTask(target.id));
+    expect(error.reason).toBe('ambiguous');
+    expect(port.peek(FILE)).toBe(`# 外部插入\n${line}\n- [ ] 中间\n${line}\n`);
   });
 });

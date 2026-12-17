@@ -87,7 +87,7 @@ describe('顶栏二级下拉：按原型左对齐 + 条目高度', () => {
   });
 
   it('结构：每项都是 图标 → 文本（标题在前、副标题在后）', () => {
-    const settings = createDefaultSettings();
+    const settings = { ...createDefaultSettings(), lastSeenReleaseNotesVersion: '0.6.7' };
     const host: TendPluginHost = {
       settings,
       repository: {} as TendRepository,
@@ -130,7 +130,7 @@ describe('顶栏二级下拉：home 项叫「小便签」，页面标题仍是�
   /** 挂一个只够壳用的宿主。 */
   function mountShell(): { shell: TendShell; container: HTMLElement } {
     const host: TendPluginHost = {
-      settings: createDefaultSettings(),
+      settings: { ...createDefaultSettings(), lastSeenReleaseNotesVersion: '0.6.7' },
       repository: {} as TendRepository,
       getVersion: () => '0.6.7',
       getStorageLabel: () => '存储：Tend',

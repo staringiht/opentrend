@@ -169,6 +169,9 @@ export function toTask(path: string, line: number, parsed: ParsedTaskLine, mtime
     recurrence: fields.recurrence,
     description: fields.description,
     linkedNote: fields.linkedNote,
+    taskColor: fields.taskColor,
+    taskIcon: fields.taskIcon,
+    taskType: fields.taskType,
     result: fields.result,
     tags: fields.tags,
     createdAt: fields.createdAt,
@@ -335,6 +338,12 @@ export class VaultIndex {
    *   - 冲突被拒时不改 baseline，用户重试仍按原快照判定。
    */
   private readonly baselines = new Map<string, string>();
+  /**
+   * 删行导致后续任务改 id 后，旧 id → 新 id 的兼容别名。
+   * 视图手里的任务快照可能仍持有旧 id；写回时优先按当前 id 精确匹配，
+   * 找不到再走别名，避免同文件删行后后续操作报 line-moved。
+   */
+  private readonly idAliases = new Map<string, string>();
 
   constructor(options: VaultIndexOptions) {
     this.port = options.port;
@@ -369,6 +378,7 @@ export class VaultIndex {
     this.tasks.clear();
     this.idsByPath.clear();
     this.baselines.clear();
+    this.idAliases.clear();
     this.suppressEvents = true;
     let complete = true;
     try {
@@ -480,14 +490,20 @@ export class VaultIndex {
     return tasks;
   }
 
+  /** 把可能已因删行前移而失效的旧 id 解析成当前 id。 */
+  private resolveTaskId(id: string): string {
+    if (this.tasks.has(id)) return id;
+    return this.idAliases.get(id) ?? id;
+  }
+
   get(id: string): Task | null {
-    const task = this.tasks.get(id) ?? null;
+    const task = this.tasks.get(this.resolveTaskId(id)) ?? null;
     return task ? this.rememberBaseline(task) : null;
   }
 
   /** 内部只读查询：不刷新 baseline，避免仓库自己的前置读把用户快照冲掉。 */
   peekTask(id: string): Task | null {
-    return this.tasks.get(id) ?? null;
+    return this.tasks.get(this.resolveTaskId(id)) ?? null;
   }
 
   /** 取某个文件里的任务。 */
@@ -737,10 +753,15 @@ export class VaultIndex {
       }
     }
 
-    // 2) 全文按原文匹配：命中恰好一条才允许写入。
+    // 2) 全文按原文匹配：命中恰好一条才允许写入；同文多次出现时，若用户点击的
+    //    那一行（task.line）仍逐字节等于 expected，说明行号没有漂移，目标明确
+    //    就是这一行（同一文件里两条完全相同的任务行也能分别完成 / 编辑 / 删除）。
     const matches = scanned.filter((item) => item.raw === expected);
     if (matches.length === 1) return matches[0];
     if (matches.length > 1) {
+      if (matches.some((item) => item.line === task.line)) {
+        return { line: task.line, raw: expected };
+      }
       throw new TaskConflictError('ambiguous', task.id, task.filePath);
     }
 
@@ -794,7 +815,7 @@ export class VaultIndex {
     const contents = new Map<string, string>();
 
     for (const update of updates) {
-      const task = this.tasks.get(update.id);
+      const task = this.tasks.get(this.resolveTaskId(update.id));
       if (!task) throw new TaskConflictError('line-moved', update.id, '');
       if (!this.port.exists(task.filePath)) {
         throw new TaskConflictError('file-missing', update.id, task.filePath);
@@ -893,7 +914,7 @@ export class VaultIndex {
     patch?: TaskLinePatch,
     expectedRaw?: string,
   ): Promise<Task> {
-    const task = this.tasks.get(id);
+    const task = this.tasks.get(this.resolveTaskId(id));
     if (!task) throw new TaskConflictError('line-moved', id, '');
     const target = normalizeVaultPath(targetPath);
     if (!target) throw new Error('目标路径不能为空');
@@ -935,10 +956,11 @@ export class VaultIndex {
       .map((item) => item.line);
     const targetLine = scanned.length ? scanned[scanned.length - 1] : countLines(nextTargetContent) - 1;
 
-    // 源文件索引：删掉这条
-    this.tasks.delete(id);
-    this.baselines.delete(id);
-    this.idsByPath.get(task.filePath)?.delete(id);
+    // 源文件索引：删掉这条，并把同文件后续任务的行号 / id 立即前移。
+    this.tasks.delete(task.id);
+    this.baselines.delete(task.id);
+    this.idsByPath.get(task.filePath)?.delete(task.id);
+    this.shiftTasksAfterLineRemoval(task.filePath, located.line);
 
     const moved = this.rememberBaseline(
       toTask(target, targetLine, parseTaskLine(nextLine), this.fileMtime(target)),
@@ -976,7 +998,8 @@ export class VaultIndex {
     patch: TaskLinePatch,
     expectedRaw?: string,
   ): Promise<Task> {
-    const task = this.tasks.get(id);
+    const resolvedId = this.resolveTaskId(id);
+    const task = this.tasks.get(resolvedId);
     if (!task) throw new TaskConflictError('line-moved', id, '');
     if (!this.port.exists(task.filePath)) {
       throw new TaskConflictError('file-missing', id, task.filePath);
@@ -1021,7 +1044,8 @@ export class VaultIndex {
   }
 
   private async applyRemoveTask(id: string, expectedRaw?: string): Promise<void> {
-    const task = this.tasks.get(id);
+    const resolvedId = this.resolveTaskId(id);
+    const task = this.tasks.get(resolvedId);
     if (!task) throw new TaskConflictError('line-moved', id, '');
     if (!this.port.exists(task.filePath)) {
       throw new TaskConflictError('file-missing', id, task.filePath);
@@ -1038,10 +1062,43 @@ export class VaultIndex {
       at: this.now().getTime(),
     });
     await this.port.write(task.filePath, removeLine(content, located.line));
-    this.tasks.delete(id);
-    this.baselines.delete(id);
-    this.idsByPath.get(task.filePath)?.delete(id);
+    this.tasks.delete(task.id);
+    this.baselines.delete(task.id);
+    this.idsByPath.get(task.filePath)?.delete(task.id);
+    this.shiftTasksAfterLineRemoval(task.filePath, located.line);
     this.onChange?.({ type: 'delete', taskId: id });
+  }
+
+  /**
+   * 删除某一行后，立刻把同文件位于其后方的任务行号前移 1，并同步更新
+   * 行号型 id（`path#L<n>`；有块引用的任务 id 仍按块引用）。
+   *
+   * 不能只等文件事件触发的异步重索引：删完立刻 `list()` / 下一次写回时，
+   * 索引里的行号与 id 也必须已经指向磁盘上的真实位置。
+   */
+  private shiftTasksAfterLineRemoval(filePath: string, removedLine: number): void {
+    const affected = [...this.tasks.values()]
+      .filter((task) => task.filePath === filePath && task.line > removedLine)
+      .sort((a, b) => a.line - b.line);
+    for (const task of affected) {
+      const oldId = task.id;
+      const baseline = this.baselines.get(oldId);
+      this.tasks.delete(oldId);
+      this.baselines.delete(oldId);
+      this.idsByPath.get(filePath)?.delete(oldId);
+      const line = task.line - 1;
+      const nextId = task.blockId ? oldId : `${filePath}#L${line + 1}`;
+      this.tasks.set(nextId, { ...task, id: nextId, line });
+      if (baseline !== undefined) this.baselines.set(nextId, baseline);
+      if (!this.idsByPath.has(filePath)) this.idsByPath.set(filePath, new Set());
+      this.idsByPath.get(filePath)!.add(nextId);
+      if (nextId !== oldId) {
+        for (const [alias, targetId] of this.idAliases) {
+          if (targetId === oldId) this.idAliases.set(alias, nextId);
+        }
+        this.idAliases.set(oldId, nextId);
+      }
+    }
   }
 
   /** 追加一行任务到指定文件（文件不存在时创建）。 */
@@ -1088,6 +1145,10 @@ export class VaultIndex {
       }
       this.idsByPath.get(previous.filePath)?.add(next.id);
       if (next.id !== previous.id) {
+        for (const [alias, targetId] of this.idAliases) {
+          if (targetId === previous.id) this.idAliases.set(alias, next.id);
+        }
+        this.idAliases.set(previous.id, next.id);
         this.onChange?.({ type: 'update', taskId: next.id });
       }
       return next;

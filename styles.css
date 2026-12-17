@@ -721,12 +721,11 @@
 
 /* ---------- 通用模态（F-12） ---------- */
 .tend-root .tend-modal {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 12vh 18px 24px;
+  display: grid;
+  place-items: center;
+  padding: 16px;
   background: var(--tend-scrim);
   z-index: 80;
   overflow: auto;
@@ -735,7 +734,7 @@
 .tend-root .tend-modal-card {
   width: 100%;
   max-width: 560px;
-  max-height: 100%;
+  max-height: calc(100vh - 32px);
   display: flex;
   flex-direction: column;
   background: var(--tend-panel);
@@ -892,6 +891,70 @@
 
 .tend-root .tend-modal-btn-start {
   margin-right: auto;
+}
+
+/* 「更新内容说明」模态：复用模态骨架与皮肤变量，主体可滚动。 */
+.tend-root .tend-release-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.tend-root .tend-rn-section {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--tend-line-soft);
+}
+
+.tend-root .tend-rn-section:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.tend-root .tend-rn-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.tend-root .tend-rn-version {
+  font-family: var(--tend-serif);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--tend-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-rn-current-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--tend-accent-line);
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.tend-root .tend-rn-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tend-root .tend-rn-item {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-rn-item::marker {
+  color: var(--tend-accent);
 }
 
 .tend-root .tend-confirm-text {
@@ -1939,6 +2002,35 @@
   color: var(--tend-ink);
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+.tend-root .tend-todo-colorbar {
+  display: inline-block;
+  width: 3px;
+  height: 14px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: middle;
+  background: var(--tend-line2);
+}
+
+.tend-root .tend-todo-taskicon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 4px;
+  vertical-align: -3px;
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-todo-taskicon svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .tend-root .tend-todo-task-done .tend-todo-tasktitle {
@@ -6470,6 +6562,16 @@
   color: var(--tend-ink-3);
 }
 
+.tend-root .tend-calendar-daterange {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--tend-sans);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--tend-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
 .tend-root .tend-calendar-tools {
   margin-left: auto;
   display: flex;
@@ -7456,10 +7558,10 @@
   --tend-ink-2: #433e4e;
   --tend-ink-3: #5e5868;
   --tend-faint: #8a8494;
-  --tend-accent: #5a4580;
-  --tend-accent-ink: #46356c;
-  --tend-accent-soft: #e4def0;
-  --tend-accent-line: #c7bddc;
+  --tend-accent: #3f84a8;
+  --tend-accent-ink: #2f6a88;
+  --tend-accent-soft: #e6f1f7;
+  --tend-accent-line: #b9d7e6;
   --tend-olive: #5c6d38;
   --tend-olive-ink: #48572c;
   --tend-olive-soft: #e4eadc;
@@ -7472,7 +7574,7 @@
   --tend-toast-fg: #f2f0f6;
   --tend-greet-grad: radial-gradient(120% 95% at 100% 0%, #e4def0 0%, #e7e3f0 32%, #e4eadc 72%, #f2f0f6 100%);
   --tend-greet-card: rgba(248, 247, 251, 0.72);
-  --tend-daycol-fallback: rgba(90, 69, 128, 0.08);
+  --tend-daycol-fallback: rgba(63, 132, 168, 0.08);
   --tend-sticky-bg: #f3eedc;
   --tend-sticky-line: #e0d6b8;
   --tend-sticky-accent: #a5842e;
@@ -7493,19 +7595,19 @@
   --tend-sticky-blue: #dde4ee;
   --tend-sticky-blue-line: #c4d0de;
   --tend-sticky-blue-accent: #3e6580;
-  --tend-q1-bg: #e4def0;
-  --tend-q1-line: #c7bddc;
+  --tend-q1-bg: #e6f1f7;
+  --tend-q1-line: #b9d7e6;
   --tend-q2-bg: #e4eadc;
   --tend-q2-line: #d0d8c4;
   --tend-q3-bg: #f3ead6;
   --tend-q3-line: #e5d6b4;
   --tend-q4-bg: #e7e3f0;
   --tend-q4-line: #ccc5d8;
-  --tend-life-0: #eae6f2;
-  --tend-life-1: #d4cce4;
-  --tend-life-2: #a899c4;
-  --tend-life-3: #7a68a0;
-  --tend-life-4: #5a4580;
+  --tend-life-0: #eef3f6;
+  --tend-life-1: #d9e8f0;
+  --tend-life-2: #b9d7e6;
+  --tend-life-3: #6aa3c0;
+  --tend-life-4: #3f84a8;
   --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
   --tend-nowline: var(--tend-accent);
   --tend-r: 8px;
@@ -7536,10 +7638,10 @@
   --tend-ink-2: #c8c0d4;
   --tend-ink-3: #9e96ae;
   --tend-faint: #827a90;
-  --tend-accent: #b5a4d6;
-  --tend-accent-ink: #b5a4d6;
-  --tend-accent-soft: #2a2340;
-  --tend-accent-line: #43366a;
+  --tend-accent: #3f84a8;
+  --tend-accent-ink: #6aa8c6;
+  --tend-accent-soft: #1b2d38;
+  --tend-accent-line: #2f566b;
   --tend-olive: #a8b77a;
   --tend-olive-ink: #b9c68c;
   --tend-olive-soft: #2a3020;
@@ -7552,7 +7654,7 @@
   --tend-toast-fg: #17141d;
   --tend-greet-grad: radial-gradient(120% 95% at 100% 0%, #2a2340 0%, #221e2c 32%, #2a3020 72%, #1f1b27 100%);
   --tend-greet-card: rgba(31, 27, 39, 0.72);
-  --tend-daycol-fallback: rgba(181, 164, 214, 0.08);
+  --tend-daycol-fallback: rgba(63, 132, 168, 0.08);
   --tend-sticky-bg: #2f2b1c;
   --tend-sticky-line: #4a4328;
   --tend-sticky-accent: #c9a44a;
@@ -7573,8 +7675,8 @@
   --tend-sticky-blue: #1e2c34;
   --tend-sticky-blue-line: #334854;
   --tend-sticky-blue-accent: #8fb3cf;
-  --tend-q1-bg: #2a2340;
-  --tend-q1-line: #43366a;
+  --tend-q1-bg: #1b2d38;
+  --tend-q1-line: #2f566b;
   --tend-q2-bg: #2a3020;
   --tend-q2-line: #3e4630;
   --tend-q3-bg: #332a1c;
@@ -7582,10 +7684,10 @@
   --tend-q4-bg: #26222e;
   --tend-q4-line: #3c3646;
   --tend-life-0: #26222e;
-  --tend-life-1: #2a2340;
-  --tend-life-2: #43366a;
-  --tend-life-3: #7a68a0;
-  --tend-life-4: #b5a4d6;
+  --tend-life-1: #1b2d38;
+  --tend-life-2: #264656;
+  --tend-life-3: #3f84a8;
+  --tend-life-4: #6aa8c6;
   --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
   --tend-nowline: var(--tend-accent);
   --tend-r: 8px;
@@ -8858,4 +8960,2302 @@
 .tend-root .tend-pjcard-review:hover {
   border-color: var(--tend-accent);
   color: var(--tend-accent);
+}
+
+/* ---------- 首页 Dashboard 重设计（0.7） ----------
+ * 首页强调色固定使用四象限色（Q1 红 / Q2 蓝 / Q3 橙 / Q4 灰），
+ * 不跟随皮肤的主强调色；classic 皮肤下也不使用粉色。
+ */
+.tend-root .tend-home.home {
+  display: block;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  color: var(--tend-ink);
+  --home-q1: #e41a1b;
+  --home-q2: #3f84a8;
+  --home-q3: #ff7124;
+  --home-q4: #787878;
+}
+
+.tend-root .home-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.9fr);
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.tend-root .home-hello,
+.tend-root .home-side,
+.tend-root .hq,
+.tend-root .hpanel {
+  background: var(--tend-panel);
+  border: 1px solid var(--tend-line);
+  border-radius: 14px;
+}
+
+.tend-root .home .home-hello {
+  padding: 20px 22px 18px;
+  display: flex;
+  flex-direction: column;
+  min-height: 220px;
+  background: var(--tend-panel);
+  color: var(--tend-ink);
+}
+
+.tend-root .home .home-kicker {
+  font-size: 12px;
+  color: var(--tend-ink-3);
+  letter-spacing: 0.02em;
+}
+
+.tend-root .home .home-hi {
+  font-family: var(--tend-serif);
+  font-size: 30px;
+  font-weight: 600;
+  margin: 4px 0 2px;
+  letter-spacing: -0.02em;
+}
+
+.tend-root .home .home-motto {
+  margin: 8px 0 16px;
+  color: var(--tend-ink-3);
+  font-size: 13px;
+}
+
+.tend-root .home .home-progress {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.tend-root .home .hp {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--tend-panel2);
+  border: 1px solid var(--tend-line-soft);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.tend-root .home .ring {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  position: relative;
+  background: conic-gradient(#3f84a8 0 0%, #ececec 0 100%);
+}
+
+.tend-root .home .ring::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  background: var(--tend-panel);
+  border-radius: 50%;
+}
+
+.tend-root .home .ring b {
+  position: relative;
+  z-index: 1;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--tend-ink);
+}
+
+.tend-root .home .hp .lbl {
+  font-size: 12px;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .home .hp .num {
+  font-size: 20px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  margin-top: 1px;
+  color: var(--tend-ink);
+}
+
+.tend-root .home .hp .den {
+  font-size: 12px;
+  color: var(--tend-faint);
+  font-weight: 500;
+}
+
+.tend-root .home .home-focus {
+  margin-top: auto;
+  border-top: 1px solid var(--tend-line-soft);
+  padding-top: 12px;
+}
+
+.tend-root .home .home-focus-k {
+  font-size: 12px;
+  color: var(--tend-ink-3);
+  margin-bottom: 6px;
+}
+
+.tend-root .home .home-focus-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 0;
+  font-size: 13px;
+}
+
+.tend-root .home .home-focus-row em {
+  font-style: normal;
+  color: var(--tend-ink-3);
+  font-size: 12px;
+}
+
+.tend-root .home .home-side {
+  padding: 16px 16px 12px;
+  display: flex;
+  flex-direction: column;
+}
+
+.tend-root .home .home-side h3,
+.tend-root .home .hpanel h3,
+.tend-root .home .hq-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.tend-root .home .pulse {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+  flex: 1;
+}
+
+.tend-root .home .pulse .pulse-cell {
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--tend-panel2);
+  border: 1px solid var(--tend-line-soft);
+}
+
+.tend-root .home .pulse .k {
+  font-size: 11px;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .home .pulse .v {
+  font-size: 22px;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+  line-height: 1.1;
+  color: var(--tend-ink);
+}
+
+.tend-root .home .pulse .q1 .v { color: var(--home-q1); }
+.tend-root .home .pulse .q2 .v { color: var(--home-q2); }
+.tend-root .home .pulse .q3 .v { color: var(--home-q3); }
+.tend-root .home .pulse .q4 .v { color: var(--home-q4); }
+
+.tend-root .home .pulse .s {
+  font-size: 11px;
+  color: var(--tend-faint);
+  margin-top: 2px;
+}
+
+.tend-root .home .quads {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+  align-items: stretch;
+}
+
+.tend-root .home .hq {
+  padding: 12px 12px 8px;
+  border-top: 3px solid var(--qc);
+  min-height: 156px;
+}
+
+.tend-root .home .hq.q1 { --qc: var(--home-q1); }
+.tend-root .home .hq.q2 { --qc: var(--home-q2); }
+.tend-root .home .hq.q3 { --qc: var(--home-q3); }
+.tend-root .home .hq.q4 { --qc: var(--home-q4); }
+
+.tend-root .home .hq-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.tend-root .home .hq-name {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--qc);
+}
+
+.tend-root .home .hq-act {
+  font-size: 11px;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .home .hq-count {
+  font-size: 22px;
+  font-weight: 680;
+  margin: 4px 0 6px;
+  font-variant-numeric: tabular-nums;
+  color: var(--tend-ink);
+}
+
+.tend-root .home .hq-count small {
+  font-size: 11px;
+  color: var(--tend-faint);
+  font-weight: 500;
+  margin-left: 4px;
+}
+
+.tend-root .home .hq ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tend-root .home .hq li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--tend-line-soft);
+}
+
+.tend-root .home .hq li span:last-child {
+  color: var(--tend-ink-3);
+  flex: none;
+  font-size: 11px;
+}
+
+.tend-root .home .home-mid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.9fr) minmax(0, 0.85fr);
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.tend-root .home .hpanel {
+  padding: 14px 14px 10px;
+}
+
+.tend-root .home .hpanel header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.tend-root .home .hpanel header span {
+  font-size: 11px;
+  color: var(--tend-faint);
+}
+
+.tend-root .home .todo {
+  display: flex;
+  flex-direction: column;
+}
+
+.tend-root .home .todo-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 0;
+  border-top: 1px solid var(--tend-line-soft);
+  font-size: 12.5px;
+}
+
+.tend-root .home .todo-row:first-child { border-top: 0; }
+
+.tend-root .home .box {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 1.5px solid var(--tend-line2);
+  border-radius: 4px;
+  background: var(--tend-panel);
+  cursor: pointer;
+}
+
+.tend-root .home .todo-row .meta {
+  color: var(--tend-ink-3);
+  font-size: 11px;
+  margin-top: 1px;
+}
+
+.tend-root .home .qtag {
+  font-size: 10.5px;
+  font-weight: 650;
+  border-radius: 999px;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+
+.tend-root .home .qtag.q1 { color: #e41a1b; background: #fdecec; }
+.tend-root .home .qtag.q2 { color: #3f84a8; background: #eaf3f7; }
+.tend-root .home .qtag.q3 { color: #d85a12; background: #fff1e8; }
+.tend-root .home .qtag.q4 { color: #787878; background: #f3f3f3; }
+
+.tend-root .home .att {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tend-root .home .att li {
+  display: flex;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--tend-line-soft);
+}
+
+.tend-root .home .att li:first-child { border-top: 0; }
+
+.tend-root .home .att i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-top: 5px;
+  flex: none;
+  background: var(--home-q4);
+}
+
+.tend-root .home .att i.q1 { background: var(--home-q1); }
+.tend-root .home .att i.q2 { background: var(--home-q2); }
+.tend-root .home .att i.q3 { background: var(--home-q3); }
+.tend-root .home .att i.q4 { background: var(--home-q4); }
+
+.tend-root .home .att b {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tend-root .home .att .sub {
+  font-size: 11px;
+  color: var(--tend-ink-3);
+  margin-top: 1px;
+}
+
+.tend-root .home .notes {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 12px;
+  border-left: 2px solid var(--tend-line);
+}
+
+.tend-root .home .notes li {
+  position: relative;
+  padding: 0 0 12px 12px;
+  cursor: pointer;
+}
+
+.tend-root .home .notes li:last-child { padding-bottom: 2px; }
+
+.tend-root .home .notes li::before {
+  content: "";
+  position: absolute;
+  left: -17px;
+  top: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tend-panel);
+  border: 2px solid var(--tend-line2);
+}
+
+.tend-root .home .notes time {
+  display: block;
+  font-size: 11px;
+  color: var(--tend-faint);
+}
+
+.tend-root .home .notes p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+}
+
+.tend-root .home .notes-empty,
+.tend-root .home .todo-empty,
+.tend-root .home .tend-dash-empty {
+  color: var(--tend-faint);
+  font-size: 12px;
+  padding: 6px 0;
+}
+
+.tend-root .home .tend-tl-details {
+  margin-top: 10px;
+  border-top: 1px solid var(--tend-line-soft);
+  padding-top: 6px;
+}
+
+.tend-root .home .tend-tl-details summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+  padding: 4px 0;
+}
+
+.tend-root .home .tend-tl-details .tend-tl {
+  margin-top: 8px;
+  max-height: 460px;
+}
+
+.tend-root .home .home-bot {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.95fr);
+  gap: 12px;
+}
+
+.tend-root .home .chart {
+  display: grid;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+  gap: 4px;
+  align-items: end;
+  height: 112px;
+  margin-top: 8px;
+}
+
+.tend-root .home .chart-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+}
+
+.tend-root .home .chart-val {
+  display: block;
+  max-width: 100%;
+  overflow: visible;
+  font-size: 8.5px;
+  line-height: 1.15;
+  color: var(--tend-ink-3);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.tend-root .home .chart i {
+  display: block;
+  width: 100%;
+  border-radius: 4px 4px 2px 2px;
+  min-height: 6px;
+  background: #e41a1b;
+}
+
+.tend-root .home .chart-col:nth-child(4n+1) i { background: #e41a1b; }
+.tend-root .home .chart-col:nth-child(4n+2) i { background: #3f84a8; }
+.tend-root .home .chart-col:nth-child(4n+3) i { background: #ff7124; }
+.tend-root .home .chart-col:nth-child(4n+4) i { background: #787878; }
+
+.tend-root .home .chart-x {
+  display: grid;
+  grid-template-columns: repeat(14, 1fr);
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.tend-root .home .chart-x span {
+  font-size: 9px;
+  color: var(--tend-faint);
+  text-align: center;
+}
+
+.tend-root .home .prow {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) 52px;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  margin: 9px 0;
+}
+
+.tend-root .home .prow-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tend-root .home .ptrack {
+  height: 8px;
+  background: var(--tend-panel2);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.tend-root .home .pfill {
+  height: 100%;
+  border-radius: 99px;
+  background: #e41a1b;
+}
+
+.tend-root .home .prow-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--tend-ink-2);
+}
+
+.tend-root .home .week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.tend-root .home .week .week-day {
+  text-align: center;
+  background: var(--tend-panel2);
+  border: 1px solid var(--tend-line-soft);
+  border-radius: 8px;
+  padding: 6px 0 7px;
+}
+
+.tend-root .home .week .d {
+  font-size: 10px;
+  color: var(--tend-faint);
+}
+
+.tend-root .home .week .n {
+  font-size: 13px;
+  font-weight: 650;
+  margin-top: 2px;
+}
+
+.tend-root .home .week .c {
+  font-size: 11px;
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+  color: var(--tend-ink-2);
+}
+
+.tend-root .home .week .week-day.today {
+  background: var(--tend-select-soft, #e8f1ff);
+  border-color: var(--tend-select-line, #93c5fd);
+}
+
+.tend-root .home .week .week-day.today .n {
+  color: var(--tend-select-ink, #1d4ed8);
+}
+
+.tend-root .home .dots {
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+  margin-top: 4px;
+  min-height: 6px;
+}
+
+.tend-root .home .dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  display: block;
+}
+
+@media (max-width: 900px) {
+  .tend-root .home-hero,
+  .tend-root .home .home-mid,
+  .tend-root .home .home-bot {
+    grid-template-columns: 1fr;
+  }
+  .tend-root .home .quads {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+/* Dashboard 自绘悬停浮层：只用 --tend-* 变量，浅色 / 深色 / classic 都跟随。 */
+.tend-root .tend-dash-tooltip {
+  position: fixed;
+  z-index: 120;
+  max-width: 320px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--tend-line2);
+  background: var(--tend-panel);
+  color: var(--tend-ink);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+  box-shadow: var(--tend-shadow-pop);
+  pointer-events: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.tend-root .tend-dash-tooltip[hidden] {
+  display: none;
+}
+
+.tend-root .tend-dash-tip-title {
+  font-weight: 650;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-dash-tip-line,
+.tend-root .tend-dash-tip-more,
+.tend-root .tend-dash-tip-empty {
+  margin-top: 3px;
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-dash-tip-more,
+.tend-root .tend-dash-tip-empty {
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-dash-tip-listhead {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-dash-tip-list {
+  list-style: disc;
+  margin: 2px 0 0;
+  padding-left: 16px;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-dash-tip-list li {
+  margin: 1px 0;
+}
+
+.tend-root .tend-dash-tip-body {
+  margin-top: 4px;
+  color: var(--tend-ink);
+  white-space: pre-wrap;
+}
+
+/* 跳转定位后的短暂高亮（Dashboard 双击 / 搜索定位）。 */
+.tend-root .tend-todo-q.tend-todo-q-located,
+.tend-root .tend-sticky.tend-note-located {
+  animation: tend-locate 2s ease-out;
+}
+
+.tend-root .tend-table-view table.ot-table tr.ot-row.tend-table-row-located td {
+  animation: tend-locate 2s ease-out;
+}
+
+
+/* ---------- 任务表（0.7） ----------
+ * 布局按 0.7 原型重画后的 Operon Table 结构；只渲染 Tend 已有字段。
+ */
+.tend-root .tend-nav-item[data-tend-view="table"] .tend-nav-ico {
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-table-view {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.tend-root .tend-table-view .ot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--tend-panel);
+  border: 1px solid var(--tend-line);
+  border-radius: 8px;
+  min-height: 520px;
+  flex: 1;
+  min-width: 0;
+}
+
+.tend-root .tend-table-view .ot-head {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--tend-line-soft);
+}
+
+.tend-root .tend-table-view .ot-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  padding-left: 4px;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-table-view .ot-title svg {
+  width: 15px;
+  height: 15px;
+}
+
+.tend-root .tend-table-view .ot-preset-center {
+  justify-self: center;
+}
+
+.tend-root .tend-table-view .ot-preset-btn,
+.tend-root .tend-table-view .ot-tool-select {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--tend-line);
+  border-radius: 6px;
+  background: var(--tend-panel);
+  color: var(--tend-ink);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tend-root .tend-table-view .ot-tools {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.tend-root .tend-table-view .ot-search {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--tend-line);
+  border-radius: 6px;
+  background: var(--tend-bg);
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-table-view .ot-search-glyph {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.tend-root .tend-table-view .ot-search input {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  width: 130px;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-table-view .ot-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.tend-root .tend-table-view .ot-left {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+}
+
+.tend-root .tend-table-view table.ot-table {
+  width: 100%;
+  min-width: 1420px;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  table-layout: fixed;
+}
+
+.tend-root .tend-table-view table.ot-table th {
+  height: 34px;
+  padding: 0 8px;
+  text-align: left;
+  font-weight: 500;
+  color: var(--tend-ink-2);
+  border-bottom: 1px solid var(--tend-line);
+  border-right: 1px solid var(--tend-line-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  background: var(--tend-panel);
+}
+
+.tend-root .tend-table-view table.ot-table th .h {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tend-root .tend-table-view table.ot-table svg.ot-ci {
+  width: 13px;
+  height: 13px;
+  stroke: var(--tend-faint);
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+.tend-root .tend-table-view .ot-date svg {
+  width: 12px;
+  height: 12px;
+  stroke: var(--tend-faint);
+  fill: none;
+  stroke-width: 1.6;
+}
+
+.tend-root .tend-table-view table.ot-table td {
+  height: 38px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--tend-line-soft);
+  border-right: 1px solid var(--tend-line-soft);
+  vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tend-root .tend-table-view table.ot-table td.c,
+.tend-root .tend-table-view table.ot-table th.c {
+  text-align: center;
+  padding: 0 4px;
+}
+
+.tend-root .tend-table-view table.ot-table tbody tr.ot-row:hover td {
+  background: var(--tend-panel2);
+}
+
+.tend-root .tend-table-view table.ot-table tr.ot-done td.t-title {
+  color: var(--tend-faint);
+  text-decoration: line-through;
+}
+
+.tend-root .tend-table-view .ot-num {
+  color: var(--tend-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-table-view .ot-titlecell {
+  cursor: text;
+}
+
+.tend-root .tend-table-view .ot-check {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--tend-olive);
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.tend-root .tend-table-view .ot-mark {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--tend-line);
+  border-radius: 999px;
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.tend-root .tend-table-view .ot-mark.off {
+  color: var(--tend-faint);
+  border-style: dashed;
+}
+
+.tend-root .tend-table-view .ot-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--tend-line);
+  border-radius: 6px;
+  background: var(--tend-panel);
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--tend-ink-2);
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tend-root .tend-table-view .ot-chip:hover {
+  border-color: var(--tend-line2);
+}
+
+.tend-root .tend-table-view .ot-chip.empty {
+  color: var(--tend-faint);
+  border-style: dashed;
+}
+
+.tend-root .tend-table-view .ot-chip .pdot {
+  width: 8px;
+  height: 6px;
+  border-radius: 2px;
+  display: inline-block;
+  flex: none;
+}
+
+.tend-root .tend-table-view .ot-chip .pdot.q1 {
+  background: #e41a1b;
+}
+
+.tend-root .tend-table-view .ot-chip .pdot.q2 {
+  background: #3f84a8;
+}
+
+.tend-root .tend-table-view .ot-chip .pdot.q3 {
+  background: #ff7124;
+}
+
+.tend-root .tend-table-view .ot-chip .pdot.q4 {
+  background: #787878;
+}
+
+.tend-root .tend-table-view .ot-chip .flag {
+  font-size: 10px;
+}
+
+.tend-root .tend-table-view .ot-status.is-done .flag {
+  color: var(--tend-olive);
+}
+
+.tend-root .tend-table-view .ot-status.is-open .flag {
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-table-view .ot-proj {
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-table-view .ot-est {
+  font-variant-numeric: tabular-nums;
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-table-view .ot-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  color: var(--tend-ink-2);
+  min-width: 90px;
+  min-height: 22px;
+  cursor: pointer;
+}
+
+.tend-root .tend-table-view .ot-date.overdue {
+  color: #e41a1b;
+}
+
+.tend-root .tend-table-view .ot-tone {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+}
+
+.tend-root .tend-table-view .ot-tone.due-today {
+  background: #ff7124;
+  color: #fff;
+}
+
+.tend-root .tend-table-view .ot-tone.overdue {
+  border: 1px dashed #e41a1b;
+  color: #e41a1b;
+}
+
+.tend-root .tend-table-view .ot-actions {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.tend-root .tend-table-view .ot-actions button {
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--tend-line);
+  border-radius: 5px;
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.tend-root .tend-table-view table.ot-table tr.ot-group td {
+  height: 34px;
+  background: var(--tend-panel2);
+  border-bottom: 1px solid var(--tend-line);
+  cursor: pointer;
+  user-select: none;
+  font-size: 12px;
+}
+
+.tend-root .tend-table-view tr.ot-group .gname {
+  font-weight: 600;
+  color: var(--tend-ink-2);
+  margin: 0 6px 0 4px;
+}
+
+.tend-root .tend-table-view tr.ot-group .gcount {
+  color: var(--tend-faint);
+  font-size: 11px;
+}
+
+.tend-root .tend-table-view tr.ot-group .chev {
+  display: inline-block;
+  width: 12px;
+  color: var(--tend-ink-3);
+  transition: transform 0.1s;
+}
+
+.tend-root .tend-table-view tr.ot-group.collapsed .chev {
+  transform: rotate(-90deg);
+}
+
+.tend-root .tend-table-view .ot-empty {
+  height: 72px;
+  text-align: center;
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-table-view .ot-foot {
+  height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-top: 1px solid var(--tend-line-soft);
+}
+
+.tend-root .tend-table-view .ot-foot .pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px;
+  border: 1px solid var(--tend-line);
+  border-radius: 8px;
+  background: var(--tend-panel);
+  font-size: 11px;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-table-view .ot-cell-textbtn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tend-root .tend-table-view .ot-linkedit {
+  height: 20px;
+  margin-left: 3px;
+  padding: 0 5px;
+  border: 1px solid var(--tend-line);
+  border-radius: 5px;
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  font-family: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.tend-root .tend-table-view .ot-cell-editor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 70;
+  width: min(360px, calc(100vw - 16px));
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid var(--tend-line2);
+  border-radius: 8px;
+  background: var(--tend-panel);
+  color: var(--tend-ink);
+  box-shadow: var(--tend-shadow-pop);
+}
+
+.tend-root .tend-table-view .ot-cell-editor-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tend-root .tend-table-view .ot-cell-input,
+.tend-root .tend-table-view .ot-cell-select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.tend-root .tend-table-view .ot-cell-textarea {
+  resize: vertical;
+  min-height: 84px;
+}
+
+.tend-root .tend-table-view .ot-cell-error {
+  color: var(--tend-accent-ink);
+  font-size: 11px;
+}
+
+.tend-root .tend-table-view .ot-cell-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.tend-root .tend-table-view .ot-cell-editor-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--tend-line);
+  border-radius: 6px;
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tend-root .tend-table-view .ot-cell-editor-save {
+  border-color: var(--tend-accent);
+  background: var(--tend-accent);
+  color: #fff;
+}
+
+.tend-root .tend-table-view .ot-cell-clear {
+  align-self: flex-start;
+}
+
+.tend-root .tend-table-view .ot-cell-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 190px;
+  overflow: auto;
+}
+
+.tend-root .tend-table-view .ot-cell-note-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 5px 7px;
+  border: 1px solid var(--tend-line-soft);
+  border-radius: 6px;
+  background: var(--tend-bg);
+  color: var(--tend-ink);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tend-root .tend-table-view .ot-cell-note-option:hover {
+  border-color: var(--tend-line2);
+  background: var(--tend-panel2);
+}
+
+.tend-root .tend-table-view .ot-cell-note-path {
+  color: var(--tend-faint);
+  font-size: 10px;
+}
+
+.tend-root .tend-table-view td.ot-type {
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-table-view .ot-type-ico {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+
+.tend-root .tend-table-view .ot-type-label {
+  margin-left: 4px;
+  font-size: 10.5px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.tend-root .tend-table-view td.ot-type {
+  cursor: pointer;
+}
+
+.tend-root .tend-table-view .ot-type-pill {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 7px;
+  border: 1px solid var(--tend-accent-line);
+  border-radius: 999px;
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+  font-size: 10.5px;
+  vertical-align: middle;
+}
+
+.tend-root .tend-table-view .ot-type-empty {
+  color: var(--tend-faint);
+}
+
+/* 任务表单元格旁轻量下拉列表（position: fixed，无全屏遮罩） */
+.tend-root .tend-table-view .ot-cell-menu {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 132px;
+  max-width: min(280px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--tend-line2);
+  border-radius: 8px;
+  background: var(--tend-panel);
+  color: var(--tend-ink);
+  box-shadow: var(--tend-shadow-pop);
+  box-sizing: border-box;
+}
+
+.tend-root .tend-table-view .ot-cell-menu-options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tend-root .tend-table-view .ot-cell-option {
+  display: block;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--tend-ink);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tend-root .tend-table-view .ot-cell-option:hover {
+  border-color: var(--tend-line-soft);
+  background: var(--tend-panel2);
+}
+
+.tend-root .tend-table-view .ot-cell-option.is-selected,
+.tend-root .tend-table-view .ot-cell-option.selected {
+  border-color: var(--tend-accent-line);
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+  font-weight: 600;
+}
+
+.tend-root .tend-table-view .ot-cell-menu-inputrow {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding-top: 4px;
+  border-top: 1px solid var(--tend-line-soft);
+}
+
+.tend-root .tend-table-view .ot-cell-menu-inputrow .ot-cell-input {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  height: 26px;
+  padding: 0 7px;
+  font-size: 12px;
+}
+
+.tend-root .tend-table-view .ot-cell-menu-confirm {
+  flex: none;
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+
+.tend-root .tend-table-view .ot-icon-mark svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tend-root .tend-table-view .ot-color-mark {
+  gap: 5px;
+}
+
+.tend-root .tend-table-view .ot-color-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+}
+
+.tend-root .tend-table-view .ot-task-colorbar {
+  display: inline-block;
+  width: 3px;
+  height: 14px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: middle;
+  background: var(--tend-line2);
+}
+
+.tend-root .tend-table-view .ot-subtasks {
+  font-size: 11px;
+  color: var(--tend-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 任务颜色 / icon 选择器（编辑任务模态 + 列内编辑器共用） */
+.tend-root .tend-task-color-picker,
+.tend-root .tend-task-icon-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.tend-root .tend-task-color-option {
+  width: 27px;
+  height: 27px;
+  padding: 3px;
+  border-radius: 50%;
+  border: 1px solid var(--tend-line2);
+  background: var(--tend-panel);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.tend-root .tend-task-color-swatch {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  display: block;
+}
+
+.tend-root .tend-task-color-option[aria-pressed="true"] {
+  border-color: var(--tend-accent);
+  box-shadow: 0 0 0 2px var(--tend-panel), 0 0 0 4px var(--tend-accent);
+}
+
+.tend-root .tend-task-color-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 8px 0 4px;
+  border: 1px solid var(--tend-line2);
+  border-radius: 14px;
+  background: var(--tend-panel);
+  cursor: pointer;
+}
+
+.tend-root .tend-task-color-custom-on {
+  border-color: var(--tend-accent);
+  box-shadow: 0 0 0 2px var(--tend-panel), 0 0 0 4px var(--tend-accent);
+}
+
+.tend-root .tend-task-color-custom-input {
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.tend-root .tend-task-color-custom-text {
+  font-size: 11px;
+  color: var(--tend-ink-2);
+}
+
+.tend-root .tend-task-color-none,
+.tend-root .tend-task-icon-none {
+  height: 27px;
+  padding: 0 9px;
+  border: 1px solid var(--tend-line);
+  border-radius: 6px;
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.tend-root .tend-task-type-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.tend-root .tend-task-type-suggestion {
+  padding: 3px 8px;
+  border: 1px solid var(--tend-line);
+  border-radius: 999px;
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.tend-root .tend-task-type-suggestion:hover {
+  border-color: var(--tend-accent-line);
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-task-color-none[aria-pressed="true"],
+.tend-root .tend-task-icon-none[aria-pressed="true"] {
+  border-color: var(--tend-accent-line);
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-task-icon-option {
+  width: 29px;
+  height: 29px;
+  padding: 0;
+  border: 1px solid var(--tend-line);
+  border-radius: 6px;
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.tend-root .tend-task-icon-option svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tend-root .tend-task-icon-option[aria-pressed="true"] {
+  border-color: var(--tend-accent);
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+/* 快速新增旁的任务颜色 / icon 选择：按钮与选项用色块 / 图标，不画文字 */
+.tend-root .tend-task-color-swatch-none {
+  background: transparent;
+  border: 1px dashed var(--tend-line2);
+  box-sizing: border-box;
+  background-image: linear-gradient(
+    135deg,
+    transparent calc(50% - 0.5px),
+    var(--tend-line2) calc(50% - 0.5px),
+    var(--tend-line2) calc(50% + 0.5px),
+    transparent calc(50% + 0.5px)
+  );
+}
+
+.tend-root .tend-task-icon-empty {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 1px dashed var(--tend-line2);
+  border-radius: 4px;
+  box-sizing: border-box;
+}
+
+.tend-root .tend-task-icon-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+.tend-root .tend-task-icon-mark svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tend-root .tend-quick-select,
+.tend-root .tend-task-quick-select {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.tend-root .tend-quick-trigger {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  cursor: pointer;
+}
+
+.tend-root .tend-quick-trigger:hover,
+.tend-root .tend-quick-select.tend-quick-open .tend-quick-trigger,
+.tend-root .tend-task-quick-select.tend-quick-open .tend-quick-trigger {
+  border-color: var(--tend-line2);
+  background: var(--tend-panel2);
+}
+
+.tend-root .tend-quick-menu {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: max-content;
+  max-width: min(200px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: 7px;
+  border: 1px solid var(--tend-line);
+  border-radius: 9px;
+  background: var(--tend-panel);
+  box-shadow: var(--tend-shadow);
+}
+
+.tend-root .tend-quick-menu[hidden] {
+  display: none;
+}
+
+.tend-root .tend-task-type-trigger {
+  gap: 3px;
+  font-family: inherit;
+  font-size: 10.5px;
+  overflow: hidden;
+}
+
+.tend-root .tend-task-type-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+}
+
+.tend-root .tend-task-type-mark svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tend-root .tend-task-type-value {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tend-root .tend-task-type-menu {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 176px;
+  max-width: min(240px, calc(100vw - 16px));
+}
+
+.tend-root .tend-task-type-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tend-root .tend-task-type-option {
+  max-width: 100%;
+  padding: 4px 7px;
+  border: 1px solid var(--tend-line-soft);
+  border-radius: 6px;
+  background: var(--tend-bg);
+  color: var(--tend-ink);
+  font-family: inherit;
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tend-root .tend-task-type-option:hover {
+  border-color: var(--tend-line2);
+  background: var(--tend-panel2);
+}
+
+.tend-root .tend-task-type-option.is-selected,
+.tend-root .tend-task-type-option[aria-selected="true"] {
+  border-color: var(--tend-accent-line);
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-task-type-inputrow {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.tend-root .tend-task-type-input {
+  flex: 1;
+  min-width: 0;
+  height: 27px;
+  padding: 0 7px;
+  font-size: 11.5px;
+  box-sizing: border-box;
+}
+
+.tend-root .tend-task-type-confirm {
+  flex: none;
+  height: 27px;
+  padding: 0 8px;
+  border: 1px solid var(--tend-accent-line);
+  border-radius: 6px;
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.tend-root .tend-todo-inputrow .tend-todo-quick-select {
+  flex: none;
+}
+
+.tend-root .tend-todo-inputrow .tend-todo-quick-select .tend-quick-trigger {
+  width: 38px;
+  height: 38px;
+  border-radius: 7px;
+}
+
+.tend-root .tend-todo-inputrow .tend-todo-quick-color-custom {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  padding: 3px;
+  border: 1px solid var(--tend-line);
+  border-radius: 7px;
+  background: var(--tend-panel);
+  cursor: pointer;
+}
+
+.tend-root .tend-todo-inputrow .tend-todo-quick-color-custom[hidden] {
+  display: none;
+}
+
+.tend-root .tend-week-quick .tend-week-quick-select {
+  width: 100%;
+  display: flex;
+}
+
+.tend-root .tend-week-quick .tend-week-quick-select .tend-quick-trigger {
+  width: 100%;
+  height: 25px;
+  border-radius: 5px;
+}
+
+.tend-root .tend-week-quick .tend-task-color-swatch {
+  width: 13px;
+  height: 13px;
+}
+
+.tend-root .tend-week-quick .tend-task-color-option {
+  width: 23px;
+  height: 23px;
+  padding: 2px;
+}
+
+.tend-root .tend-week-quick .tend-task-color-option .tend-task-color-swatch {
+  width: 15px;
+  height: 15px;
+}
+
+.tend-root .tend-week-quick .tend-task-icon-option {
+  width: 25px;
+  height: 25px;
+}
+
+.tend-root .tend-week-quick .tend-week-quick-color-custom {
+  width: 100%;
+  height: 25px;
+  padding: 1px 3px;
+  border: 1px solid var(--tend-line);
+  border-radius: 5px;
+  background: var(--tend-panel);
+  cursor: pointer;
+}
+
+.tend-root .tend-week-quick .tend-week-quick-color-custom[hidden] {
+  display: none;
+}
+
+/* ---------- 甘特图（0.7） ----------
+ * 时间窗口 21 天；条形只用现有 ⏳ 计划日与 📅 截止日，只有一端时画菱形。
+ */
+.tend-root .tend-nav-item[data-tend-view="gantt"] .tend-nav-ico {
+  background: var(--tend-olive-soft);
+  color: var(--tend-olive-ink);
+}
+
+.tend-root .tend-gantt-view {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tend-root .tend-gantt-view .gantt-toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.tend-root .tend-gantt-view .gantt-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--tend-line);
+  border-radius: 999px;
+  background: var(--tend-panel);
+  color: var(--tend-ink-2);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-gantt-view .gantt {
+  background: var(--tend-panel);
+  border: 1px solid var(--tend-line);
+  border-radius: 10px;
+  overflow: auto;
+  flex: 1;
+  min-height: 360px;
+}
+
+.tend-root .tend-gantt-view .gantt-inner {
+  min-width: 920px;
+}
+
+.tend-root .tend-gantt-view .gantt-head,
+.tend-root .tend-gantt-view .gantt-row {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  border-bottom: 1px solid var(--tend-line-soft);
+}
+
+.tend-root .tend-gantt-view .gantt-head {
+  background: var(--tend-panel2);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.tend-root .tend-gantt-view .gantt-label {
+  padding: 8px 10px;
+  font-size: 12px;
+  border-right: 1px solid var(--tend-line);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tend-root .tend-gantt-view .gantt-label .t {
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tend-root .tend-gantt-view .gantt-label .m {
+  font-size: 10.5px;
+  color: var(--tend-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tend-root .tend-gantt-view .gantt-scale {
+  position: relative;
+  height: 36px;
+  min-width: 0;
+}
+
+.tend-root .tend-gantt-view .gantt-days {
+  display: grid;
+  height: 100%;
+}
+
+.tend-root .tend-gantt-view .gantt-days span {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  font-size: 10px;
+  color: var(--tend-faint);
+  border-left: 1px solid var(--tend-line-soft);
+  padding-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.tend-root .tend-gantt-view .gantt-days span.weekend {
+  background: color-mix(in srgb, var(--tend-ink) 2%, transparent);
+}
+
+.tend-root .tend-gantt-view .gantt-days span.today {
+  color: var(--tend-accent);
+  font-weight: 700;
+}
+
+.tend-root .tend-gantt-view .gantt-track {
+  position: relative;
+  height: 44px;
+  min-width: 0;
+}
+
+.tend-root .tend-gantt-view .gantt-grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+}
+
+.tend-root .tend-gantt-view .gantt-grid i {
+  border-left: 1px solid var(--tend-line-soft);
+}
+
+.tend-root .tend-gantt-view .gantt-grid i.weekend {
+  background: color-mix(in srgb, var(--tend-ink) 1.5%, transparent);
+}
+
+.tend-root .tend-gantt-view .today-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--tend-accent);
+  z-index: 3;
+  pointer-events: none;
+}
+
+.tend-root .tend-gantt-view .bar {
+  position: absolute;
+  top: 12px;
+  height: 20px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  color: #fffdf9;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: default;
+  z-index: 2;
+  box-shadow: var(--tend-shadow);
+}
+
+.tend-root .tend-gantt-view .bar.p1 {
+  background: #c2410c;
+}
+
+.tend-root .tend-gantt-view .bar.p2 {
+  background: #65743a;
+}
+
+.tend-root .tend-gantt-view .bar.p3 {
+  background: #a16207;
+}
+
+.tend-root .tend-gantt-view .bar.milestone {
+  width: 14px !important;
+  height: 14px;
+  top: 15px;
+  padding: 0;
+  border-radius: 3px;
+  min-width: 14px;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.tend-root .tend-gantt-view .proj-row .gantt-label {
+  background: var(--tend-panel2);
+  font-weight: 650;
+}
+
+.tend-root .tend-gantt-view .gantt-empty {
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--tend-faint);
+  font-size: 12.5px;
+}
+
+.tend-root .tend-gantt-view .legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-gantt-view .legend span::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 5px;
+  vertical-align: middle;
+  background: #c2410c;
+}
+
+.tend-root .tend-gantt-view .legend .legend-diamond::before {
+  width: 8px;
+  height: 8px;
+  background: #ff7124;
+  transform: rotate(45deg);
+}
+
+/* classic（0.7）：白底灰线 + 蓝色强调 #3f84a8 + 蓝色选中 #397ef4；不出现 Operon 名称 */
+.tend-root[data-tend-palette="classic"] {
+  --tend-bg: #ffffff;
+  --tend-paper: #ffffff;
+  --tend-panel: #ffffff;
+  --tend-panel2: #f6f6f6;
+  --tend-card: #f6f6f6;
+  --tend-line: #e3e3e3;
+  --tend-line2: #d5d5d5;
+  --tend-line-soft: #e4e4e4;
+  --tend-ink: #212121;
+  --tend-ink-2: #5f5f5f;
+  --tend-ink-3: #5f5f5f;
+  --tend-faint: #858585;
+  --tend-accent: #3f84a8;
+  --tend-accent-ink: #2f6a88;
+  --tend-accent-soft: #e6f1f7;
+  --tend-accent-line: #b9d7e6;
+  --tend-select: #397ef4;
+  --tend-select-ink: #1d4ed8;
+  --tend-select-soft: #e8f1ff;
+  --tend-select-line: #93c5fd;
+  --tend-olive: #787878;
+  --tend-olive-ink: #5f5f5f;
+  --tend-olive-soft: #f6f6f6;
+  --tend-amber: #5f5f5f;
+  --tend-amber-soft: #f6f6f6;
+  --tend-shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.12);
+  --tend-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --tend-scrim: rgba(0, 0, 0, 0.45);
+  --tend-toast-bg: #1f1f1f;
+  --tend-toast-fg: #ffffff;
+  --tend-greet-grad: #f6f6f6;
+  --tend-greet-card: rgba(255, 255, 255, 0.8);
+  --tend-daycol-fallback: rgba(63, 132, 168, 0.08);
+  --tend-sticky-bg: #eef5f9;
+  --tend-sticky-line: #c6dce8;
+  --tend-sticky-accent: #3f84a8;
+  --tend-sticky-ink: #173447;
+  --tend-sticky-meta: #2f6a88;
+  --tend-sticky-sand: #eef5f9;
+  --tend-sticky-sand-line: #c6dce8;
+  --tend-sticky-sand-accent: #3f84a8;
+  --tend-sticky-amber: #fff7ed;
+  --tend-sticky-amber-line: #fed7aa;
+  --tend-sticky-amber-accent: #ea580c;
+  --tend-sticky-olive: #f6f6f6;
+  --tend-sticky-olive-line: #e3e3e3;
+  --tend-sticky-olive-accent: #787878;
+  --tend-sticky-rose: #edf3f6;
+  --tend-sticky-rose-line: #d3dfe6;
+  --tend-sticky-rose-accent: #3f84a8;
+  --tend-sticky-blue: #e8f1ff;
+  --tend-sticky-blue-line: #bfdbfe;
+  --tend-sticky-blue-accent: #397ef4;
+  --tend-q1-bg: #fde8e8;
+  --tend-q1-line: #f8b4b4;
+  --tend-q2-bg: #e6f1f7;
+  --tend-q2-line: #b9d7e6;
+  --tend-q3-bg: #fff0e5;
+  --tend-q3-line: #ffc9a6;
+  --tend-q4-bg: #f2f2f2;
+  --tend-q4-line: #d9d9d9;
+  --tend-life-0: #eef3f6;
+  --tend-life-1: #d9e8f0;
+  --tend-life-2: #b9d7e6;
+  --tend-life-3: #6aa3c0;
+  --tend-life-4: #3f84a8;
+  --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
+  --tend-nowline: var(--tend-accent);
+  --tend-r: 8px;
+  --tend-serif: var(--tend-sans);
+  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-hero-height: 54px;
+  --tend-status-height: 34px;
+  --tend-life-cell: 11px;
+  --tend-life-gap: 3px;
+  --tend-cal-task: var(--tend-accent);
+  --tend-cal-task-soft: var(--tend-accent-soft);
+  --tend-cal-note: var(--tend-amber);
+  --tend-cal-note-soft: var(--tend-amber-soft);
+  --tend-cal-mile: var(--tend-olive);
+  --tend-cal-mile-soft: var(--tend-olive-soft);
+}
+
+.tend-root[data-tend-palette="classic"].tend-skin-dark {
+  --tend-bg: #1b1b1b;
+  --tend-paper: #1b1b1b;
+  --tend-panel: #232323;
+  --tend-panel2: #2a2a2a;
+  --tend-card: #303030;
+  --tend-line: #3d3d3d;
+  --tend-line2: #4d4d4d;
+  --tend-line-soft: #333333;
+  --tend-ink: #f2f2f2;
+  --tend-ink-2: #c9c9c9;
+  --tend-ink-3: #a3a3a3;
+  --tend-faint: #858585;
+  --tend-accent: #3f84a8;
+  --tend-accent-ink: #6aa8c6;
+  --tend-accent-soft: #1b2d38;
+  --tend-accent-line: #2f566b;
+  --tend-select: #60a5fa;
+  --tend-select-ink: #93c5fd;
+  --tend-select-soft: #1b2a44;
+  --tend-select-line: #2f4f80;
+  --tend-olive: #a3a3a3;
+  --tend-olive-ink: #c9c9c9;
+  --tend-olive-soft: #2a2a2a;
+  --tend-amber: #d4d4d4;
+  --tend-amber-soft: #2a2a2a;
+  --tend-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.4);
+  --tend-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --tend-scrim: rgba(0, 0, 0, 0.55);
+  --tend-toast-bg: #f2f2f2;
+  --tend-toast-fg: #1b1b1b;
+  --tend-greet-grad: #2a2a2a;
+  --tend-greet-card: rgba(35, 35, 35, 0.8);
+  --tend-daycol-fallback: rgba(63, 132, 168, 0.08);
+  --tend-sticky-bg: #1b2d38;
+  --tend-sticky-line: #2f566b;
+  --tend-sticky-accent: #3f84a8;
+  --tend-sticky-ink: #dbe7ee;
+  --tend-sticky-meta: #9cc3d6;
+  --tend-sticky-sand: #1b2d38;
+  --tend-sticky-sand-line: #2f566b;
+  --tend-sticky-sand-accent: #3f84a8;
+  --tend-sticky-amber: #3a2d1a;
+  --tend-sticky-amber-line: #52401f;
+  --tend-sticky-amber-accent: #d9a441;
+  --tend-sticky-olive: #2b2b2b;
+  --tend-sticky-olive-line: #3d3d3d;
+  --tend-sticky-olive-accent: #a3a3a3;
+  --tend-sticky-rose: #23313a;
+  --tend-sticky-rose-line: #344b58;
+  --tend-sticky-rose-accent: #3f84a8;
+  --tend-sticky-blue: #1e2c44;
+  --tend-sticky-blue-line: #33486b;
+  --tend-sticky-blue-accent: #60a5fa;
+  --tend-q1-bg: #3a2424;
+  --tend-q1-line: #5c3434;
+  --tend-q2-bg: #1f303a;
+  --tend-q2-line: #31515f;
+  --tend-q3-bg: #3a2c1f;
+  --tend-q3-line: #5a422b;
+  --tend-q4-bg: #2a2a2a;
+  --tend-q4-line: #3d3d3d;
+  --tend-life-0: #2a2a2a;
+  --tend-life-1: #1b2d38;
+  --tend-life-2: #264656;
+  --tend-life-3: #3f84a8;
+  --tend-life-4: #6aa8c6;
+  --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
+  --tend-nowline: var(--tend-accent);
+  --tend-r: 8px;
+  --tend-serif: var(--tend-sans);
+  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-hero-height: 54px;
+  --tend-status-height: 34px;
+  --tend-life-cell: 11px;
+  --tend-life-gap: 3px;
+  --tend-cal-task: var(--tend-accent);
+  --tend-cal-task-soft: var(--tend-accent-soft);
+  --tend-cal-note: var(--tend-amber);
+  --tend-cal-note-soft: var(--tend-amber-soft);
+  --tend-cal-mile: var(--tend-olive);
+  --tend-cal-mile-soft: var(--tend-olive-soft);
+}
+
+/* classic 项目页签带选中框：左右留白，选中/未选中一致，避免框线压住图标和文字。 */
+.tend-root[data-tend-palette="classic"] .tend-ptab {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+/* classic 的选中态统一用蓝色 #397ef4，不跟随皮肤强调，也不使用紫色。 */
+.tend-root[data-tend-palette="classic"] .tend-gbtn.tend-on,
+.tend-root[data-tend-palette="classic"] .tend-nav-item.tend-on,
+.tend-root[data-tend-palette="classic"] .tend-todo-listtab.tend-on,
+.tend-root[data-tend-palette="classic"] .tend-pjfilter.tend-on,
+.tend-root[data-tend-palette="classic"] .tend-pjcard.tend-on,
+.tend-root[data-tend-palette="classic"] .tend-ptab.tend-on,
+.tend-root[data-tend-palette="classic"] .tend-pjsw.tend-on,
+.tend-root[data-tend-palette="classic"] .tend-pjgtool.tend-on,
+.tend-root[data-tend-palette="classic"] .tend-pjdcell.tend-on,
+.tend-root[data-tend-palette="classic"] .tend-pjhourcol.tend-on,
+.tend-root[data-tend-palette="classic"] .tend-pjtaskcell.tend-on,
+.tend-root[data-tend-palette="classic"] .tend-rcard.tend-on,
+.tend-root[data-tend-palette="classic"] .tend-pjside-btn.tend-on,
+.tend-root[data-tend-palette="classic"] .tend-day-btn.tend-on,
+.tend-root[data-tend-palette="classic"] .tend-day-focus.tend-on,
+.tend-root[data-tend-palette="classic"] .tend-day-resultpill.tend-on,
+.tend-root[data-tend-palette="classic"] .tend-recur-freqbtn.tend-on {
+  border-color: var(--tend-select-line);
+  background: var(--tend-select-soft);
+  color: var(--tend-select-ink);
+  box-shadow: inset 0 0 0 1px var(--tend-select);
+}
+
+.tend-root[data-tend-palette="classic"] .tend-sw[aria-pressed="true"],
+.tend-root[data-tend-palette="classic"] .tend-swatch[aria-pressed="true"] {
+  border-color: var(--tend-select);
+  box-shadow: 0 0 0 2px var(--tend-select-soft);
+}
+
+/* classic 任务表 / 甘特图按 Operon 实机风格：灰条、灰边、蓝色选中。 */
+.tend-root[data-tend-palette="classic"] .tend-table-view .ot-chip,
+.tend-root[data-tend-palette="classic"] .tend-table-view .ot-mark,
+.tend-root[data-tend-palette="classic"] .tend-table-view .ot-actions button,
+.tend-root[data-tend-palette="classic"] .tend-table-view .ot-preset-btn,
+.tend-root[data-tend-palette="classic"] .tend-table-view .ot-tool-select {
+  border-color: #b3b3b3;
+}
+
+.tend-root[data-tend-palette="classic"] .tend-table-view .ot-chip:hover {
+  border-color: var(--tend-select);
+}
+
+.tend-root[data-tend-palette="classic"] .tend-table-view .ot-check {
+  accent-color: #787878;
+}
+
+.tend-root[data-tend-palette="classic"] .tend-table-view table.ot-table tr.ot-group td {
+  background: var(--tend-panel);
+}
+
+.tend-root[data-tend-palette="classic"] .tend-gantt-view .gantt-head {
+  background: var(--tend-panel);
+}
+
+.tend-root[data-tend-palette="classic"] .tend-gantt-view .bar,
+.tend-root[data-tend-palette="classic"] .tend-gantt-view .bar.p1,
+.tend-root[data-tend-palette="classic"] .tend-gantt-view .bar.p2,
+.tend-root[data-tend-palette="classic"] .tend-gantt-view .bar.p3 {
+  background-color: #f5f5f5;
+  color: #5f5f5f;
+  border: 1px solid #b7b7b7;
+  box-shadow: none;
+}
+
+.tend-root[data-tend-palette="classic"] .tend-gantt-view .bar.milestone {
+  background-color: #f5f5f5;
+}
+
+.tend-root[data-tend-palette="classic"] .tend-gantt-view .gantt-grid i.weekend,
+.tend-root[data-tend-palette="classic"] .tend-gantt-view .gantt-days span.weekend {
+  background: #f5f5f5;
+}
+
+.tend-root[data-tend-palette="classic"] .tend-gantt-view .today-line {
+  background: #a06768;
+}
+
+.tend-root[data-tend-palette="classic"] .tend-gantt-view .gantt-days span.today {
+  color: #a06768;
+}
+
+/* classic 深色：上面写死的浅色值跟随深色表面；浅色 classic 保持原灰白。 */
+.tend-root[data-tend-palette="classic"].tend-skin-dark .tend-table-view .ot-chip,
+.tend-root[data-tend-palette="classic"].tend-skin-dark .tend-table-view .ot-mark,
+.tend-root[data-tend-palette="classic"].tend-skin-dark .tend-table-view .ot-actions button,
+.tend-root[data-tend-palette="classic"].tend-skin-dark .tend-table-view .ot-preset-btn,
+.tend-root[data-tend-palette="classic"].tend-skin-dark .tend-table-view .ot-tool-select {
+  border-color: var(--tend-line2);
+}
+
+.tend-root[data-tend-palette="classic"].tend-skin-dark .tend-gantt-view .bar,
+.tend-root[data-tend-palette="classic"].tend-skin-dark .tend-gantt-view .bar.p1,
+.tend-root[data-tend-palette="classic"].tend-skin-dark .tend-gantt-view .bar.p2,
+.tend-root[data-tend-palette="classic"].tend-skin-dark .tend-gantt-view .bar.p3 {
+  background-color: var(--tend-card);
+  color: var(--tend-ink-2);
+  border: 1px solid var(--tend-line2);
+  box-shadow: none;
+}
+
+.tend-root[data-tend-palette="classic"].tend-skin-dark .tend-gantt-view .bar.milestone {
+  background-color: var(--tend-card);
+}
+
+.tend-root[data-tend-palette="classic"].tend-skin-dark .tend-gantt-view .gantt-grid i.weekend {
+  background: color-mix(in srgb, var(--tend-ink) 1.5%, transparent);
+}
+
+.tend-root[data-tend-palette="classic"].tend-skin-dark .tend-gantt-view .gantt-days span.weekend {
+  background: color-mix(in srgb, var(--tend-ink) 2%, transparent);
 }

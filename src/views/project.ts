@@ -71,6 +71,7 @@ import {
   type ProjectFilter,
 } from '../model/project';
 import { formatEstimateLabel } from '../model/todo';
+import { takeProjectJump } from '../model/jumpIntent';
 import type { TendRepository } from '../model/repository';
 import { isDateString, todayLocal } from '../storage/date';
 import { t } from '../i18n';
@@ -197,6 +198,8 @@ const FILTER_ICONS: Readonly<Record<ProjectFilter, string>> = {
 export const render: ViewRenderer = (container, ctx) => {
   const doc = container.ownerDocument;
   const now = (): Date => ctx.clock.now();
+  let pendingProjectRef = takeProjectJump();
+  let projectJumpTargetId: string | null = null;
   const state = {
     projects: [] as Project[],
     tasks: [] as Task[],
@@ -389,7 +392,16 @@ export const render: ViewRenderer = (container, ctx) => {
       state.projects = projects;
       state.tasks = tasks;
       state.goals = goals;
+      applyPendingProjectJump();
       paint();
+      if (projectJumpTargetId) {
+        const targetId = projectJumpTargetId;
+        projectJumpTargetId = null;
+        const card = [...list.querySelectorAll<HTMLElement>('[data-tend-project]')].find(
+          (item) => item.getAttribute('data-tend-project') === targetId,
+        );
+        card?.scrollIntoView?.({ block: 'center' });
+      }
     } catch (error) {
       if (!state.disposed) toast(t('proj.loadFailed', { error: (error as Error).message }));
     } finally {
@@ -400,6 +412,24 @@ export const render: ViewRenderer = (container, ctx) => {
       }
     }
   };
+
+  function applyPendingProjectJump(): void {
+    if (!pendingProjectRef) return;
+    const needle = pendingProjectRef.trim().toLowerCase();
+    pendingProjectRef = null;
+    if (!needle) return;
+    const target = state.projects.find(
+      (project) =>
+        project.id.toLowerCase() === needle ||
+        project.filePath.toLowerCase() === needle ||
+        project.slug.toLowerCase() === needle ||
+        project.name.trim().toLowerCase() === needle,
+    );
+    if (!target) return;
+    state.filter = 'all';
+    state.selectedId = target.id;
+    projectJumpTargetId = target.id;
+  }
 
   // ---- 选中项目 ----
   function ensureSelection(): Project | null {

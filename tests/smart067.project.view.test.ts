@@ -68,7 +68,7 @@ status: active
 function createHost(): TendPluginHost & { settings: ReturnType<typeof createDefaultSettings> } {
   const listeners = new Set<(next: ReturnType<typeof createDefaultSettings>) => void>();
   const host = {
-    settings: createDefaultSettings(),
+    settings: { ...createDefaultSettings(), lastSeenReleaseNotesVersion: '0.6.7' },
     repository: null as never,
     getVersion: () => '0.6.7',
     getStorageLabel: () => '存储：Tend',
