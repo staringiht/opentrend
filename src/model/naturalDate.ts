@@ -456,7 +456,7 @@ function matchesIntlDateAt(text: string, index: number): boolean {
 function isIntlBoundary(char: string | undefined): boolean {
   return (
     char === undefined ||
-    /[\s,，.。;；:：!?！？、()（）\[\]【】"'“”‘’\/\\|·-]/.test(char)
+    /[\s,，.。;；:：!?！？、()（）[\]【】"'“”‘’/\\|·-]/.test(char)
   );
 }
 

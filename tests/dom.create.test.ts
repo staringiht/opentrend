@@ -14,7 +14,7 @@
  *    不挂载，且 ownerDocument 就是传入的 doc（popout 文档也不串）。
  */
 import { describe, expect, it } from 'vitest';
-import { createDivIn, createElIn, createSpanIn } from '../src/ui/dom';
+import { applyCssStyles, createDivIn, createElIn, createSpanIn } from '../src/ui/dom';
 
 function expectDocumentAppendFailure(run: () => unknown): void {
   let error: unknown;
@@ -88,5 +88,27 @@ describe('createElIn / createDivIn / createSpanIn', () => {
     expect(el.className).toBe('tend-popout');
     expect(el.textContent).toBe('x');
     expect(span.className).toBe('tend-span');
+  });
+});
+
+describe('applyCssStyles：Obsidian setCssStyles 优先，jsdom 回退等价', () => {
+  it('真实宿主有 setCssStyles 时走该方法，不直接写 style 属性', () => {
+    const el = createDivIn(document);
+    const seen: Array<Record<string, string>> = [];
+    Object.defineProperty(el, 'setCssStyles', {
+      value: (styles: Partial<CSSStyleDeclaration>) => {
+        seen.push({ left: styles.left ?? '', top: styles.top ?? '' });
+      },
+    });
+    applyCssStyles(el, { left: '12px', top: '34px' });
+    expect(seen).toEqual([{ left: '12px', top: '34px' }]);
+    expect(el.style.left).toBe('');
+  });
+
+  it('jsdom 没有 setCssStyles 时通过 setProperty 写入同样的像素坐标', () => {
+    const el = createDivIn(document);
+    applyCssStyles(el, { left: '140px', top: '258px' });
+    expect(el.style.left).toBe('140px');
+    expect(el.style.top).toBe('258px');
   });
 });

@@ -1431,8 +1431,6 @@
   left: 2%;
   width: 26%;
   border-radius: 6px;
-  /* color-mix 不支持时退回同色系 rgba（老 Chromium / 老 Obsidian）。 */
-  background: var(--tend-daycol-fallback);
   background: var(--tend-daycol);
   pointer-events: none;
 }
@@ -1855,6 +1853,66 @@
   line-height: 18px;
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+/* 象限标题最右侧：最小化 / 最大化、隐藏 / 显示已完成任务。 */
+.tend-root .tend-todo-qactions {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 2px;
+}
+
+.tend-root .tend-todo-qbtn {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--tend-ink-3);
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.tend-root .tend-todo-qbtn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.tend-root .tend-todo-qbtn:hover {
+  color: var(--tend-ink);
+  border-color: var(--tend-line);
+  background: var(--tend-panel2);
+}
+
+.tend-root .tend-todo-qbtn.tend-todo-qbtn-active {
+  color: var(--tend-accent-ink);
+  border-color: var(--tend-accent-line);
+  background: var(--tend-accent-soft);
+}
+
+.tend-root .tend-todo-qbtn:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+/* 折叠态：只保留标题行；整块面板仍是拖放目标。 */
+.tend-root .tend-todo-q.tend-todo-q-collapsed {
+  min-height: 0;
+  align-self: start;
+}
+
+.tend-root .tend-todo-q.tend-todo-q-collapsed .tend-todo-qhead {
+  margin-bottom: 0;
+}
+
+.tend-root .tend-todo-q.tend-todo-q-collapsed .tend-todo-list,
+.tend-root .tend-todo-q.tend-todo-q-collapsed .tend-todo-empty,
+.tend-root .tend-todo-q.tend-todo-q-collapsed .tend-todo-qfoot {
+  display: none;
 }
 
 .tend-root .tend-todo-list {
@@ -3154,7 +3212,7 @@
   flex: none;
 }
 .tend-root .tend-pjhex {
-  font-family: var(--font-monospace, ui-monospace, Menlo, monospace);
+  font-family: var(--font-monospace, Menlo, monospace);
   font-size: 11.5px;
   color: var(--tend-ink);
   flex: none;
@@ -3452,7 +3510,7 @@
   font-size: 12px;
 }
 .tend-root .tend-pjmono {
-  font-family: var(--font-monospace, ui-monospace, Menlo, monospace);
+  font-family: var(--font-monospace, Menlo, monospace);
   font-size: 11.5px;
   word-break: break-all;
 }
@@ -3869,9 +3927,19 @@
   text-underline-offset: 3px;
 }
 
-/* 小时轴与网格（F-87 / F-88） */
+/* 小时轴与网格（F-87 / F-88）
+   不自造 CSS 内容打散：行容器直接占满父 grid 的第 8 行，内部再用同样的
+   74px + 1fr 两列复刻父 grid，子项列宽 / 横向缩放百分比基准与原先完全一致。 */
 .tend-root .tend-pjghourrow {
-  display: contents;
+  grid-column: 1 / -1;
+  grid-row: 8;
+  display: grid;
+  grid-template-columns: 74px 1fr;
+  align-items: stretch;
+}
+.tend-root .tend-pjghourrow > .tend-pjghours,
+.tend-root .tend-pjghourrow > .tend-pjhourgrid {
+  grid-row: 1;
 }
 .tend-root .tend-pjghours {
   border-right: 1px solid var(--tend-line-soft);
@@ -10549,6 +10617,10 @@
   background: var(--tend-panel2);
 }
 
+.tend-root .tend-popover-anchored {
+  position: fixed;
+}
+
 .tend-root .tend-quick-menu {
   position: fixed;
   top: 0;
@@ -10924,8 +10996,8 @@
   background: #a16207;
 }
 
-.tend-root .tend-gantt-view .bar.milestone {
-  width: 14px !important;
+.tend-root .tend-gantt-view .gantt-track .bar.milestone {
+  width: 14px;
   height: 14px;
   top: 15px;
   padding: 0;

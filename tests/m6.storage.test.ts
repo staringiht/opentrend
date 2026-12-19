@@ -2,7 +2,7 @@
  * M6-3 的存储层契约：metadataCache 未就绪时，空 `listItems` 必须回退内容扫描
  * （否则宿主刚加载的整库会扫出 0 条任务，打开库汇总额先闪一个 0）。
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CachedMetadata } from 'obsidian';
 import { MemoryVaultPort } from './helpers/memoryVault';
 import { MarkdownTendRepository } from '../src/storage/repository';
@@ -137,6 +137,35 @@ describe('metadata 未就绪：空 listItems 不能当成「这个文件没有�
     await repo.initialize();
     await expect(repo.listTasks()).resolves.toHaveLength(1);
     expect((await repo.listTasks())[0].filePath).toBe(deep);
+  });
+
+  it('ObsidianVaultPort.trash 走 FileManager.trashFile，不再调用 Vault.trash', async () => {
+    const file = {
+      path: 'Tend/项目/待删.md',
+      name: '待删.md',
+      basename: '待删',
+      extension: 'md',
+      stat: { ctime: 0, mtime: 0, size: 0 },
+    };
+    const trashFile = vi.fn(async (_file: unknown) => {});
+    const vaultTrash = vi.fn(async () => {});
+    const app = {
+      metadataCache: {
+        on: () => ({ event: 'resolved', callback: () => {} }),
+        offref: () => {},
+      },
+      vault: {
+        getAbstractFileByPath: (path: string) => (path === file.path ? file : null),
+        trash: vaultTrash,
+      },
+      fileManager: { trashFile },
+    };
+    const port = new ObsidianVaultPort(app as never);
+    await port.trash(file.path);
+    expect(trashFile).toHaveBeenCalledTimes(1);
+    expect(trashFile).toHaveBeenCalledWith(file);
+    expect(vaultTrash).not.toHaveBeenCalled();
+    port.dispose();
   });
 
   it('ObsidianVaultPort 的目录直列递归子目录，不只列 Tend 根一层', async () => {

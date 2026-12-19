@@ -158,6 +158,31 @@ describe('12 种语言字典完整性', () => {
     }
   });
 
+  it('四象限标题按钮文案键在 12 种语言都齐全且状态切换文案不同', () => {
+    const keys: MessageKey[] = [
+      'todo.action.minimizeQuadrant',
+      'todo.action.maximizeQuadrant',
+      'todo.action.hideCompleted',
+      'todo.action.showCompleted',
+    ];
+    for (const lang of ALL_LANGUAGES) {
+      for (const key of keys) {
+        expect(DICTIONARIES[lang][key].trim(), `${lang}:${key}`).not.toBe('');
+        expect(DICTIONARIES[lang][key], `${lang}:${key}`).not.toMatch(/[\r\n]/);
+      }
+      expect(DICTIONARIES[lang]['todo.action.minimizeQuadrant']).not.toBe(
+        DICTIONARIES[lang]['todo.action.maximizeQuadrant'],
+      );
+      expect(DICTIONARIES[lang]['todo.action.hideCompleted']).not.toBe(
+        DICTIONARIES[lang]['todo.action.showCompleted'],
+      );
+    }
+    expect(t('todo.action.minimizeQuadrant', undefined, 'zh')).toBe('最小化象限');
+    expect(t('todo.action.maximizeQuadrant', undefined, 'en')).toBe('Maximize quadrant');
+    expect(t('todo.action.hideCompleted', undefined, 'zh-TW')).toBe('隱藏已完成任務');
+    expect(t('todo.action.showCompleted', undefined, 'ja')).toBe('完了したタスクを表示');
+  });
+
   it('自定义任务类型文案键在 12 种语言都齐全且非空', () => {
     const keys: MessageKey[] = [
       'editor.taskType',

@@ -5,10 +5,9 @@
  * 而 vitest 里没有 Obsidian 运行时。`ObsidianVaultPort` 是真实适配器，
  * 测试里用 `MemoryVaultPort`（tests/helpers/memoryVault.ts）走同一套接口。
  *
- * 说明：除 `requireApiVersion` 这个纯函数外，本文件只 import 类型；
- * 测试环境用 `dev/obsidian-shim.ts` 顶替 `obsidian`，不会触发 `app` 未定义的错误。
+ * 说明：本文件只 import 类型；测试环境用 `dev/obsidian-shim.ts` 顶替
+ * `obsidian`，不会触发 `app` 未定义的错误。
  */
-import { requireApiVersion } from 'obsidian';
 import type { App, CachedMetadata, EventRef, TAbstractFile, TFile } from 'obsidian';
 
 /**
@@ -349,13 +348,15 @@ export class ObsidianVaultPort implements VaultPort {
   async trash(path: string): Promise<void> {
     const file = this.getAbstractFile(path);
     if (!file) return;
-    // `FileManager.trashFile` 从 1.6.6 起才可用；minAppVersion 仍是 1.5.0。
-    // 旧版回退到 Vault.trash，至少仍走回收站而不是永久删除。
-    if (requireApiVersion('1.6.6')) {
+    // 统一走 FileManager.trashFile，遵循用户配置的「删除文件」偏好
+    // （系统回收站 / Obsidian 回收站 / 永久删除），不再直接调用 Vault.trash。
+    // trashFile 自 Obsidian 1.6.6 起提供；minAppVersion 仍为 1.5.0，所以用
+    // 运行时特性检测守卫，旧宿主明确失败，不静默留下文件。
+    if (typeof this.app.fileManager.trashFile === 'function') {
       await this.app.fileManager.trashFile(file);
-    } else {
-      await this.app.vault.trash(file, true);
+      return;
     }
+    throw new Error('FileManager.trashFile 需要 Obsidian 1.6.6 或更高版本');
   }
 
   private getAbstractFile(path: string): TAbstractFile | null {

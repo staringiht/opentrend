@@ -129,22 +129,26 @@ function makeRect(left: number, top: number, width: number, height: number): DOM
     x: left,
     y: top,
     toJSON: () => ({}),
-  } as DOMRect;
+  };
 }
 
 /** 模拟 Obsidian 包含块偏移：弹出菜单的视口坐标 = origin + style.left/top。 */
 function mockQuickMenuContainingBlock(originLeft: number, originTop: number): () => void {
-  const original = HTMLElement.prototype.getBoundingClientRect;
+  const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'getBoundingClientRect');
+  const original = (el: HTMLElement): DOMRect =>
+    Element.prototype.getBoundingClientRect.call(el);
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement): DOMRect {
     if (this.classList.contains('tend-quick-menu')) {
       const left = Number.parseFloat(this.style.left || '0') || 0;
       const top = Number.parseFloat(this.style.top || '0') || 0;
       return makeRect(originLeft + left, originTop + top, 180, 120);
     }
-    return original.call(this);
+    return original(this);
   };
   return () => {
-    HTMLElement.prototype.getBoundingClientRect = original;
+    if (descriptor) {
+      Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', descriptor);
+    }
   };
 }
 
@@ -624,10 +628,10 @@ describe('新建任务 · 快速新增可选颜色与 icon', () => {
     expect(color.classList.contains('tend-quick-select')).toBe(true);
     expect(color.classList.contains('tend-task-quick-select')).toBe(true);
     trigger.getBoundingClientRect = () =>
-      ({ left: 950, right: 988, top: 700, bottom: 738, width: 38, height: 38, x: 950, y: 700, toJSON: () => ({}) }) as DOMRect;
+      ({ left: 950, right: 988, top: 700, bottom: 738, width: 38, height: 38, x: 950, y: 700, toJSON: () => ({}) });
     trigger.click();
     expect(menu.hidden).toBe(false);
-    expect(menu.style.position).toBe('fixed');
+    expect(menu.classList.contains('tend-popover-anchored')).toBe(true);
     const left = Number.parseFloat(menu.style.left);
     const top = Number.parseFloat(menu.style.top);
     expect(left).toBeGreaterThanOrEqual(8);
@@ -670,7 +674,7 @@ describe('快速新增 · 菜单锚定与 Obsidian 包含块偏移', () => {
         trigger.getBoundingClientRect = () => anchorRect;
         trigger.click();
         expect(menu.hidden).toBe(false);
-        expect(menu.style.position).toBe('fixed');
+        expect(menu.classList.contains('tend-popover-anchored')).toBe(true);
         expect(Number.parseFloat(menu.style.left)).toBe(anchorRect.left - 48);
         expect(Number.parseFloat(menu.style.top)).toBe(anchorRect.bottom + 4 - 80);
         const finalRect = menu.getBoundingClientRect();
@@ -722,7 +726,7 @@ describe('快速新增 · 菜单锚定与 Obsidian 包含块偏移', () => {
         trigger.getBoundingClientRect = () => anchorRect;
         trigger.click();
         expect(menu.hidden).toBe(false);
-        expect(menu.style.position).toBe('fixed');
+        expect(menu.classList.contains('tend-popover-anchored')).toBe(true);
         expect(Number.parseFloat(menu.style.left)).toBe(anchorRect.left - 48);
         expect(Number.parseFloat(menu.style.top)).toBe(anchorRect.bottom + 4 - 80);
         const finalRect = menu.getBoundingClientRect();

@@ -279,7 +279,7 @@ describe('Dashboard 双击跳转', () => {
     expect(shell!.currentView).toBe('todo');
     expect(root.querySelector('[data-tend-smart="overdue"]')).not.toBeNull();
     expect(root.querySelector('.tend-todo-listtab.tend-on')?.getAttribute('data-tend-todo-list')).toBe('overdue');
-    expect(host.setTodoList).not.toHaveBeenCalled();
+    expect(host.setTodoList.mock.calls).toHaveLength(0);
     expect(host.settings.todoList).toBe('quadrants');
 
     shell!.setView('dashboard');
@@ -288,7 +288,7 @@ describe('Dashboard 双击跳转', () => {
     dblclick(inbox);
     await flush();
     expect(root.querySelector('[data-tend-smart="inbox"]')).not.toBeNull();
-    expect(host.setTodoList).not.toHaveBeenCalled();
+    expect(host.setTodoList.mock.calls).toHaveLength(0);
   });
 
   it('四象限卡片双击打开四象限并滚动高亮目标象限', async () => {

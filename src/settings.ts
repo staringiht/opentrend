@@ -16,6 +16,7 @@ import { DEFAULT_VIEW, isViewId, type ViewId } from './router';
 import { t } from './i18n';
 import { normalizeTodoListId, type TodoListId } from './model/smartList';
 import { parseDate } from './storage/date';
+import { QUADRANTS, type Quadrant } from './model/types';
 
 /** 皮肤模式：跟随 Obsidian / 强制浅色 / 强制深色。 */
 export type SkinMode = 'follow' | 'light' | 'dark';
@@ -56,6 +57,25 @@ export const DEFAULT_MOTTO = t('settings.motto.default');
 /** 问候卡里可选昵称的最大长度。 */
 export const MAX_NICKNAME_LENGTH = 20;
 
+/** 四象限按象限保存的布尔状态。 */
+export type QuadrantFlags = Record<Quadrant, boolean>;
+
+/** 每个象限一个新的默认状态（全部 false）。 */
+export function defaultQuadrantFlags(): QuadrantFlags {
+  return { Q1: false, Q2: false, Q3: false, Q4: false };
+}
+
+/** 规整按象限保存的布尔映射：只接受对象里的布尔值，缺省 / 非法值回落 false。 */
+export function normalizeQuadrantFlags(value: unknown): QuadrantFlags {
+  const result = defaultQuadrantFlags();
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return result;
+  const input = value as Record<string, unknown>;
+  for (const quadrant of QUADRANTS) {
+    if (typeof input[quadrant] === 'boolean') result[quadrant] = input[quadrant];
+  }
+  return result;
+}
+
 /** 落盘的设置结构。 */
 export interface TendSettings {
   skinMode: SkinMode;
@@ -64,6 +84,10 @@ export interface TendSettings {
   lastView: ViewId;
   /** 待办清单上次停留的固定列表；非法值回落到四象限。 */
   todoList: TodoListId;
+  /** 四象限折叠状态（最小化 / 最大化），按象限独立保存；默认全部展开。 */
+  todoCollapsed: QuadrantFlags;
+  /** 四象限隐藏已完成任务状态，按象限独立保存；默认全部显示。 */
+  todoHideCompleted: QuadrantFlags;
   /** Tend 根目录，相对 vault。 */
   rootFolder: string;
   /**
@@ -112,6 +136,8 @@ export function createDefaultSettings(): TendSettings {
     palette: DEFAULT_PALETTE,
     lastView: DEFAULT_VIEW,
     todoList: 'quadrants',
+    todoCollapsed: defaultQuadrantFlags(),
+    todoHideCompleted: defaultQuadrantFlags(),
     rootFolder: DEFAULT_ROOT_FOLDER,
     dailyTaskFolder: '',
     scanInclude: [],
@@ -284,6 +310,8 @@ export function mergeSettings(raw: unknown): TendSettings {
     palette: normalizePalette(input.palette),
     lastView: isViewId(input.lastView) ? input.lastView : defaults.lastView,
     todoList: normalizeTodoListId(input.todoList),
+    todoCollapsed: normalizeQuadrantFlags(input.todoCollapsed),
+    todoHideCompleted: normalizeQuadrantFlags(input.todoHideCompleted),
     rootFolder: normalizeRootFolder(input.rootFolder),
     dailyTaskFolder: normalizeDailyTaskFolder(input.dailyTaskFolder),
     scanInclude: normalizeScanPaths(input.scanInclude),
@@ -308,6 +336,8 @@ export function serializeSettings(settings: TendSettings): TendSettings {
     palette: normalizePalette(settings.palette),
     lastView: settings.lastView,
     todoList: normalizeTodoListId(settings.todoList),
+    todoCollapsed: normalizeQuadrantFlags(settings.todoCollapsed),
+    todoHideCompleted: normalizeQuadrantFlags(settings.todoHideCompleted),
     rootFolder: normalizeRootFolder(settings.rootFolder),
     dailyTaskFolder: normalizeDailyTaskFolder(settings.dailyTaskFolder),
     scanInclude: normalizeScanPaths(settings.scanInclude),

@@ -89,6 +89,34 @@ export function setIconText(
  * 不直接用全局 `createEl`：全局函数固定用**主窗口**的 document，
  * 弹出窗口（popout）里会建出错误文档的节点。
  */
+const HTML_NS = 'http://www.w3.org/1999/xhtml';
+
+/** 按 Obsidian `createEl` 的选项语义配置节点（仅 fallback 路径使用）。 */
+function applyDomOptions(el: HTMLElement, options?: DomElementInfo | string): void {
+  if (typeof options === 'string') {
+    el.className = options;
+    return;
+  }
+  if (!options) return;
+  if (options.cls) el.className = Array.isArray(options.cls) ? options.cls.join(' ') : options.cls;
+  if (options.text !== undefined) {
+    if (typeof options.text === 'string') el.textContent = options.text;
+    else el.replaceChildren(options.text);
+  }
+  if (options.attr) {
+    for (const [key, value] of Object.entries(options.attr)) {
+      el.setAttribute(key, String(value));
+    }
+  }
+  if (options.title !== undefined) el.title = options.title;
+  if (options.value !== undefined) (el as HTMLElement & { value?: string }).value = options.value;
+  if (options.type !== undefined) (el as HTMLElement & { type?: string }).type = options.type;
+  if (options.placeholder !== undefined) {
+    (el as HTMLElement & { placeholder?: string }).placeholder = options.placeholder;
+  }
+  if (options.href !== undefined) (el as HTMLElement & { href?: string }).href = options.href;
+}
+
 function createDetached<K extends keyof HTMLElementTagNameMap>(
   doc: Document,
   tag: K,
@@ -99,13 +127,13 @@ function createDetached<K extends keyof HTMLElementTagNameMap>(
   if (view && typeof view.createEl === 'function') {
     const el = view.createEl(tag, options, callback);
     // 正常情况下 defaultView 的 document 就是 doc；万一宿主实现不一致，
-    // 退回下面的片段路径，保证返回节点的 ownerDocument 正确。
+    // 退回下面的原生命名空间路径，保证返回节点的 ownerDocument 正确。
     if (el.ownerDocument === doc) return el;
   }
 
-  const fragment = doc.createDocumentFragment();
-  const el = fragment.createEl(tag, options, callback);
-  fragment.removeChild(el);
+  const el = doc.createElementNS(HTML_NS, tag) as HTMLElementTagNameMap[K];
+  applyDomOptions(el, options);
+  callback?.(el);
   return el;
 }
 
@@ -135,4 +163,25 @@ export function createSpanIn(
   callback?: (el: HTMLSpanElement) => void,
 ): HTMLSpanElement {
   return createDetached(doc, 'span', options, callback);
+}
+
+/**
+ * 给元素写运行期动态样式（如弹框像素坐标），兼容 Obsidian 与 jsdom。
+ *
+ * 静态样式一律写在 CSS 类里；这里只处理必须现算的内联值。真实 Obsidian 的
+ * `HTMLElement.setCssStyles` 会走宿主推荐通道；预览与 jsdom 没有实现时退回
+ * 标准 `CSSStyleDeclaration.setProperty`，两边最终 DOM 样式完全一致。
+ */
+export function applyCssStyles(el: HTMLElement, styles: Record<string, string>): void {
+  const target = el as HTMLElement & {
+    setCssStyles?: (styles: Partial<CSSStyleDeclaration>) => void;
+  };
+  if (typeof target.setCssStyles === 'function') {
+    target.setCssStyles(styles);
+    return;
+  }
+  for (const [name, value] of Object.entries(styles)) {
+    const cssName = name.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`);
+    el.style.setProperty(cssName, value);
+  }
 }

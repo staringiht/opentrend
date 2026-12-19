@@ -22,7 +22,7 @@ import {
 } from '../model/types';
 import { TASK_ICONS, isTaskIconId, taskIconDef } from '../model/taskIcons';
 import { sanitizeTaskType } from '../storage/taskLine';
-import { createDivIn, createElIn, createSpanIn, setIcon } from './dom';
+import { applyCssStyles, createDivIn, createElIn, createSpanIn, setIcon } from './dom';
 
 /** 自定义取色控件的初始颜色（与项目新建里的默认取色一致）。 */
 export const DEFAULT_CUSTOM_TASK_COLOR = '#c2410c';
@@ -311,9 +311,8 @@ export function positionAnchoredPopover(
   const viewportH = view?.innerHeight || 768;
   const margin = 8;
 
-  panel.style.position = 'fixed';
-  panel.style.left = '0px';
-  panel.style.top = '0px';
+  panel.classList.add('tend-popover-anchored');
+  applyCssStyles(panel, { left: '0px', top: '0px' });
   const origin = panel.getBoundingClientRect();
   const panelW = origin.width || panel.offsetWidth || 200;
   const panelH = origin.height || panel.offsetHeight || 160;
@@ -336,8 +335,10 @@ export function positionAnchoredPopover(
     }
   }
 
-  panel.style.left = `${Math.round(targetLeft - origin.left)}px`;
-  panel.style.top = `${Math.round(targetTop - origin.top)}px`;
+  applyCssStyles(panel, {
+    left: `${Math.round(targetLeft - origin.left)}px`,
+    top: `${Math.round(targetTop - origin.top)}px`,
+  });
 }
 
 /** 快速选择菜单：与共享弹框定位算法一致，锚定触发按钮正下方左对齐。 */

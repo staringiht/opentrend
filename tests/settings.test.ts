@@ -13,6 +13,7 @@ import {
   normalizeDailyTaskFolder,
   normalizeLifetimeStartDate,
   normalizePalette,
+  normalizeQuadrantFlags,
   normalizeRootFolder,
   paletteLabel,
   serializeSettings,
@@ -28,6 +29,8 @@ describe('settings: 默认值与合并', () => {
       rootFolder: 'Tend',
       dailyTaskFolder: '',
       todoList: 'quadrants',
+      todoCollapsed: { Q1: false, Q2: false, Q3: false, Q4: false },
+      todoHideCompleted: { Q1: false, Q2: false, Q3: false, Q4: false },
       scanInclude: [],
       scanExclude: [],
       newTaskLanding: 'inbox',
@@ -159,6 +162,8 @@ describe('settings: 默认值与合并', () => {
         'rootFolder',
         'dailyTaskFolder',
         'todoList',
+        'todoCollapsed',
+        'todoHideCompleted',
         'scanInclude',
         'scanExclude',
         'newTaskLanding',
@@ -204,6 +209,47 @@ describe('settings: 默认值与合并', () => {
       serializeSettings({ ...createDefaultSettings(), lastSeenReleaseNotesVersion: ' 0.7.1 ' })
         .lastSeenReleaseNotesVersion,
     ).toBe('0.7.1');
+  });
+
+  it('四象限折叠 / 隐藏已完成状态：默认全关，按象限独立保留，非法值回落 false', () => {
+    const defaults = createDefaultSettings();
+    expect(defaults.todoCollapsed).toEqual({ Q1: false, Q2: false, Q3: false, Q4: false });
+    expect(defaults.todoHideCompleted).toEqual({ Q1: false, Q2: false, Q3: false, Q4: false });
+    // 每次返回新对象，修改一份默认设置不会污染另一份。
+    defaults.todoCollapsed.Q1 = true;
+    expect(createDefaultSettings().todoCollapsed.Q1).toBe(false);
+
+    const merged = mergeSettings({
+      todoCollapsed: { Q1: true, Q2: false, Q3: 'yes', Q4: 1, Q9: true },
+      todoHideCompleted: { Q3: true, Q1: null },
+    });
+    expect(merged.todoCollapsed).toEqual({ Q1: true, Q2: false, Q3: false, Q4: false });
+    expect(merged.todoHideCompleted).toEqual({ Q1: false, Q2: false, Q3: true, Q4: false });
+
+    for (const invalid of [null, undefined, 'Q1', 42, ['Q1'], true]) {
+      expect(normalizeQuadrantFlags(invalid)).toEqual({
+        Q1: false,
+        Q2: false,
+        Q3: false,
+        Q4: false,
+      });
+    }
+    expect(mergeSettings({ todoCollapsed: ['Q1'] }).todoCollapsed).toEqual({
+      Q1: false,
+      Q2: false,
+      Q3: false,
+      Q4: false,
+    });
+    expect(
+      serializeSettings({
+        ...createDefaultSettings(),
+        todoCollapsed: { Q1: true, Q2: 'x' } as never,
+        todoHideCompleted: { Q4: true } as never,
+      }),
+    ).toMatchObject({
+      todoCollapsed: { Q1: true, Q2: false, Q3: false, Q4: false },
+      todoHideCompleted: { Q1: false, Q2: false, Q3: false, Q4: true },
+    });
   });
 
   it('模式/状态的类型守卫', () => {

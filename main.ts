@@ -35,6 +35,7 @@ import {
   normalizeRootFolder,
   normalizeDailyTaskFolder,
   normalizeNewTaskLanding,
+  normalizeQuadrantFlags,
   normalizeScanPath,
   normalizeScanPaths,
   isNewTaskLanding,
@@ -56,6 +57,7 @@ import { MarkdownTendRepository } from './src/storage/repository';
 import { ObsidianVaultPort } from './src/storage/vaultPort';
 import { timeLocal, todayLocal } from './src/storage/date';
 import { normalizeTodoListId, type TodoListId } from './src/model/smartList';
+import type { Quadrant } from './src/model/types';
 import { resolveTaskLanding as resolveLanding, type TaskLanding } from './src/model/landing';
 import { createDatePicker } from './src/ui/datePicker';
 import { waitForMetadata } from './src/ui/digest';
@@ -371,6 +373,28 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     const next = normalizeTodoListId(list);
     if (this.settings.todoList === next) return;
     this.settings = { ...this.settings, todoList: next };
+    await this.saveSettings();
+    this.emit();
+  }
+
+  async setTodoCollapsed(quadrant: Quadrant, collapsed: boolean): Promise<void> {
+    const next = normalizeQuadrantFlags({
+      ...this.settings.todoCollapsed,
+      [quadrant]: collapsed,
+    });
+    if (this.settings.todoCollapsed[quadrant] === next[quadrant]) return;
+    this.settings = { ...this.settings, todoCollapsed: next };
+    await this.saveSettings();
+    this.emit();
+  }
+
+  async setTodoHideCompleted(quadrant: Quadrant, hidden: boolean): Promise<void> {
+    const next = normalizeQuadrantFlags({
+      ...this.settings.todoHideCompleted,
+      [quadrant]: hidden,
+    });
+    if (this.settings.todoHideCompleted[quadrant] === next[quadrant]) return;
+    this.settings = { ...this.settings, todoHideCompleted: next };
     await this.saveSettings();
     this.emit();
   }

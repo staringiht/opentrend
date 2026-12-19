@@ -112,7 +112,7 @@ describe('任务表 · 类型列自定义标签', () => {
     expect(document.querySelector('.tend-modal')).toBeNull();
     expect(root.querySelector('.ot-cell-editor-layer')).toBeNull();
     const menu = root.querySelector<HTMLElement>('[data-tend-cell-menu="taskType"]')!;
-    expect(menu.style.position).toBe('fixed');
+    expect(menu.classList.contains('tend-popover-anchored')).toBe(true);
     const optionValues = [...menu.querySelectorAll<HTMLButtonElement>('[data-tend-type-option]')].map(
       (option) => option.getAttribute('data-tend-type-option'),
     );
@@ -177,7 +177,7 @@ describe('快速新增 · 自定义类型标签（无默认值）', () => {
     trigger.click();
     const menu = control.querySelector<HTMLElement>('.tend-task-type-menu')!;
     expect(menu.hidden).toBe(false);
-    expect(menu.style.position).toBe('fixed');
+    expect(menu.classList.contains('tend-popover-anchored')).toBe(true);
     const options = [...menu.querySelectorAll<HTMLButtonElement>('[data-tend-type-option]')];
     expect(options.map((option) => option.getAttribute('data-tend-type-option'))).toEqual([
       '',

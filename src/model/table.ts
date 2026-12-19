@@ -88,7 +88,10 @@ export function projectLabel(
 ): string {
   const key = (projectId ?? '').trim();
   if (!key) return '';
-  if (projects instanceof Map) return projects.get(key) ?? key;
+  if (projects instanceof Map) {
+    const lookup: ReadonlyMap<string, string> = projects;
+    return lookup.get(key) ?? key;
+  }
   const found = (projects as readonly Project[]).find(
     (project) => project.slug === key || project.id === key,
   );

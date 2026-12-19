@@ -89,6 +89,14 @@ describe('preview: 插件入口到视图壳', () => {
     expect(rules.every((rule) => Boolean(rule.note))).toBe(true);
   });
 
+  it('shim 的 fileManager.trashFile 可用：移入回收站后文件离开库', async () => {
+    const app = new App([]);
+    const file = await app.vault.create('Tend/待删.md', '# 待删\n');
+    expect(app.vault.getMarkdownFiles().map((item) => item.path)).toContain('Tend/待删.md');
+    await app.fileManager.trashFile(file);
+    expect(app.vault.getMarkdownFiles().map((item) => item.path)).not.toContain('Tend/待删.md');
+  });
+
   it('预览壳里的循环任务与搜索面板都能用真实假数据渲染', async () => {
     document.body.className = 'theme-light';
     const app = new App();

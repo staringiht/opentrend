@@ -55,6 +55,7 @@ import {
 } from '../ui/taskAppearance';
 import { taskIconDef } from '../model/taskIcons';
 import { t } from '../i18n';
+import { normalizeQuadrantFlags, type TendSettings } from '../settings';
 import type { ViewRenderer } from './types';
 
 const CHECK_ICON =
@@ -87,6 +88,30 @@ const DELETE_ICON =
   '<path d="M6.8 7.2l.8 11.2a1.6 1.6 0 0 0 1.6 1.5h5.6a1.6 1.6 0 0 0 1.6-1.5l.8-11.2"/>' +
   '<path d="M10.4 10.6v5.6M13.6 10.6v5.6"/></svg>';
 
+/** 象限标题控制：最小化（向上收起）与最大化（向下展开）。 */
+const MINIMIZE_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M6 14l6-6 6 6"/></svg>';
+
+const MAXIMIZE_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M6 10l6 6 6-6"/></svg>';
+
+/** 隐藏 / 显示已完成任务：眼睛与带斜线的眼睛，与最小化按钮同一套描边。 */
+const HIDE_COMPLETED_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M3.5 12s3.1-5.4 8.5-5.4 8.5 5.4 8.5 5.4-3.1 5.4-8.5 5.4S3.5 12 3.5 12z"/>' +
+  '<circle cx="12" cy="12" r="2.4"/><path d="M4.5 4.5l15 15"/></svg>';
+
+const SHOW_COMPLETED_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M3.5 12s3.1-5.4 8.5-5.4 8.5 5.4 8.5 5.4-3.1 5.4-8.5 5.4S3.5 12 3.5 12z"/>' +
+  '<circle cx="12" cy="12" r="2.4"/></svg>';
+
 /** 待分配列在拖拽落点上的标记；与四象限的 Q1–Q4 区分开。 */
 const UNASSIGNED_TARGET = 'none';
 
@@ -114,6 +139,10 @@ export const render: ViewRenderer = (container, ctx) => {
     today: todayLocal(ctx.clock.now()),
     /** 当前固定列表；默认四象限，非法值回落。 */
     list: jump ? normalizeTodoListId(jump.list) : normalizeTodoListId(ctx.plugin.settings.todoList),
+    /** 四象限各自的折叠状态（最小化 / 最大化），默认全部展开。 */
+    collapsed: normalizeQuadrantFlags(ctx.plugin.settings.todoCollapsed),
+    /** 四象限各自是否隐藏已完成任务，默认全部显示。 */
+    hideCompleted: normalizeQuadrantFlags(ctx.plugin.settings.todoHideCompleted),
   };
 
   const root = createDivIn(doc);
@@ -327,7 +356,15 @@ export const render: ViewRenderer = (container, ctx) => {
 
   const quadrantRoots = new Map<
     Quadrant,
-    { box: HTMLElement; list: HTMLElement; count: HTMLElement }
+    {
+      box: HTMLElement;
+      list: HTMLElement;
+      empty: HTMLElement;
+      foot: HTMLElement;
+      count: HTMLElement;
+      collapseButton: HTMLButtonElement;
+      hideCompletedButton: HTMLButtonElement;
+    }
   >();
 
   for (const meta of QUADRANT_META) {
@@ -348,7 +385,30 @@ export const render: ViewRenderer = (container, ctx) => {
     count.className = 'tend-todo-qcount';
     count.textContent = '0';
     count.setAttribute('title', t('todo.openCount'));
-    header.append(title, hint, count);
+
+    const actions = createDivIn(doc);
+    actions.className = 'tend-todo-qactions';
+
+    const collapseButton = createElIn(doc, 'button');
+    collapseButton.type = 'button';
+    collapseButton.className = 'tend-todo-qbtn tend-todo-qcollapse';
+    collapseButton.setAttribute('data-tend-quadrant-collapse', meta.id);
+    collapseButton.addEventListener('click', (event) => {
+      event.stopPropagation();
+      toggleQuadrantCollapsed(meta.id);
+    });
+
+    const hideCompletedButton = createElIn(doc, 'button');
+    hideCompletedButton.type = 'button';
+    hideCompletedButton.className = 'tend-todo-qbtn tend-todo-qhide';
+    hideCompletedButton.setAttribute('data-tend-quadrant-hide-completed', meta.id);
+    hideCompletedButton.addEventListener('click', (event) => {
+      event.stopPropagation();
+      toggleQuadrantHideCompleted(meta.id);
+    });
+
+    actions.append(collapseButton, hideCompletedButton);
+    header.append(title, hint, count, actions);
 
     const list = createDivIn(doc);
     list.className = 'tend-todo-list';
@@ -377,7 +437,16 @@ export const render: ViewRenderer = (container, ctx) => {
 
     box.append(header, list, empty, foot);
     grid.appendChild(box);
-    quadrantRoots.set(meta.id, { box, list, count });
+    quadrantRoots.set(meta.id, {
+      box,
+      list,
+      empty,
+      foot,
+      count,
+      collapseButton,
+      hideCompletedButton,
+    });
+    updateQuadrantControls(meta.id);
   }
 
   root.append(quick, listBar, grid, smartPanel);
@@ -528,13 +597,91 @@ export const render: ViewRenderer = (container, ctx) => {
     for (const quadrant of QUADRANTS) {
       const refs = quadrantRoots.get(quadrant);
       if (!refs) continue;
-      const tasks = groups[quadrant];
+      const allTasks = groups[quadrant];
+      const filteredTasks = state.hideCompleted[quadrant]
+        ? allTasks.filter((task) => task.status !== 'done')
+        : allTasks;
+      const collapsed = state.collapsed[quadrant];
       refs.list.textContent = '';
-      for (const task of tasks) refs.list.appendChild(buildTaskRow(task));
-      refs.count.textContent = String(countOpen(tasks));
-      const empty = refs.box.querySelector<HTMLElement>('.tend-todo-empty');
-      if (empty) empty.hidden = tasks.length > 0;
-      refs.box.classList.toggle('tend-todo-q-empty', tasks.length === 0);
+      refs.list.hidden = collapsed;
+      refs.foot.hidden = collapsed;
+      // 折叠时只保留标题行，不渲染任务行；展开后按当前显隐设置重建。
+      if (!collapsed) {
+        for (const task of filteredTasks) refs.list.appendChild(buildTaskRow(task));
+      }
+      // 计数始终只统计未完成数量，不因折叠或隐藏已完成而改变含义。
+      refs.count.textContent = String(countOpen(allTasks));
+      refs.empty.hidden = collapsed || filteredTasks.length > 0;
+      refs.box.classList.toggle('tend-todo-q-empty', filteredTasks.length === 0);
+      updateQuadrantControls(quadrant);
+    }
+  }
+
+  // ---- 象限标题控制：最小化 / 最大化、隐藏 / 显示已完成 ----
+
+  function toggleQuadrantCollapsed(quadrant: Quadrant): void {
+    const next = !state.collapsed[quadrant];
+    state.collapsed[quadrant] = next;
+    paintQuadrants();
+    void persistQuadrantSetting('todoCollapsed', quadrant, next);
+  }
+
+  function toggleQuadrantHideCompleted(quadrant: Quadrant): void {
+    const next = !state.hideCompleted[quadrant];
+    state.hideCompleted[quadrant] = next;
+    paintQuadrants();
+    void persistQuadrantSetting('todoHideCompleted', quadrant, next);
+  }
+
+  function updateQuadrantControls(quadrant: Quadrant): void {
+    const refs = quadrantRoots.get(quadrant);
+    if (!refs) return;
+    const collapsed = state.collapsed[quadrant];
+    refs.box.classList.toggle('tend-todo-q-collapsed', collapsed);
+    refs.box.setAttribute('data-tend-collapsed', collapsed ? 'true' : 'false');
+    const collapseLabel = t(
+      collapsed ? 'todo.action.maximizeQuadrant' : 'todo.action.minimizeQuadrant',
+    );
+    refs.collapseButton.setAttribute('aria-label', collapseLabel);
+    refs.collapseButton.setAttribute('title', collapseLabel);
+    refs.collapseButton.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    refs.collapseButton.classList.toggle('tend-todo-qbtn-active', collapsed);
+    setIcon(refs.collapseButton, collapsed ? MAXIMIZE_ICON : MINIMIZE_ICON);
+
+    const hidden = state.hideCompleted[quadrant];
+    const hideLabel = t(hidden ? 'todo.action.showCompleted' : 'todo.action.hideCompleted');
+    refs.hideCompletedButton.setAttribute('aria-label', hideLabel);
+    refs.hideCompletedButton.setAttribute('title', hideLabel);
+    refs.hideCompletedButton.setAttribute('aria-pressed', hidden ? 'true' : 'false');
+    refs.hideCompletedButton.classList.toggle('tend-todo-qbtn-active', hidden);
+    setIcon(refs.hideCompletedButton, hidden ? SHOW_COMPLETED_ICON : HIDE_COMPLETED_ICON);
+  }
+
+  async function persistQuadrantSetting(
+    key: 'todoCollapsed' | 'todoHideCompleted',
+    quadrant: Quadrant,
+    value: boolean,
+  ): Promise<void> {
+    const host = ctx.plugin;
+    if (key === 'todoCollapsed' && typeof host.setTodoCollapsed === 'function') {
+      await host.setTodoCollapsed(quadrant, value);
+      return;
+    }
+    if (key === 'todoHideCompleted' && typeof host.setTodoHideCompleted === 'function') {
+      await host.setTodoHideCompleted(quadrant, value);
+      return;
+    }
+    // 简单宿主 / 第三方宿主没有专用 setter 时：写回内存设置并调用保存，
+    // 这样重开视图仍能读回；只读或冻结设置时忽略，不阻断界面切换。
+    try {
+      const settings = host.settings as TendSettings;
+      settings[key] = {
+        ...normalizeQuadrantFlags(settings[key]),
+        [quadrant]: value,
+      };
+      if (typeof host.saveSettings === 'function') await host.saveSettings();
+    } catch {
+      // 宿主设置不可写时只保留当前视图状态。
     }
   }
 

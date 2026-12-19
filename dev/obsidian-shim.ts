@@ -96,7 +96,7 @@ function applyElementOptions(el: HTMLElement, options?: DomElementOptions | stri
 
 /** 直接建一个不挂载的节点，用当前窗口的 document。 */
 function createDetachedElement(tag: string, options?: DomElementOptions | string): HTMLElement {
-  const el = document.createElementNS('http://www.w3.org/1999/xhtml', tag) as HTMLElement;
+  const el = document.createElementNS('http://www.w3.org/1999/xhtml', tag);
   applyElementOptions(el, options);
   return el;
 }
@@ -109,6 +109,23 @@ function createDetachedElement(tag: string, options?: DomElementOptions | string
  * HierarchyRequestError，和 2026-12-11 官方宿主的表现一致。测试环境不再为
  * Document 特判跳过插入，否则「视图壳能开」的假绿会再次漏掉这个回归。
  */
+function createChildElement(
+  parent: Node,
+  tag: string,
+  options?: DomElementOptions | string,
+  callback?: (el: HTMLElement) => void,
+): HTMLElement {
+  const doc =
+    parent.nodeType === Node.DOCUMENT_NODE
+      ? (parent as unknown as Document)
+      : (parent.ownerDocument ?? document);
+  const el = doc.createElementNS('http://www.w3.org/1999/xhtml', tag);
+  applyElementOptions(el, options);
+  callback?.(el);
+  parent.appendChild(el);
+  return el;
+}
+
 function installCreateElHelpers(): void {
   if (typeof Node === 'undefined') return;
   const proto = Node.prototype as unknown as {
@@ -123,41 +140,21 @@ function installCreateElHelpers(): void {
     options?: DomElementOptions | string,
     callback?: (el: HTMLElement) => void,
   ): HTMLElement {
-    const doc =
-      this.nodeType === Node.DOCUMENT_NODE
-        ? (this as unknown as Document)
-        : (this.ownerDocument ?? document);
-    const el = doc.createElementNS('http://www.w3.org/1999/xhtml', tag) as HTMLElement;
-    applyElementOptions(el, options);
-    callback?.(el);
-    this.appendChild(el);
-    return el;
+    return createChildElement(this, tag, options, callback);
   };
   proto.createDiv = function createDiv(
-    this: Node & {
-      createEl(
-        tag: string,
-        options?: DomElementOptions | string,
-        callback?: (el: HTMLElement) => void,
-      ): HTMLElement;
-    },
+    this: Node,
     options?: DomElementOptions | string,
     callback?: (el: HTMLElement) => void,
   ): HTMLElement {
-    return this.createEl('div', options, callback);
+    return createChildElement(this, 'div', options, callback);
   };
   proto.createSpan = function createSpan(
-    this: Node & {
-      createEl(
-        tag: string,
-        options?: DomElementOptions | string,
-        callback?: (el: HTMLElement) => void,
-      ): HTMLElement;
-    },
+    this: Node,
     options?: DomElementOptions | string,
     callback?: (el: HTMLElement) => void,
   ): HTMLElement {
-    return this.createEl('span', options, callback);
+    return createChildElement(this, 'span', options, callback);
   };
 }
 
@@ -492,9 +489,9 @@ export abstract class ItemView {
     this.leaf = leaf;
     this.app = new App();
     // 用真实 DOM 构造节点，方便预览页和测试直接断言
-    this.containerEl = createDetachedElement('div') as HTMLDivElement;
+    this.containerEl = createDetachedElement('div');
     this.containerEl.className = 'tend-preview-leaf';
-    this.contentEl = createDetachedElement('div') as HTMLDivElement;
+    this.contentEl = createDetachedElement('div');
     this.containerEl.appendChild(this.contentEl);
   }
 
@@ -759,13 +756,13 @@ export class Modal {
 
   constructor(app: App) {
     this.app = app;
-    this.containerEl = createDetachedElement('div') as HTMLDivElement;
+    this.containerEl = createDetachedElement('div');
     this.containerEl.className = 'modal-container';
-    this.modalEl = createDetachedElement('div') as HTMLDivElement;
+    this.modalEl = createDetachedElement('div');
     this.modalEl.className = 'modal';
-    this.titleEl = createDetachedElement('div') as HTMLDivElement;
+    this.titleEl = createDetachedElement('div');
     this.titleEl.className = 'modal-title';
-    this.contentEl = createDetachedElement('div') as HTMLDivElement;
+    this.contentEl = createDetachedElement('div');
     this.contentEl.className = 'modal-content';
     this.modalEl.append(this.titleEl, this.contentEl);
     this.containerEl.appendChild(this.modalEl);

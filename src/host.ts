@@ -5,6 +5,7 @@ import type { ViewId } from './router';
 import type { NewTaskLanding, Palette, SkinMode, TendSettings, TimerStatus } from './settings';
 import type { TodoListId } from './model/smartList';
 import type { TaskLanding } from './model/landing';
+import type { Quadrant } from './model/types';
 import type { TendRepository } from './model/repository';
 
 /** 取消订阅函数。 */
@@ -40,6 +41,10 @@ export interface TendPluginHost {
   setDailyTaskFolder?(dailyTaskFolder: string): Promise<void>;
   /** 记住待办清单上次停留的固定列表并持久化。 */
   setTodoList?(list: TodoListId): Promise<void>;
+  /** 记住某个象限的折叠 / 展开状态并持久化。 */
+  setTodoCollapsed?(quadrant: Quadrant, collapsed: boolean): Promise<void>;
+  /** 记住某个象限是否隐藏已完成任务并持久化。 */
+  setTodoHideCompleted?(quadrant: Quadrant, hidden: boolean): Promise<void>;
   /**
    * 更新扫描包含 / 排除并持久化，随后由实现重建任务索引。
    * 空包含 = 全库；排除始终从结果里去掉。

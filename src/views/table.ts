@@ -642,7 +642,6 @@ export const render: ViewRenderer = (container, ctx) => {
     doc.defaultView?.addEventListener('scroll', onScroll, true);
     doc.defaultView?.addEventListener('resize', onResize);
     build(menu, close, save);
-    menu.style.position = 'fixed';
     positionAnchoredPopover(doc, anchor, menu);
   }
 

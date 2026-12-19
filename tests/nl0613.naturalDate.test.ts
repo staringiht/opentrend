@@ -104,22 +104,18 @@ describe('英文日期说法（固定今天 2026-03-04 周三）', () => {
   });
 
   it('不完整说法给出英文改法，next next Monday 说明只能跨一个 ISO 周', () => {
-    expect(parseNaturalDatePhrase('Monday', TODAY)).toMatchObject({
-      ok: false,
-      message: expect.stringContaining('this Monday'),
-    });
-    expect(parseNaturalDatePhrase('this week', TODAY)).toMatchObject({
-      ok: false,
-      message: expect.stringContaining('next Monday'),
-    });
-    expect(parseNaturalDatePhrase('3 days', TODAY)).toMatchObject({
-      ok: false,
-      message: expect.stringContaining('in 3 days'),
-    });
-    expect(parseNaturalDatePhrase('next next Monday', TODAY)).toMatchObject({
-      ok: false,
-      message: expect.stringContaining('ISO 周'),
-    });
+    const cases: Array<[string, string]> = [
+      ['Monday', 'this Monday'],
+      ['this week', 'next Monday'],
+      ['3 days', 'in 3 days'],
+      ['next next Monday', 'ISO 周'],
+    ];
+    for (const [phrase, hint] of cases) {
+      const result = parseNaturalDatePhrase(phrase, TODAY);
+      expect(result.ok, phrase).toBe(false);
+      if (result.ok) continue;
+      expect(result.message, phrase).toContain(hint);
+    }
   });
 });
 

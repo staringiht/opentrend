@@ -12,9 +12,7 @@ dev/preview.debug.html
 
 # 系统文件
 .DS_Store
+.obsidian/workspace.json
 
 # 预览构建产物（npm run build:preview 生成）
 dev/preview.js
-.shots/
-.stage4-report/
-.tmp/

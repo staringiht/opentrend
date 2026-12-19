@@ -21,6 +21,7 @@ export interface ReleaseNotesGroupSpec {
 
 /** 版本分组（从新到旧）与每组条目数。 */
 export const RELEASE_NOTES_GROUPS: readonly ReleaseNotesGroupSpec[] = [
+  { version: '0.7.2', count: 3 },
   { version: '0.7.1', count: 4 },
   { version: '0.6.13', count: 2 },
   { version: '0.6.12', count: 2 },
@@ -40,6 +41,9 @@ export const RELEASE_NOTES_ITEM_COUNT = RELEASE_NOTES_GROUPS.reduce(
 /** 12 种语言的更新日志条目，顺序与 `RELEASE_NOTES_GROUPS` 完全对应。 */
 export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
   zh: [
+    '四象限标题新增最小化 / 最大化按钮：折叠后只保留标题行，仍可将任务拖入该象限',
+    '四象限标题新增隐藏 / 显示已完成任务按钮：按象限独立控制已完成任务显隐并记住状态',
+    '修复 Obsidian 社区 Scorecard 代码规范、样式兼容性与文件安全删除项，提升插件合规与稳定性',
     '新增主页 Dashboard：支持关键指标统计、近 14 日完成量柱状图（带柱顶数值）与接下来 7 天分布，悬停查看详情、双击跳转对应视图或日历',
     '新增 Tend 任务表与甘特图：任务表支持筛选、分组、搜索以及全部单元格下方左对齐下拉/编辑',
     '新增 Classic 皮肤主题；任务支持皮肤强调色、自定义取色、任务图标与无默认值的自定义类型标签',
@@ -59,6 +63,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     '首个完整工作台版本：首页便签与 24 小时时间线、四象限待办、日/周/月/年规划、项目与目标、循环任务、日历与人生热力图，全量纯 Markdown 安全写回',
   ],
   'zh-TW': [
+    '四象限標題新增最小化／最大化按鈕：收合後只保留標題列，仍可將任務拖入該象限',
+    '四象限標題新增隱藏／顯示已完成任務按鈕：依象限獨立控制已完成任務顯示並記住狀態',
+    '修復 Obsidian 社群 Scorecard 程式碼規範、樣式相容性與檔案安全刪除項目，提升外掛程式合規與穩定性',
     '新增首頁 Dashboard：支援關鍵指標統計、近 14 日完成量長條圖（附柱頂數值）與接下來 7 天分布，滑鼠移入查看詳情、雙擊跳轉對應檢視或日曆',
     '新增 Tend 任務表與甘特圖：任務表支援篩選、分組、搜尋，以及所有儲存格下方靠左對齊的下拉／編輯',
     '新增 Classic 面板主題；任務支援面板強調色、自訂取色、任務圖示與無預設值的自訂類型標籤',
@@ -78,6 +85,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     '首個完整工作台版本：首頁便箋與 24 小時時間軸、四象限待辦、日／週／月／年規劃、專案與目標、循環任務、日曆與人生熱力圖，全量純 Markdown 安全寫回',
   ],
   en: [
+    "Quadrant headers now have minimize / maximize buttons: a collapsed quadrant keeps only its header row and still accepts dropped tasks",
+    "Quadrant headers now have hide / show completed task buttons: completed tasks can be hidden per quadrant, and the choice is remembered",
+    "Fixed Obsidian community Scorecard issues for code standards, style compatibility, and safe file deletion, improving plugin compliance and stability",
     "New home Dashboard: key metrics, a 14-day completion bar chart with values on top, and a 7-day upcoming distribution — hover for details, double-click to jump to the matching view or calendar",
     "New Tend task table and Gantt chart: the task table supports filtering, grouping, search, and left-aligned dropdowns and editing beneath every cell",
     "New Classic skin theme; tasks now support the skin accent color, custom color picking, task icons, and custom type labels with no default value",
@@ -97,6 +107,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "First complete workspace release: home notes with a 24-hour timeline, four-quadrant to-dos, day/week/month/year planning, projects and goals, recurring tasks, calendar and life grid, all safely written back as plain Markdown",
   ],
   tr: [
+    "Dört bölge başlıklarına küçültme / büyütme düğmeleri eklendi: daraltılan bölge yalnızca başlık satırını korur ve yine de görev bırakılmasını kabul eder",
+    "Dört bölge başlıklarına tamamlanan görevleri gizleme / gösterme düğmeleri eklendi: tamamlanan görevler bölge başına bağımsız gizlenebilir ve seçim hatırlanır",
+    "Obsidian topluluk Scorecard’ında işaretlenen kod standartları, stil uyumluluğu ve güvenli dosya silme sorunları giderildi; eklenti uyumluluğu ve kararlılığı artırıldı",
     "Yeni ana sayfa Dashboard: temel ölçüm istatistikleri, son 14 günün tamamlanma sütun grafiği (sütun üstü değerlerle) ve önümüzdeki 7 günün dağılımı; ayrıntılar için üzerine gelin, ilgili görünüme veya takvime gitmek için çift tıklayın",
     "Yeni Tend görev tablosu ve Gantt şeması: görev tablosu filtrelemeyi, gruplamayı, aramayı ve tüm hücrelerin altında sola hizalı açılır menü/düzenlemeyi destekler",
     "Yeni Classic tema; görevler artık tema vurgu rengini, özel renk seçimini, görev simgelerini ve varsayılanı olmayan özel tür etiketlerini destekler",
@@ -116,6 +129,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "İlk eksiksiz çalışma alanı sürümü: ana sayfa notları ve 24 saatlik zaman çizelgesi, dört kadranlı yapılacaklar, gün/hafta/ay/yıl planlama, projeler ve hedefler, yinelenen görevler, takvim ve yaşam ısı haritası; tümü düz Markdown olarak güvenle geri yazılır",
   ],
   de: [
+    "Kopfzeilen der Quadranten haben jetzt Minimieren-/Maximieren-Schaltflächen: Ein eingeklappter Quadrant behält nur seine Kopfzeile und nimmt weiterhin abgelegte Aufgaben an",
+    "Kopfzeilen der Quadranten haben jetzt Schaltflächen zum Ausblenden/Anzeigen erledigter Aufgaben: Erledigte Aufgaben lassen sich pro Quadrant unabhängig ausblenden, und die Wahl wird gespeichert",
+    "Probleme im Obsidian-Community-Scorecard bei Codestandards, Stilkompatibilität und sicherem Löschen von Dateien behoben; Plugin-Konformität und Stabilität verbessert",
     "Neues Startseiten-Dashboard: Kennzahlen, Balkendiagramm der Abschlüsse der letzten 14 Tage (mit Werten auf den Balken) und Verteilung der nächsten 7 Tage – Details per Hover, Doppelklick springt zur passenden Ansicht oder zum Kalender",
     "Neue Tend-Aufgabentabelle und neues Gantt-Diagramm: Die Tabelle unterstützt Filtern, Gruppieren, Suchen sowie linksbündige Dropdowns/Bearbeitung unter jeder Zelle",
     "Neues Classic-Design; Aufgaben unterstützen jetzt die Akzentfarbe des Designs, eigene Farbwahl, Aufgabensymbole und eigene Typbezeichnungen ohne Standardwert",
@@ -135,6 +151,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Erste vollständige Arbeitsbereich-Version: Startseitennotizen mit 24-Stunden-Zeitleiste, Vier-Quadranten-Aufgaben, Tages-/Wochen-/Monats-/Jahresplanung, Projekte und Ziele, wiederkehrende Aufgaben, Kalender und Lebensraster – alles sicher als reines Markdown zurückgeschrieben",
   ],
   fr: [
+    "Les en-têtes des quadrants disposent désormais de boutons réduire / agrandir : un quadrant réduit ne conserve que sa ligne d’en-tête et accepte toujours le dépôt de tâches",
+    "Les en-têtes des quadrants disposent désormais de boutons masquer / afficher les tâches terminées : les tâches terminées peuvent être masquées par quadrant, et ce choix est mémorisé",
+    "Correction des problèmes signalés par le Scorecard de la communauté Obsidian (normes de code, compatibilité des styles et suppression sûre des fichiers), pour améliorer la conformité et la stabilité du plugin",
     "Nouveau tableau de bord sur l'accueil : indicateurs clés, graphique à barres des tâches terminées sur 14 jours (valeurs en haut des barres) et répartition des 7 prochains jours — survolez pour les détails, double-cliquez pour ouvrir la vue ou le calendrier correspondant",
     "Nouveau tableau de tâches Tend et diagramme de Gantt : le tableau prend en charge le filtrage, le regroupement, la recherche ainsi que les listes déroulantes et l'édition alignées à gauche sous chaque cellule",
     "Nouveau thème Classic ; les tâches prennent en charge la couleur d'accent du thème, la sélection personnalisée des couleurs, les icônes de tâche et des étiquettes de type personnalisées sans valeur par défaut",
@@ -154,6 +173,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Première version complète de l'espace de travail : notes d'accueil et chronologie sur 24 heures, tâches en quatre quadrants, planification jour/semaine/mois/année, projets et objectifs, tâches récurrentes, calendrier et grille de vie, le tout réenregistré en toute sécurité en Markdown brut",
   ],
   es: [
+    "Las cabeceras de los cuadrantes ahora tienen botones minimizar / maximizar: un cuadrante contraído solo conserva su fila de cabecera y sigue aceptando tareas arrastradas",
+    "Las cabeceras de los cuadrantes ahora tienen botones ocultar / mostrar tareas completadas: las tareas completadas se pueden ocultar por cuadrante y la elección se recuerda",
+    "Corregidos los problemas del Scorecard de la comunidad de Obsidian sobre normas de código, compatibilidad de estilos y eliminación segura de archivos, mejorando el cumplimiento y la estabilidad del plugin",
     "Nuevo panel de inicio: indicadores clave, gráfico de barras de las tareas completadas en los últimos 14 días (con valores en la parte superior) y distribución de los próximos 7 días; pasa el cursor para ver detalles y haz doble clic para ir a la vista o al calendario correspondiente",
     "Nueva tabla de tareas de Tend y diagrama de Gantt: la tabla admite filtros, agrupación, búsqueda y menús desplegables/edición alineados a la izquierda bajo todas las celdas",
     "Nuevo tema Classic; las tareas admiten el color de acento del tema, selección de color personalizada, iconos de tarea y etiquetas de tipo personalizadas sin valor predeterminado",
@@ -173,6 +195,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Primera versión completa del espacio de trabajo: notas de inicio con línea de tiempo de 24 horas, tareas en cuatro cuadrantes, planificación diaria/semanal/mensual/anual, proyectos y objetivos, tareas recurrentes, calendario y cuadrícula de vida, todo reescrito de forma segura en Markdown puro",
   ],
   ja: [
+    "四象限の見出しに最小化／最大化ボタンを追加：折りたたんだ象限は見出し行だけを残し、タスクのドロップも引き続き受け付けます",
+    "四象限の見出しに完了済みタスクの非表示／表示ボタンを追加：象限ごとに独立して完了済みタスクを切り替え、状態を記憶します",
+    "Obsidian コミュニティの Scorecard で指摘されたコード規範、スタイル互換性、安全なファイル削除の項目を修正し、プラグインの準拠性と安定性を向上しました",
     "ホームに Dashboard を追加：主要指標の統計、直近 14 日間の完了数棒グラフ（棒の上に数値付き）、今後 7 日間の分布に対応。ホバーで詳細表示、ダブルクリックで対応するビューやカレンダーへ移動できます",
     "Tend タスク表とガントチャートを追加：タスク表はフィルター、グループ化、検索、および全セルの下に左揃えで表示されるドロップダウン／編集に対応",
     "Classic テーマを追加。タスクはテーマのアクセントカラー、カスタムカラー選択、タスクアイコン、既定値のないカスタム種類タグに対応",
@@ -192,6 +217,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "初の完全なワークスペース版：ホームメモと 24 時間タイムライン、四象限タスク、日／週／月／年計画、プロジェクトと目標、繰り返しタスク、カレンダー、人生ヒートマップ、すべて純粋な Markdown として安全に書き戻し",
   ],
   ru: [
+    "В заголовках квадрантов появились кнопки свернуть / развернуть: свёрнутый квадрант сохраняет только строку заголовка и по-прежнему принимает перетащенные задачи",
+    "В заголовках квадрантов появились кнопки скрыть / показать выполненные задачи: выполненные задачи скрываются отдельно для каждого квадранта, выбор запоминается",
+    "Исправлены замечания Obsidian Community Scorecard по стандартам кода, совместимости стилей и безопасному удалению файлов — повышены соответствие требованиям и стабильность плагина",
     "Новая главная панель Dashboard: ключевые показатели, столбчатая диаграмма выполненных задач за последние 14 дней (со значениями над столбцами) и распределение на следующие 7 дней — наведите для подробностей, дважды щёлкните для перехода к нужному представлению или календарю",
     "Новая таблица задач Tend и диаграмма Ганта: таблица поддерживает фильтрацию, группировку, поиск, а также выпадающие списки и редактирование с выравниванием по левому краю под каждой ячейкой",
     "Новая тема Classic; задачи поддерживают акцентный цвет темы, собственный выбор цвета, значки задач и пользовательские метки типов без значения по умолчанию",
@@ -211,6 +239,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Первая полноценная версия рабочего пространства: заметки на главной с 24-часовой шкалой, задачи по четырём квадрантам, планирование на день/неделю/месяц/год, проекты и цели, повторяющиеся задачи, календарь и тепловая карта жизни — всё безопасно записывается обратно в чистый Markdown",
   ],
   it: [
+    "Le intestazioni dei quadranti ora hanno pulsanti riduci / ingrandisci: un quadrante compresso mantiene solo la riga di intestazione e accetta ancora le attività trascinate",
+    "Le intestazioni dei quadranti ora hanno pulsanti nascondi / mostra attività completate: le attività completate possono essere nascoste per singolo quadrante e la scelta viene ricordata",
+    "Risolti i problemi segnalati dallo Scorecard della community Obsidian su standard del codice, compatibilità degli stili ed eliminazione sicura dei file, migliorando conformità e stabilità del plugin",
     "Nuova dashboard nella home: statistiche chiave, grafico a barre dei completamenti degli ultimi 14 giorni (con valori sopra le barre) e distribuzione dei prossimi 7 giorni; passa il mouse per i dettagli, fai doppio clic per andare alla vista o al calendario corrispondente",
     "Nuova tabella attività Tend e diagramma di Gantt: la tabella supporta filtri, raggruppamento, ricerca e menu a discesa/modifica allineati a sinistra sotto ogni cella",
     "Nuovo tema Classic; le attività supportano il colore d'accento del tema, la scelta personalizzata del colore, le icone delle attività e etichette di tipo personalizzate senza valore predefinito",
@@ -230,6 +261,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Prima versione completa dell'area di lavoro: note della home con timeline di 24 ore, attività in quattro quadranti, pianificazione giorno/settimana/mese/anno, progetti e obiettivi, attività ricorrenti, calendario e griglia della vita, tutto riscritto in modo sicuro come puro Markdown",
   ],
   'pt-BR': [
+    "Os cabeçalhos dos quadrantes agora têm botões minimizar / maximizar: um quadrante recolhido mantém apenas a linha do cabeçalho e continua aceitando tarefas arrastadas",
+    "Os cabeçalhos dos quadrantes agora têm botões ocultar / mostrar tarefas concluídas: tarefas concluídas podem ser ocultadas por quadrante e a escolha é lembrada",
+    "Corrigidos os problemas apontados pelo Scorecard da comunidade Obsidian sobre padrões de código, compatibilidade de estilos e exclusão segura de arquivos, melhorando a conformidade e a estabilidade do plugin",
     "Novo painel na página inicial: indicadores principais, gráfico de barras das conclusões dos últimos 14 dias (com valores no topo das barras) e distribuição dos próximos 7 dias — passe o mouse para ver detalhes, clique duas vezes para ir à visualização ou ao calendário correspondente",
     "Nova tabela de tarefas do Tend e gráfico de Gantt: a tabela oferece filtro, agrupamento, busca e menus suspensos/edição alinhados à esquerda abaixo de todas as células",
     "Novo tema Classic; as tarefas agora aceitam a cor de destaque do tema, seleção de cor personalizada, ícones de tarefa e rótulos de tipo personalizados sem valor padrão",
@@ -249,6 +283,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Primeira versão completa do espaço de trabalho: notas iniciais com linha do tempo de 24 horas, tarefas em quatro quadrantes, planejamento diário/semanal/mensal/anual, projetos e metas, tarefas recorrentes, calendário e grade da vida, tudo reescrito com segurança em Markdown puro",
   ],
   ko: [
+    "사분면 제목에 최소화/최대화 버튼 추가: 접힌 사분면은 제목 행만 남기고도 작업을 계속 끌어다 놓을 수 있습니다",
+    "사분면 제목에 완료된 작업 숨기기/표시 버튼 추가: 완료된 작업을 사분면별로 독립적으로 숨기거나 표시하며 상태를 기억합니다",
+    "Obsidian 커뮤니티 Scorecard에서 지적된 코드 규범, 스타일 호환성, 안전한 파일 삭제 항목을 수정하여 플러그인 준수성과 안정성을 높였습니다",
     "홈 Dashboard 추가: 핵심 지표 통계, 최근 14일 완료량 막대그래프(막대 위 수치 포함), 향후 7일 분포를 지원하며 마우스를 올리면 상세 정보를, 두 번 클릭하면 해당 뷰나 캘린더로 이동합니다",
     "Tend 작업 표와 간트 차트 추가: 작업 표는 필터, 그룹화, 검색과 모든 셀 아래 왼쪽 정렬 드롭다운/편집을 지원합니다",
     "Classic 스킨 테마 추가; 작업이 스킨 강조색, 사용자 지정 색상 선택, 작업 아이콘, 기본값 없는 사용자 지정 유형 태그를 지원합니다",

@@ -544,7 +544,7 @@ export function findIncompleteIntl(folded: string, original?: string): string | 
       const left = folded[index - 1];
       const right = folded[end];
       const boundary = (char: string | undefined): boolean =>
-        char === undefined || /[\s,，.。;；:：!?！？、()（）\[\]【】"'“”‘’\/\\|·-]/.test(char);
+        char === undefined || /[\s,，.。;；:：!?！？、()（）[\]【】"'“”‘’/\\|·-]/.test(char);
       if (!boundary(left) || !boundary(right)) continue;
     }
     return original ? original.slice(index, end) : match[0];
@@ -561,7 +561,7 @@ export function findIncompleteIntl(folded: string, original?: string): string | 
         if (isIntlWordChar(folded[end])) continue;
       } else {
         const boundary = (char: string | undefined): boolean =>
-          char === undefined || /[\s,，.。;；:：!?！？、()（）\[\]【】"'“”‘’\/\\|·-]/.test(char);
+          char === undefined || /[\s,，.。;；:：!?！？、()（）[\]【】"'“”‘’/\\|·-]/.test(char);
         if (!boundary(folded[index - 1]) || !boundary(folded[end])) continue;
       }
       return original ? original.slice(index, end) : match[0];

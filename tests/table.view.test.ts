@@ -128,7 +128,7 @@ function makeRect(left: number, top: number, width: number, height: number): DOM
     x: left,
     y: top,
     toJSON: () => ({}),
-  } as DOMRect;
+  };
 }
 
 /**
@@ -136,7 +136,9 @@ function makeRect(left: number, top: number, width: number, height: number): DOM
  * position: fixed 弹框的视口坐标 = 包含块偏移 (originLeft, originTop) + style.left/top。
  */
 function mockContainingBlock(originLeft: number, originTop: number): () => void {
-  const original = HTMLElement.prototype.getBoundingClientRect;
+  const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'getBoundingClientRect');
+  const original = (el: HTMLElement): DOMRect =>
+    Element.prototype.getBoundingClientRect.call(el);
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement): DOMRect {
     const isEditor = this.classList.contains('ot-cell-editor');
     const isMenu = this.classList.contains('ot-cell-menu');
@@ -147,10 +149,12 @@ function mockContainingBlock(originLeft: number, originTop: number): () => void 
         ? makeRect(originLeft + left, originTop + top, 320, 140)
         : makeRect(originLeft + left, originTop + top, 180, 120);
     }
-    return original.call(this);
+    return original(this);
   };
   return () => {
-    HTMLElement.prototype.getBoundingClientRect = original;
+    if (descriptor) {
+      Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', descriptor);
+    }
   };
 }
 
@@ -331,7 +335,7 @@ describe('任务表视图 · 写回', () => {
     expect(document.querySelector('.tend-modal')).toBeNull();
     expect(root.querySelector('.ot-cell-editor-layer')).toBeNull();
     const menu = root.querySelector<HTMLElement>('[data-tend-cell-menu="status"]')!;
-    expect(menu.style.position).toBe('fixed');
+    expect(menu.classList.contains('tend-popover-anchored')).toBe(true);
     const options = [...menu.querySelectorAll<HTMLButtonElement>('[data-tend-status-option]')];
     expect(options.map((option) => option.getAttribute('data-tend-status-option'))).toEqual([
       'open',
@@ -439,7 +443,7 @@ describe('任务表视图 · 按列编辑（0.7 修正）', () => {
     expect(document.querySelector('.tend-modal')).toBeNull();
     expect(root.querySelector('.ot-cell-editor-layer')).toBeNull();
     const menu = root.querySelector<HTMLElement>('[data-tend-cell-menu="quadrant"]')!;
-    expect(menu.style.position).toBe('fixed');
+    expect(menu.classList.contains('tend-popover-anchored')).toBe(true);
     const options = [...menu.querySelectorAll<HTMLButtonElement>('[data-tend-quadrant-option]')];
     expect(options.map((option) => option.getAttribute('data-tend-quadrant-option'))).toEqual([
       '',
@@ -556,7 +560,7 @@ describe('任务表视图 · 按列编辑（0.7 修正）', () => {
     const editor = root.querySelector<HTMLElement>('[data-tend-cell-editor="title"]')!;
     expect(editor.closest<HTMLElement>('.ot-cell-editor-layer')).toBeNull();
     expect(editor.parentElement?.classList.contains('tend-table-view')).toBe(true);
-    expect(editor.style.position).toBe('fixed');
+    expect(editor.classList.contains('tend-popover-anchored')).toBe(true);
     expect(editor.style.left).toBe('140px');
     expect(editor.style.top).toBe('258px');
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
@@ -664,7 +668,7 @@ describe('任务表视图 · 按列编辑（0.7 修正）', () => {
         item.trigger.click();
         const popup = root.querySelector<HTMLElement>(item.selector)!;
         expect(popup, item.name).not.toBeNull();
-        expect(popup.style.position).toBe('fixed');
+        expect(popup.classList.contains('tend-popover-anchored')).toBe(true);
         // style.left/top 已扣除包含块偏移 (48, 80)。
         expect(Number.parseFloat(popup.style.left), item.name).toBe(left - 48);
         expect(Number.parseFloat(popup.style.top), item.name).toBe(top + 36 + 4 - 80);
@@ -718,10 +722,10 @@ describe('任务表视图 · 单元格轻量下拉列表', () => {
         x: window.innerWidth - 16,
         y: window.innerHeight - 36,
         toJSON: () => ({}),
-      }) as DOMRect;
+      });
     cell.click();
     const menu = root.querySelector<HTMLElement>('[data-tend-cell-menu="quadrant"]')!;
-    expect(menu.style.position).toBe('fixed');
+    expect(menu.classList.contains('tend-popover-anchored')).toBe(true);
     const left = Number.parseFloat(menu.style.left);
     const top = Number.parseFloat(menu.style.top);
     expect(left).toBeGreaterThanOrEqual(8);
