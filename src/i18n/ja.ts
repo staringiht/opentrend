@@ -204,6 +204,7 @@ export const ja: Record<MessageKey, string> = {
   "common.back": "戻る",
   "common.clear": "クリア",
   "common.all": "すべて",
+  "common.loading": "読み込み中…",
   "home.aria.greeting": "あいさつ",
   "home.metric.month": "今月",
   "home.metric.year": "今年",

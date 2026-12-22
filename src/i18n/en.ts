@@ -217,6 +217,7 @@ export const en: Record<MessageKey, string> = {
   'common.back': 'Back',
   'common.clear': 'Clear',
   'common.all': 'All',
+  'common.loading': 'Loading…',
 
   // ---- Home view ----
   'home.aria.greeting': 'Greeting',

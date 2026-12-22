@@ -204,6 +204,7 @@ export const ko: Record<MessageKey, string> = {
   "common.back": "뒤로",
   "common.clear": "지우기",
   "common.all": "전체",
+  "common.loading": "불러오는 중…",
   "home.aria.greeting": "인사말",
   "home.metric.month": "이번 달",
   "home.metric.year": "올해",

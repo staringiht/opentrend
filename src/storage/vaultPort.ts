@@ -20,10 +20,12 @@ function isTFileLike(file: TAbstractFile | null | undefined): file is TFile {
   return Boolean(file) && typeof (file as { extension?: unknown }).extension === 'string';
 }
 
-/** 文件清单条目：只需要路径和修改时间。 */
+/** 文件清单条目：路径、修改时间与文件大小（用于增量 / 温缓存比对）。 */
 export interface VaultFileInfo {
   path: string;
   mtime: number;
+  /** 磁盘文件字节数；旧端口可能不提供，按 0 处理。 */
+  size?: number;
 }
 
 /** 解析后的 frontmatter（值保持 YAML 原始类型）。 */
@@ -74,6 +76,11 @@ export interface VaultPort {
    * 返回 null。
    */
   statDisk?(path: string): Promise<{ size: number; mtime: number } | null>;
+  /**
+   * 绕过 vault 笔记索引直接写磁盘文件（可选，真实实现走 `adapter.write`）。
+   * 用于插件目录内的温缓存 `index-cache.json`，不触发笔记事件。
+   */
+  writeDisk?(path: string, data: string): Promise<void>;
   /** 覆盖写；文件不存在时按 Obsidian 语义创建。 */
   write(path: string, data: string): Promise<void>;
   /** 在文件末尾追加（自动补换行）；文件不存在时创建。 */
@@ -223,6 +230,7 @@ export class ObsidianVaultPort implements VaultPort {
     return this.vault.getMarkdownFiles().map((file) => ({
       path: file.path,
       mtime: file.stat?.mtime ?? 0,
+      size: file.stat?.size ?? 0,
     }));
   }
 
@@ -246,7 +254,11 @@ export class ObsidianVaultPort implements VaultPort {
         for (const path of listing.files) {
           if (!isMarkdownPath(path)) continue;
           const file = this.vault.getAbstractFileByPath(path);
-          result.push({ path, mtime: isTFileLike(file) ? file.stat.mtime : 0 });
+          result.push({
+            path,
+            mtime: isTFileLike(file) ? file.stat.mtime : 0,
+            size: isTFileLike(file) ? file.stat.size : 0,
+          });
         }
         // 子目录也要走完：只列根目录一层会漏掉「项目 / 循环 / 日志」里的任务。
         for (const child of listing.folders) pending.push(child);
@@ -273,6 +285,25 @@ export class ObsidianVaultPort implements VaultPort {
 
   async readDisk(path: string): Promise<string> {
     return this.vault.adapter.read(normalizePath(path));
+  }
+
+  async writeDisk(path: string, data: string): Promise<void> {
+    const normalized = normalizePath(path);
+    const dir = splitPath(normalized).dir;
+    if (dir) {
+      try {
+        let current = '';
+        for (const segment of dir.split('/')) {
+          current = current ? `${current}/${segment}` : segment;
+          if (!(await this.vault.adapter.exists(current))) {
+            await this.vault.adapter.mkdir(current);
+          }
+        }
+      } catch {
+        // 父目录已存在或宿主不提供 exists/mkdir 时继续尝试写入。
+      }
+    }
+    await this.vault.adapter.write(normalized, data);
   }
 
   private getFile(path: string): TFile {

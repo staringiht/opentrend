@@ -204,6 +204,7 @@ export const it: Record<MessageKey, string> = {
   "common.back": "Indietro",
   "common.clear": "Cancella",
   "common.all": "Tutti",
+  "common.loading": "Caricamento…",
   "home.aria.greeting": "Saluto",
   "home.metric.month": "Questo mese",
   "home.metric.year": "Quest'anno",

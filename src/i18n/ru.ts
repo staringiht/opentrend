@@ -204,6 +204,7 @@ export const ru: Record<MessageKey, string> = {
   "common.back": "Назад",
   "common.clear": "Очистить",
   "common.all": "Все",
+  "common.loading": "Загрузка…",
   "home.aria.greeting": "Приветствие",
   "home.metric.month": "В этом месяце",
   "home.metric.year": "В этом году",

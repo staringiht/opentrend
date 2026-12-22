@@ -10,6 +10,7 @@
 import { setIcon, setIconText, createDivIn, createElIn, createSpanIn } from '../ui/dom';
 import { t } from '../i18n';
 import type { ViewRenderer } from './types';
+import { createLoadingState, peekNotes, peekTasks } from './loading';
 import type { Note, Task } from '../model/types';
 import { takeHomeNoteJump } from '../model/jumpIntent';
 import {
@@ -69,6 +70,7 @@ export const render: ViewRenderer = (container, ctx) => {
   const root = createDivIn(doc);
   root.className = 'tend-home';
   container.appendChild(root);
+  const loadingState = createLoadingState(root, doc);
 
   // ---- 左：问候卡 ----
   const greet = createElIn(doc, 'section');
@@ -204,6 +206,7 @@ export const render: ViewRenderer = (container, ctx) => {
     const repository = ctx.plugin.repository;
     // 极端情况（宿主替换了数据源）下不能让首页崩掉
     if (typeof repository?.listNotes !== 'function' || typeof repository.listTasks !== 'function') {
+      loadingState.clear();
       return;
     }
     try {
@@ -224,6 +227,8 @@ export const render: ViewRenderer = (container, ctx) => {
       }
     } catch (error) {
       ctx.toast.show(t('home.loadFailed', { error: (error as Error).message }));
+    } finally {
+      loadingState.clear();
     }
   };
 
@@ -579,9 +584,17 @@ export const render: ViewRenderer = (container, ctx) => {
     root.remove();
   });
 
-  updateHeader(ctx.clock.now());
+  const tasksSnapshot = peekTasks(ctx.plugin.repository);
+  const notesSnapshot = peekNotes(ctx.plugin.repository);
+  if (tasksSnapshot !== null) state.tasks = tasksSnapshot;
+  if (notesSnapshot !== null) state.notes = notesSnapshot;
+  if (tasksSnapshot !== null || notesSnapshot !== null) {
+    paintAll();
+  } else {
+    updateHeader(ctx.clock.now());
+    loadingState.show();
+  }
   void refresh();
-
 };
 
 interface MetricBox {

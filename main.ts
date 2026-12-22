@@ -54,7 +54,7 @@ import type { TendPluginHost, Unsubscribe } from './src/host';
 import { mountTendShell, type TendShell } from './src/shell';
 import type { TendRepository } from './src/model/repository';
 import { MarkdownTendRepository } from './src/storage/repository';
-import { ObsidianVaultPort } from './src/storage/vaultPort';
+import { ObsidianVaultPort, normalizePath } from './src/storage/vaultPort';
 import { timeLocal, todayLocal } from './src/storage/date';
 import { normalizeTodoListId, type TodoListId } from './src/model/smartList';
 import type { Quadrant } from './src/model/types';
@@ -208,9 +208,16 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
   async onload(): Promise<void> {
     this.settings = mergeSettings(await this.loadData());
 
+    const pluginDir =
+      this.manifest.dir ||
+      normalizePath(`${this.app.vault.configDir}/plugins/${this.manifest.id}`);
+    const indexCachePath = normalizePath(`${pluginDir}/index-cache.json`);
     this.store = new MarkdownTendRepository({
       port: new ObsidianVaultPort(this.app),
       rootFolder: this.settings.rootFolder,
+      scanInclude: this.settings.scanInclude,
+      scanExclude: this.settings.scanExclude,
+      indexCachePath,
     });
     this.repository = this.store;
     // 不阻塞插件加载：索引在后台建，视图第 1 阶段不读数据。

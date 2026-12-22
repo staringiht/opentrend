@@ -143,7 +143,7 @@ export class MemoryVaultPort implements VaultPort {
       .filter(([path, file]) => file.markdown && isMarkdownPath(path))
       .filter(([path]) => !this.omittedFromMarkdownList.has(path))
       .filter(([path]) => !this.hiddenFromVault.has(path))
-      .map(([path, file]) => ({ path, mtime: file.mtime }))
+      .map(([path, file]) => ({ path, mtime: file.mtime, size: file.content.length }))
       .sort((a, b) => a.path.localeCompare(b.path));
   }
 
@@ -159,7 +159,7 @@ export class MemoryVaultPort implements VaultPort {
       .filter(([path, file]) => file.markdown && isMarkdownPath(path))
       .filter(([path]) => !this.omittedFromFolderList.has(path))
       .filter(([path]) => path.startsWith(`${prefix}/`))
-      .map(([path, file]) => ({ path, mtime: file.mtime }))
+      .map(([path, file]) => ({ path, mtime: file.mtime, size: file.content.length }))
       .sort((a, b) => a.path.localeCompare(b.path));
   }
 
@@ -181,6 +181,15 @@ export class MemoryVaultPort implements VaultPort {
     if (!file) throw new Error(`文件不存在：${normalized}`);
     if (this.diskReadFails.has(normalized)) throw new Error(`直读暂时不可用：${normalized}`);
     return file.content;
+  }
+
+  async writeDisk(path: string, data: string): Promise<void> {
+    const normalized = normalizePath(path);
+    this.files.set(normalized, {
+      content: data,
+      mtime: this.clock++,
+      markdown: isMarkdownPath(normalized),
+    });
   }
 
   async read(path: string): Promise<string> {
@@ -341,6 +350,23 @@ export class MemoryVaultPort implements VaultPort {
     const normalized = normalizePath(path);
     const existing = this.metadata.get(normalized) ?? ({});
     this.metadata.set(normalized, { ...existing, frontmatter: {} });
+  }
+
+  /** 模拟宿主重命名（不经过插件写入），触发 rename 事件链。 */
+  rename(oldPath: string, newPath: string): void {
+    const from = normalizePath(oldPath);
+    const to = normalizePath(newPath);
+    const file = this.files.get(from);
+    if (!file) throw new Error(`文件不存在：${from}`);
+    this.files.delete(from);
+    file.mtime = this.clock++;
+    this.files.set(to, file);
+    const metadata = this.metadata.get(from);
+    this.metadata.delete(from);
+    if (metadata) this.metadata.set(to, metadata);
+    this.refreshMetadata(to);
+    this.notifyFile('rename', to, from);
+    this.notifyMeta(to);
   }
 
   /** 模拟外部编辑（不经过插件写入），触发完整事件链。 */

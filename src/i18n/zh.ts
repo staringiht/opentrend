@@ -214,6 +214,7 @@ export const zh = {
   'common.back': '返回',
   'common.clear': '清除',
   'common.all': '全部',
+  'common.loading': '加载中…',
 
   // ---- 首页视图（views/home.ts） ----
   'home.aria.greeting': '问候',

@@ -204,6 +204,7 @@ export const ptBR: Record<MessageKey, string> = {
   "common.back": "Voltar",
   "common.clear": "Limpar",
   "common.all": "Tudo",
+  "common.loading": "Carregando…",
   "home.aria.greeting": "Saudação",
   "home.metric.month": "Este mês",
   "home.metric.year": "Este ano",

@@ -47,6 +47,7 @@ import {
 import { setIcon, setIconText, createDivIn, createElIn, createSpanIn } from '../ui/dom';
 import { t } from '../i18n';
 import type { ViewRenderer } from './types';
+import { createLoadingState, peekProjects, peekTasks } from './loading';
 
 const CHECK_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" ' +
@@ -97,6 +98,7 @@ export const render: ViewRenderer = (container, ctx) => {
   const root = createDivIn(doc);
   root.className = 'tend-day';
   container.appendChild(root);
+  const loadingState = createLoadingState(root, doc);
 
   // ---- F-34 标题栏 ----
   const head = createElIn(doc, 'section');
@@ -315,7 +317,10 @@ export const render: ViewRenderer = (container, ctx) => {
   // ---- 数据加载 ----
 
   const refresh = async (): Promise<void> => {
-    if (!repository || typeof repository.listTasks !== 'function') return;
+    if (!repository || typeof repository.listTasks !== 'function') {
+      loadingState.clear();
+      return;
+    }
     if (state.loading) {
       state.pendingReload = true;
       return;
@@ -333,6 +338,7 @@ export const render: ViewRenderer = (container, ctx) => {
     } catch (error) {
       if (!state.disposed) toast(t('day.loadFailed', { error: (error as Error).message }));
     } finally {
+      loadingState.clear();
       state.loading = false;
       if (state.pendingReload && !state.disposed) {
         state.pendingReload = false;
@@ -821,6 +827,11 @@ export const render: ViewRenderer = (container, ctx) => {
     void ctx.plugin.setTimerStatus?.('idle');
   }
 
+  const tasksSnapshot = peekTasks(repository);
+  const projectsSnapshot = peekProjects(repository);
+  if (tasksSnapshot !== null) state.tasks = tasksSnapshot;
+  if (projectsSnapshot !== null) state.projects = projectsSnapshot;
   paint();
+  if (tasksSnapshot === null && projectsSnapshot === null) loadingState.show();
   void refresh();
 };

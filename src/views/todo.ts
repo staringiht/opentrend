@@ -57,6 +57,7 @@ import { taskIconDef } from '../model/taskIcons';
 import { t } from '../i18n';
 import { normalizeQuadrantFlags } from '../settings';
 import type { ViewRenderer } from './types';
+import { createLoadingState, peekProjects, peekTasks } from './loading';
 
 const CHECK_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" ' +
@@ -148,6 +149,7 @@ export const render: ViewRenderer = (container, ctx) => {
   const root = createDivIn(doc);
   root.className = 'tend-todo';
   container.appendChild(root);
+  const loadingState = createLoadingState(root, doc);
 
   // ---- 快速输入（F-23–F-25） ----
   const quick = createElIn(doc, 'section');
@@ -512,7 +514,10 @@ export const render: ViewRenderer = (container, ctx) => {
 
   const refresh = async (): Promise<void> => {
     const repository = ctx.plugin.repository;
-    if (typeof repository?.listTasks !== 'function') return;
+    if (typeof repository?.listTasks !== 'function') {
+      loadingState.clear();
+      return;
+    }
     if (loading) {
       pendingReload = true;
       return;
@@ -532,6 +537,7 @@ export const render: ViewRenderer = (container, ctx) => {
     } catch (error) {
       if (!state.disposed) toast(t('todo.toast.loadFailed', { error: (error as Error).message }));
     } finally {
+      loadingState.clear();
       loading = false;
       if (pendingReload && !state.disposed) {
         pendingReload = false;
@@ -1377,7 +1383,16 @@ export const render: ViewRenderer = (container, ctx) => {
     root.remove();
   });
 
+  const tasksSnapshot = peekTasks(ctx.plugin.repository);
+  const projectsSnapshot = peekProjects(ctx.plugin.repository);
+  if (tasksSnapshot !== null) state.tasks = tasksSnapshot;
+  if (projectsSnapshot !== null) state.projects = projectsSnapshot;
   renderTarget();
+  if (tasksSnapshot !== null || projectsSnapshot !== null) {
+    paint();
+  } else {
+    loadingState.show();
+  }
   void refresh();
 };
 

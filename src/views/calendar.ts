@@ -44,6 +44,7 @@ import { takeCalendarJump } from '../model/jumpIntent';
 import { setIcon, createDivIn, createElIn, createSpanIn } from '../ui/dom';
 import { t } from '../i18n';
 import type { ViewRenderer } from './types';
+import { createLoadingState, peekNotes, peekProjects, peekTasks } from './loading';
 
 type CalendarMode = 'month' | 'week' | 'day';
 
@@ -92,6 +93,7 @@ export const render: ViewRenderer = (container, ctx) => {
   const root = createDivIn(doc);
   root.className = 'tend-calendar';
   container.appendChild(root);
+  const loadingState = createLoadingState(root, doc);
 
   // ---- 标题卡 ----
   const head = createElIn(doc, 'section');
@@ -198,7 +200,10 @@ export const render: ViewRenderer = (container, ctx) => {
   // ---- 数据 ----
 
   const refresh = async (): Promise<void> => {
-    if (!repository || typeof repository.listTasks !== 'function') return;
+    if (!repository || typeof repository.listTasks !== 'function') {
+      loadingState.clear();
+      return;
+    }
     if (state.loading) {
       state.pendingReload = true;
       return;
@@ -224,6 +229,7 @@ export const render: ViewRenderer = (container, ctx) => {
         ctx.toast.show(t('calendar.loadFailed', { error: (error as Error).message }));
       }
     } finally {
+      loadingState.clear();
       state.loading = false;
       if (state.pendingReload && !state.disposed) {
         state.pendingReload = false;
@@ -647,6 +653,17 @@ export const render: ViewRenderer = (container, ctx) => {
     root.remove();
   });
 
+  const tasksSnapshot = peekTasks(repository);
+  const notesSnapshot = peekNotes(repository);
+  const projectsSnapshot = peekProjects(repository);
+  if (tasksSnapshot !== null) state.tasks = tasksSnapshot;
+  if (notesSnapshot !== null) state.notes = notesSnapshot;
+  if (projectsSnapshot !== null) state.projects = projectsSnapshot;
+  if (tasksSnapshot !== null || notesSnapshot !== null || projectsSnapshot !== null) {
+    paint();
+  } else {
+    loadingState.show();
+  }
   void refresh();
 };
 

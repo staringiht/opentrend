@@ -10,6 +10,7 @@
 import { t } from '../i18n';
 import type { Project, Task } from '../model/types';
 import type { ViewRenderer } from './types';
+import { createLoadingState, peekProjects, peekTasks } from './loading';
 import {
   buildGanttDays,
   buildGanttGroups,
@@ -38,6 +39,7 @@ export const render: ViewRenderer = (container, ctx) => {
   const root = createDivIn(doc);
   root.className = 'tend-gantt-view';
   container.appendChild(root);
+  const loadingState = createLoadingState(root, doc);
 
   // ---- 工具栏 ----
   const toolbar = createDivIn(doc);
@@ -221,7 +223,10 @@ export const render: ViewRenderer = (container, ctx) => {
 
   const refresh = async (): Promise<void> => {
     const repository = ctx.plugin.repository;
-    if (typeof repository?.listTasks !== 'function') return;
+    if (typeof repository?.listTasks !== 'function') {
+      loadingState.clear();
+      return;
+    }
     if (state.loading) {
       state.pendingReload = true;
       return;
@@ -241,6 +246,7 @@ export const render: ViewRenderer = (container, ctx) => {
     } catch (error) {
       ctx.toast.show(t('gantt.loadFailed', { error: (error as Error).message }));
     } finally {
+      loadingState.clear();
       state.loading = false;
       if (state.pendingReload && !state.disposed) {
         state.pendingReload = false;
@@ -280,6 +286,11 @@ export const render: ViewRenderer = (container, ctx) => {
     root.remove();
   });
 
+  const tasksSnapshot = peekTasks(ctx.plugin.repository);
+  const projectsSnapshot = peekProjects(ctx.plugin.repository);
+  if (tasksSnapshot !== null) state.tasks = tasksSnapshot;
+  if (projectsSnapshot !== null) state.projects = projectsSnapshot;
   renderGantt();
+  if (tasksSnapshot === null && projectsSnapshot === null) loadingState.show();
   void refresh();
 };

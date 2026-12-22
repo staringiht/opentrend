@@ -12,6 +12,7 @@ import { t } from '../i18n';
 import type { Project, Quadrant, Task } from '../model/types';
 import { QUADRANTS } from '../model/types';
 import type { ViewRenderer } from './types';
+import { createLoadingState, peekProjects, peekTasks } from './loading';
 import {
   buildTableGroups,
   computeSubtaskProgress,
@@ -97,6 +98,7 @@ export const render: ViewRenderer = (container, ctx) => {
   const root = createDivIn(doc);
   root.className = 'tend-table-view';
   container.appendChild(root);
+  const loadingState = createLoadingState(root, doc);
 
   let activeCellEditor: { element: HTMLElement; close(): void } | null = null;
   function closeCellEditor(): void {
@@ -1542,7 +1544,10 @@ export const render: ViewRenderer = (container, ctx) => {
   // ---- 数据加载 ----
   const refresh = async (): Promise<void> => {
     const repository = ctx.plugin.repository;
-    if (typeof repository?.listTasks !== 'function') return;
+    if (typeof repository?.listTasks !== 'function') {
+      loadingState.clear();
+      return;
+    }
     if (state.loading) {
       state.pendingReload = true;
       return;
@@ -1563,6 +1568,7 @@ export const render: ViewRenderer = (container, ctx) => {
     } catch (error) {
       ctx.toast.show(t('table.loadFailed', { error: (error as Error).message }));
     } finally {
+      loadingState.clear();
       state.loading = false;
       if (state.pendingReload && !state.disposed) {
         state.pendingReload = false;
@@ -1614,8 +1620,13 @@ export const render: ViewRenderer = (container, ctx) => {
     root.remove();
   });
 
-  // 初始骨架：等真实数据回来再填行，不显示示例数据。
+  // 初始骨架：有同步快照先画第一帧；冷启动显示加载态，等真实数据回来再填行。
+  const tasksSnapshot = peekTasks(ctx.plugin.repository);
+  const projectsSnapshot = peekProjects(ctx.plugin.repository);
+  if (tasksSnapshot !== null) state.tasks = tasksSnapshot;
+  if (projectsSnapshot !== null) state.projects = projectsSnapshot;
   renderTable();
+  if (tasksSnapshot === null && projectsSnapshot === null) loadingState.show();
   void refresh();
 };
 

@@ -55,6 +55,8 @@ export interface FrontmatterStoreOptions {
   rootFolder: string;
   /** 时钟，测试可注入。 */
   now?: () => Date;
+  /** 某类实体的单文件缓存失效时通知上层（仓储自己的派生缓存用）。 */
+  onInvalidate?: (kind: EntityKind, path: string) => void;
 }
 
 /** 判断 frontmatter 是否属于某类实体。 */
@@ -66,21 +68,107 @@ export function isEntityKind(frontMatter: FrontMatterRecord, kind: EntityKind): 
 export class FrontmatterStore {
   private readonly port: VaultPort;
   private readonly now: () => Date;
+  private readonly onInvalidate?: (kind: EntityKind, path: string) => void;
   private rootFolder: string;
+  /** 每类实体按文件路径缓存读到的实体（null 表示文件存在但不是该分类）。 */
+  private readonly pathCaches = new Map<EntityKind, Map<string, StoredEntity | null>>();
+  /** 每类实体的列表缓存；失效时只丢弃受影响分类。 */
+  private readonly listCaches = new Map<EntityKind, StoredEntity[]>();
+  /** 被文件 / metadata 事件标脏、等待下轮 list() 重算的分类。 */
+  private readonly dirtyKinds = new Set<EntityKind>();
+  private readonly disposers: Array<() => void> = [];
 
   constructor(options: FrontmatterStoreOptions) {
     this.port = options.port;
     this.rootFolder = normalizePath(options.rootFolder || 'Tend');
     this.now = options.now ?? (() => new Date());
+    this.onInvalidate = options.onInvalidate;
+    this.disposers.push(
+      this.port.onFileEvent((event, path, oldPath) => {
+        if (event === 'rename' && oldPath) {
+          this.invalidatePath(oldPath);
+          this.invalidatePath(path);
+          return;
+        }
+        this.invalidatePath(path);
+      }),
+    );
+    this.disposers.push(
+      this.port.onMetadataChange((change) => {
+        this.invalidatePath(change.path);
+      }),
+    );
   }
 
   get root(): string {
     return this.rootFolder;
   }
 
-  /** 改根目录后，后续路径都按新目录算。 */
+  /** 改根目录后，后续路径都按新目录算；所有实体缓存清空。 */
   setRootFolder(root: string): void {
     this.rootFolder = normalizePath(root || 'Tend');
+    this.pathCaches.clear();
+    this.listCaches.clear();
+    this.dirtyKinds.clear();
+  }
+
+  /** 释放事件订阅（仓储 dispose 时调用）。 */
+  dispose(): void {
+    for (const off of this.disposers.splice(0)) {
+      try {
+        off();
+      } catch {
+        // 宿主已经卸载时取消订阅可能抛错，忽略。
+      }
+    }
+  }
+
+  /** 同步取出某类实体的缓存列表；未加载或已标脏时返回 null。 */
+  peekList(kind: EntityKind): StoredEntity[] | null {
+    if (this.dirtyKinds.has(kind)) return null;
+    const cached = this.listCaches.get(kind);
+    return cached ? cached.map(cloneEntity) : null;
+  }
+
+  private pathCache(kind: EntityKind): Map<string, StoredEntity | null> {
+    let cache = this.pathCaches.get(kind);
+    if (!cache) {
+      cache = new Map();
+      this.pathCaches.set(kind, cache);
+    }
+    return cache;
+  }
+
+  private kindForPath(path: string): EntityKind | null {
+    const normalized = normalizePath(path);
+    if (!normalized || !isMarkdownPath(normalized)) return null;
+    for (const kind of Object.keys(ENTITY_FOLDERS) as EntityKind[]) {
+      const folder = this.folderFor(kind);
+      if (!normalized.startsWith(`${folder}/`)) continue;
+      const rest = normalized.slice(folder.length + 1);
+      if (rest.includes('/')) continue;
+      return kind;
+    }
+    return null;
+  }
+
+  private markKindDirty(kind: EntityKind): void {
+    this.dirtyKinds.add(kind);
+    this.listCaches.delete(kind);
+  }
+
+  private invalidatePath(path: string): void {
+    const normalized = normalizePath(path);
+    const kind = this.kindForPath(normalized);
+    if (!kind) return;
+    this.invalidateKindPath(kind, normalized);
+  }
+
+  private invalidateKindPath(kind: EntityKind, path: string): void {
+    const normalized = normalizePath(path);
+    this.pathCache(kind).delete(normalized);
+    this.markKindDirty(kind);
+    this.onInvalidate?.(kind, normalized);
   }
 
   /** 某类实体的目录。 */
@@ -101,24 +189,50 @@ export class FrontmatterStore {
 
   /** 读取一条实体；frontmatter 里没有对应 `tend` 标记时返回 null。 */
   async read(kind: EntityKind, path: string): Promise<StoredEntity | null> {
-    if (!this.port.exists(path)) return null;
-    const frontMatter = await this.port.readFrontMatter(path);
-    if (!isEntityKind(frontMatter, kind)) return null;
-    return {
-      filePath: path,
-      name: fileStem(path),
-      frontMatter,
+    const entity = await this.readEntity(kind, path);
+    return entity ? cloneEntity(entity) : null;
+  }
+
+  private async readEntity(kind: EntityKind, path: string): Promise<StoredEntity | null> {
+    const normalized = normalizePath(path);
+    const cache = this.pathCache(kind);
+    if (cache.has(normalized)) {
+      const cached = cache.get(normalized) ?? null;
+      return cached ? cloneEntity(cached) : null;
+    }
+    if (!this.port.exists(normalized)) return null;
+    const frontMatter = await this.port.readFrontMatter(normalized);
+    if (!isEntityKind(frontMatter, kind)) {
+      cache.set(normalized, null);
+      return null;
+    }
+    const entity: StoredEntity = {
+      filePath: normalized,
+      name: fileStem(normalized),
+      frontMatter: cloneFrontMatter(frontMatter),
     };
+    cache.set(normalized, entity);
+    return cloneEntity(entity);
   }
 
   /** 列出某类实体（跳过标记不符的文件）。 */
   async list(kind: EntityKind): Promise<StoredEntity[]> {
+    const cached = this.listCaches.get(kind);
+    if (cached && !this.dirtyKinds.has(kind)) return cached.map(cloneEntity);
+    const paths = await this.listCandidatePaths(kind);
+    const pathSet = new Set(paths);
+    const cache = this.pathCache(kind);
+    for (const cachedPath of [...cache.keys()]) {
+      if (!pathSet.has(cachedPath)) cache.delete(cachedPath);
+    }
     const result: StoredEntity[] = [];
-    for (const path of await this.listCandidatePaths(kind)) {
-      const entity = await this.read(kind, path);
+    for (const path of paths) {
+      const entity = await this.readEntity(kind, path);
       if (entity) result.push(entity);
     }
-    return result;
+    this.listCaches.set(kind, result);
+    this.dirtyKinds.delete(kind);
+    return result.map(cloneEntity);
   }
 
   /**
@@ -183,6 +297,7 @@ export class FrontmatterStore {
     };
     const content = `${renderFrontMatter(frontMatter)}${body ? `\n${body.replace(/^\n+/, '')}` : ''}`;
     await this.port.write(path, content.endsWith('\n') ? content : `${content}\n`);
+    this.invalidateKindPath(kind, path);
     return { filePath: path, name: fileStem(path), frontMatter };
   }
 
@@ -204,6 +319,7 @@ export class FrontmatterStore {
       frontMatter.updated = stamp;
     });
     const frontMatter = await this.port.readFrontMatter(path);
+    this.invalidateKindPath(kind, path);
     return { filePath: path, name: fileStem(path), frontMatter };
   }
 
@@ -215,7 +331,6 @@ export class FrontmatterStore {
    * 绝不返回 true、也不让上层 emit 删除成功或 toast 成功。
    */
   async remove(kind: EntityKind, path: string): Promise<boolean> {
-    void kind;
     if (!this.port.exists(path)) return false;
     try {
       await this.port.trash(path);
@@ -226,6 +341,7 @@ export class FrontmatterStore {
     if (this.port.exists(path)) {
       throw new Error('无法移入回收站：文件仍在库中');
     }
+    this.invalidateKindPath(kind, path);
     return true;
   }
 
@@ -273,6 +389,22 @@ export class FrontmatterStore {
   recurrencePath(title: string): string {
     return this.resolvePath('recurrence', title);
   }
+}
+
+function cloneFrontMatter(frontMatter: FrontMatterRecord): FrontMatterRecord {
+  const result: FrontMatterRecord = {};
+  for (const [key, value] of Object.entries(frontMatter)) {
+    result[key] = Array.isArray(value) ? Array.from<unknown>(value) : value;
+  }
+  return result;
+}
+
+function cloneEntity(entity: StoredEntity): StoredEntity {
+  return {
+    filePath: entity.filePath,
+    name: entity.name,
+    frontMatter: cloneFrontMatter(entity.frontMatter),
+  };
 }
 
 function fileStem(path: string): string {

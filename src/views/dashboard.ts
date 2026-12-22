@@ -11,6 +11,7 @@
 import { setIcon, setIconText, createDivIn, createElIn, createSpanIn } from '../ui/dom';
 import { t } from '../i18n';
 import type { ViewRenderer } from './types';
+import { createLoadingState, peekNotes, peekProjects, peekTasks } from './loading';
 import type { ModalHandle } from '../ui/modal';
 import type { TodoListId } from '../model/smartList';
 import type { Note, Project, Quadrant, Task } from '../model/types';
@@ -116,6 +117,7 @@ export const render: ViewRenderer = (container, ctx) => {
   const root = createDivIn(doc);
   root.className = 'tend-home home';
   container.appendChild(root);
+  const loadingState = createLoadingState(root, doc);
 
   // ---- 自绘悬停浮层：跟随皮肤变量，固定在当前项旁边，不挡正在看的项 ----
   const tooltip = createDivIn(doc);
@@ -1184,6 +1186,7 @@ export const render: ViewRenderer = (container, ctx) => {
     const repository = ctx.plugin.repository;
     // 极端情况（宿主替换了数据源）下不能让首页崩掉
     if (typeof repository?.listNotes !== 'function' || typeof repository.listTasks !== 'function') {
+      loadingState.clear();
       return;
     }
     try {
@@ -1207,6 +1210,8 @@ export const render: ViewRenderer = (container, ctx) => {
       }
     } catch (error) {
       ctx.toast.show(t('home.loadFailed', { error: (error as Error).message }));
+    } finally {
+      loadingState.clear();
     }
   };
 
@@ -1580,9 +1585,17 @@ export const render: ViewRenderer = (container, ctx) => {
     root.remove();
   });
 
+  const tasksSnapshot = peekTasks(ctx.plugin.repository);
+  const notesSnapshot = peekNotes(ctx.plugin.repository);
+  const projectsSnapshot = peekProjects(ctx.plugin.repository);
+  if (tasksSnapshot !== null) state.tasks = tasksSnapshot;
+  if (notesSnapshot !== null) state.notes = notesSnapshot;
+  if (projectsSnapshot !== null) state.projects = projectsSnapshot;
   paintAll();
+  if (tasksSnapshot === null && notesSnapshot === null && projectsSnapshot === null) {
+    loadingState.show();
+  }
   void refresh();
-
 };
 
 interface ProgressBox {

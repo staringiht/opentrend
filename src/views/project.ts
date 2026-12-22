@@ -78,6 +78,7 @@ import { t } from '../i18n';
 import { createDatePicker, type DatePickerHandle } from '../ui/datePicker';
 import { appendIcon, setIcon, setIconText, createDivIn, createElIn, createSpanIn } from '../ui/dom';
 import type { ViewContext, ViewRenderer } from './types';
+import { createLoadingState, peekGoals, peekProjects, peekTasks } from './loading';
 
 /** 三个 Tab（F-79）。 */
 type ProjectTab = 'tasks' | 'goals' | 'info';
@@ -234,6 +235,7 @@ export const render: ViewRenderer = (container, ctx) => {
   const root = createDivIn(doc);
   root.className = 'tend-project';
   container.appendChild(root);
+  const loadingState = createLoadingState(root, doc);
 
   // 任务表抽屉的 aria-controls 需要一个文档内唯一 id（项目 id 带斜杠，不能直接用）。
   let taskTableSeq = 0;
@@ -376,7 +378,10 @@ export const render: ViewRenderer = (container, ctx) => {
 
   const refresh = async (): Promise<void> => {
     const repo = repository();
-    if (!repo) return;
+    if (!repo) {
+      loadingState.clear();
+      return;
+    }
     if (state.loading) {
       state.pendingReload = true;
       return;
@@ -405,6 +410,7 @@ export const render: ViewRenderer = (container, ctx) => {
     } catch (error) {
       if (!state.disposed) toast(t('proj.loadFailed', { error: (error as Error).message }));
     } finally {
+      loadingState.clear();
       state.loading = false;
       if (state.pendingReload && !state.disposed) {
         state.pendingReload = false;
@@ -2741,7 +2747,19 @@ export const render: ViewRenderer = (container, ctx) => {
     root.remove();
   });
 
+  const repo = repository();
+  const projectsSnapshot = peekProjects(repo ?? undefined);
+  const tasksSnapshot = peekTasks(repo ?? undefined);
+  const goalsSnapshot = peekGoals(repo ?? undefined);
+  if (projectsSnapshot !== null) state.projects = projectsSnapshot;
+  if (tasksSnapshot !== null) state.tasks = tasksSnapshot;
+  if (goalsSnapshot !== null) state.goals = goalsSnapshot;
   setSidebar(true);
+  if (projectsSnapshot !== null || tasksSnapshot !== null || goalsSnapshot !== null) {
+    paint();
+  } else {
+    loadingState.show();
+  }
   void refresh();
 };
 

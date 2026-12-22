@@ -204,6 +204,7 @@ export const zhTW: Record<MessageKey, string> = {
   "common.back": "返回",
   "common.clear": "清除",
   "common.all": "全部",
+  "common.loading": "載入中…",
   "home.aria.greeting": "問候",
   "home.metric.month": "本月",
   "home.metric.year": "本年",

@@ -24,9 +24,10 @@ import {
 } from './taskLine';
 import { StorageDisposedError } from './lifecycle';
 import { scanTaskLines } from './scan';
-import type { VaultPort, VaultUnsubscribe } from './vaultPort';
+import type { VaultFileInfo, VaultPort, VaultUnsubscribe } from './vaultPort';
 import { isMarkdownPath, normalizePath as normalizeVaultPath } from './vaultPort';
 import { isPathInScanScope, normalizeScanRules } from './scanScope';
+import type { IndexCacheData, IndexCacheFileEntry } from './indexCache';
 
 /** 冲突原因。 */
 export type TaskConflictReason =
@@ -140,6 +141,8 @@ export interface VaultIndexOptions {
   scanInclude?: readonly string[];
   /** 扫描排除路径；始终从结果里去掉。 */
   scanExclude?: readonly string[];
+  /** 温缓存内容变脏（增量更新 / 完整扫描结束）时通知仓储落盘。 */
+  onCacheDirty?: () => void;
 }
 
 /** 根据解析结果生成稳定的任务 id。 */
@@ -284,19 +287,38 @@ function taskLinesFromContent(content: string): number[] {
   return scanTaskLines(content).map((item) => item.line);
 }
 
+/** 每轮全量建索引时最多同时读取 / 解析的文件数（8–16 之间）。 */
+const BUILD_CONCURRENCY = 12;
+
+export interface FileSignature {
+  mtime: number;
+  size: number;
+}
+
+interface FileMeta extends FileSignature {
+  path: string;
+}
+
+function normalizeSize(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
 export class VaultIndex {
   private readonly port: VaultPort;
   private readonly onChange?: (change: TaskIndexChange) => void;
   private readonly now: () => Date;
   private readonly undoLimit: number;
   private readonly onScanProgress?: () => void;
+  private readonly onCacheDirty?: () => void;
   private scanInclude: string[];
   private scanExclude: string[];
 
   readonly rootFolder: string;
 
-  private readonly tasks = new Map<string, Task>();
-  private readonly idsByPath = new Map<string, Set<string>>();
+  private tasks = new Map<string, Task>();
+  private idsByPath = new Map<string, Set<string>>();
+  /** 每个文件最近一次成功索引 / 温缓存水合时的 (mtime, size) 签名。 */
+  private fileStats = new Map<string, FileSignature>();
   private readonly undoStack: UndoEntry[] = [];
   private readonly disposers: VaultUnsubscribe[] = [];
   /**
@@ -337,13 +359,17 @@ export class VaultIndex {
    *   - 插件自己写回 / 撤销成功后刷新 baseline；
    *   - 冲突被拒时不改 baseline，用户重试仍按原快照判定。
    */
-  private readonly baselines = new Map<string, string>();
+  private baselines = new Map<string, string>();
   /**
    * 删行导致后续任务改 id 后，旧 id → 新 id 的兼容别名。
    * 视图手里的任务快照可能仍持有旧 id；写回时优先按当前 id 精确匹配，
    * 找不到再走别名，避免同文件删行后后续操作报 line-moved。
    */
-  private readonly idAliases = new Map<string, string>();
+  private idAliases = new Map<string, string>();
+  /** 是否已经有一份可同步展示的内存快照（完整扫描或温缓存水合）。 */
+  private hasSnapshotFlag = false;
+  private cacheDirty = false;
+  private cacheVersionCounter = 0;
 
   constructor(options: VaultIndexOptions) {
     this.port = options.port;
@@ -352,6 +378,7 @@ export class VaultIndex {
     this.now = options.now ?? (() => new Date());
     this.undoLimit = Math.max(1, options.undoLimit ?? 20);
     this.onScanProgress = options.onScanProgress;
+    this.onCacheDirty = options.onCacheDirty;
     this.scanInclude = normalizeScanRules(options.scanInclude ?? []);
     this.scanExclude = normalizeScanRules(options.scanExclude ?? []);
   }
@@ -360,6 +387,12 @@ export class VaultIndex {
   setScanRules(include: readonly string[], exclude: readonly string[]): void {
     this.scanInclude = normalizeScanRules(include);
     this.scanExclude = normalizeScanRules(exclude);
+    // 被新规则排除的文件不再保留签名；新纳入的文件没有签名，会在下一轮
+    // build() 里重新读取。仍被包含的未变更文件继续复用。
+    for (const path of [...this.fileStats.keys()]) {
+      if (!this.isScanned(path)) this.fileStats.delete(path);
+    }
+    this.markCacheDirty();
   }
 
   /** 文件是否在索引范围内。 */
@@ -374,40 +407,199 @@ export class VaultIndex {
    * 读到了可信正文。为 false 时调用方不能把当前内存快照当成「整库真相」放行
    * 首次出示 / 写回，必须等文件事件或直读成功后再建一轮。
    */
+  /** 收集本轮要扫描的文件清单（快照 + 目录直列并集），每个文件带签名。 */
+  private async collectFiles(): Promise<Map<string, FileMeta>> {
+    // 打开库时 `vault.getMarkdownFiles()` 可能还没包含磁盘上已有的文件
+    //（正式窗口漏过中文名 `每日站会.md`）。有目录直列能力时取并集，递归
+    // 走完 Tend 根，保证子目录里的任务也进入这一轮建索引。
+    const files = new Map<string, FileMeta>();
+    const addFile = (file: VaultFileInfo): void => {
+      if (!isMarkdownPath(file.path) || !this.isScanned(file.path)) return;
+      files.set(file.path, {
+        path: file.path,
+        mtime: file.mtime,
+        size: normalizeSize(file.size),
+      });
+    };
+    for (const file of this.port.listMarkdownFiles()) addFile(file);
+    if (typeof this.port.listMarkdownFilesInFolder === 'function') {
+      try {
+        const listed = await this.port.listMarkdownFilesInFolder(this.rootFolder);
+        for (const file of listed) addFile(file);
+      } catch {
+        // 目录列举失败时保留快照结果；调用方仍能按已有列表工作。
+      }
+    }
+    return files;
+  }
+
+  /** 当前磁盘文件清单与最近一次 build 的完整快照是否路径、签名都一致。 */
+  async matchesCurrentFiles(): Promise<boolean> {
+    const files = await this.collectFiles();
+    if (files.size !== this.fileStats.size) return false;
+    for (const [path, file] of files) {
+      const stat = this.fileStats.get(path);
+      if (!stat) return false;
+      if (stat.mtime !== file.mtime || stat.size !== file.size) return false;
+    }
+    return true;
+  }
+
+  /**
+   * 全量建索引。插件 onload 与测试用。
+   *
+   * 增量 + 原子替换：不在开头清空内存索引，而是先基于上一轮快照构建局部
+   * staging maps；签名 (mtime, size) 未变化的文件直接复用旧任务，不读盘；
+   * 读取完成后一次性同步换入，因此 build 期间 peekTasks() / list() 始终看到
+   * 一份完整一致的旧快照或新快照，不会闪成 0。
+   *
+   * 返回这一轮是否**完整**：文件清单（快照 + 递归目录直列）里的每个路径都真的
+   * 读到了可信正文。为 false 时调用方不能把当前内存快照当成「整库真相」放行
+   * 首次出示 / 写回，必须等文件事件或直读成功后再建一轮。
+   */
   async build(): Promise<boolean> {
-    this.tasks.clear();
-    this.idsByPath.clear();
-    this.baselines.clear();
-    this.idAliases.clear();
     this.suppressEvents = true;
     let complete = true;
+    const nextTasks = new Map<string, Task>();
+    const nextIdsByPath = new Map<string, Set<string>>();
+    const nextFileStats = new Map<string, FileSignature>();
+    const nextBaselines = new Map<string, string>();
     try {
-      // 打开库时 `vault.getMarkdownFiles()` 可能还没包含磁盘上已有的文件
-      //（正式窗口漏过中文名 `每日站会.md`）。有目录直列能力时取并集，递归
-      // 走完 Tend 根，保证子目录里的任务也进入这一轮建索引。
-      const files = new Map<string, { path: string; mtime: number }>();
-      for (const file of this.port.listMarkdownFiles()) {
-        if (isMarkdownPath(file.path) && this.isScanned(file.path)) files.set(file.path, file);
-      }
-      if (typeof this.port.listMarkdownFilesInFolder === 'function') {
-        try {
-          const listed = await this.port.listMarkdownFilesInFolder(this.rootFolder);
-          for (const file of listed) {
-            if (isMarkdownPath(file.path) && this.isScanned(file.path)) files.set(file.path, file);
-          }
-        } catch {
-          // 目录列举失败时保留快照结果；调用方仍能按已有列表工作。
+      const files = await this.collectFiles();
+      // 有界并发 worker 池：并发读取 / 解析，同时限制在合理上限内，
+      // 避免一次性打满文件句柄或让大型 vault 占满主线程。
+      const entries = [...files.values()];
+      let cursor = 0;
+      const worker = async (): Promise<void> => {
+        while (cursor < entries.length) {
+          const file = entries[cursor];
+          cursor++;
+          if (!file) break;
+          const indexed = await this.indexFileIntoStaging(file, {
+            tasks: nextTasks,
+            idsByPath: nextIdsByPath,
+            fileStats: nextFileStats,
+            baselines: nextBaselines,
+          });
+          if (!indexed) complete = false;
         }
+      };
+      const workers = Math.min(BUILD_CONCURRENCY, entries.length);
+      await Promise.all(Array.from({ length: workers }, () => worker()));
+
+      // 保留仍指向现存任务的旧 id 别名（供视图手里的旧任务快照写回）。
+      const nextIdAliases = new Map<string, string>();
+      for (const [alias, target] of this.idAliases) {
+        if (nextTasks.has(target)) nextIdAliases.set(alias, target);
       }
-      for (const file of files.values()) {
-        const indexed = await this.indexFile(file.path);
-        if (!indexed) complete = false;
-      }
+
+      // 原子换入：同一个同步块里替换全部引用，外部不会看到半成品。
+      this.tasks = nextTasks;
+      this.idsByPath = nextIdsByPath;
+      this.fileStats = nextFileStats;
+      this.idAliases = nextIdAliases;
+      this.baselines = nextBaselines;
+      this.hasSnapshotFlag = true;
+      if (complete) this.markCacheDirty();
     } finally {
       this.suppressEvents = false;
       this.onScanProgress?.();
     }
     return complete;
+  }
+
+  private async indexFileIntoStaging(
+    file: FileMeta,
+    staging: {
+      tasks: Map<string, Task>;
+      idsByPath: Map<string, Set<string>>;
+      fileStats: Map<string, FileSignature>;
+      baselines: Map<string, string>;
+    },
+  ): Promise<boolean> {
+    const path = file.path;
+    const prevStat = this.fileStats.get(path);
+    const prevIds = this.idsByPath.get(path);
+    const hasUsableStat = Boolean(prevStat && (prevStat.mtime > 0 || prevStat.size > 0));
+    if (
+      prevStat &&
+      prevIds &&
+      hasUsableStat &&
+      prevStat.mtime === file.mtime &&
+      prevStat.size === file.size
+    ) {
+      const ids = new Set<string>();
+      for (const id of prevIds) {
+        const task = this.tasks.get(id);
+        if (!task) continue;
+        staging.tasks.set(id, task);
+        staging.baselines.set(id, this.baselines.get(id) ?? task.raw);
+        ids.add(id);
+      }
+      staging.idsByPath.set(path, ids);
+      staging.fileStats.set(path, { mtime: prevStat.mtime, size: prevStat.size });
+      return true;
+    }
+
+    const read = await this.readForIndex(path, file);
+    if (!read) {
+      // 暂时读不到：保留旧任务用于展示，但不记录签名，下一轮必须重新读取。
+      if (prevIds) {
+        const ids = new Set<string>();
+        for (const id of prevIds) {
+          const task = this.tasks.get(id);
+          if (!task) continue;
+          staging.tasks.set(id, task);
+          staging.baselines.set(id, this.baselines.get(id) ?? task.raw);
+          ids.add(id);
+        }
+        staging.idsByPath.set(path, ids);
+      }
+      return false;
+    }
+
+    const next = this.parseTasksFromContent(path, read.content, read.mtime);
+    const ids = new Set<string>();
+    for (const [id, task] of next) {
+      staging.tasks.set(id, task);
+      staging.baselines.set(
+        id,
+        this.tasks.has(id) && this.baselines.has(id)
+          ? (this.baselines.get(id) ?? task.raw)
+          : task.raw,
+      );
+      ids.add(id);
+    }
+    staging.idsByPath.set(path, ids);
+    staging.fileStats.set(path, { mtime: read.mtime, size: read.size });
+    return true;
+  }
+
+  private parseTasksFromContent(path: string, content: string, mtime: number): Map<string, Task> {
+    const metadata = this.port.getMetadata(path);
+    const metadataLines = taskLinesFromMetadata(metadata);
+    // 空数组不代表「这个文件没有任务」：未 resolved 时它只是还没解析，而官方宿主
+    // 证明 resolved 之后也可能先给空数组。只有拿到**非空**行号表才采信 metadata，
+    // 否则退回内容扫描（正文已经读了，结果确定且便宜），避免把整库扫成 0。
+    const lines =
+      metadataLines !== null && metadataLines.length > 0
+        ? metadataLines
+        : taskLinesFromContent(content);
+    // 一次拆行按下标取：任务行号是升序的，逐条 `lineAt` 会退化成 O(任务数 × 行数)。
+    const contentLines = splitContentLines(content);
+    const next = new Map<string, Task>();
+    for (const line of lines) {
+      const raw = contentLines[line];
+      if (raw === undefined) continue;
+      // 解析一次同时拿到 isTask 与字段：`isTaskLine` 内部也是 parse，先判再解析等于白解析一遍。
+      const parsed = parseTaskLine(raw);
+      if (!parsed.isTask) continue;
+      const task = toTask(path, line, parsed, mtime);
+      // 同一文件内 id 冲突（重复块引用）时退化为行号 id
+      if (next.has(task.id)) task.id = `${path}#L${line + 1}`;
+      next.set(task.id, task);
+    }
+    return next;
   }
 
   /** 注册增量监听：vault modify/create/delete/rename + metadataCache changed。 */
@@ -481,6 +673,86 @@ export class VaultIndex {
     return this.baselines.get(task.id) ?? task.raw;
   }
 
+  /** 是否已有可同步展示的快照。 */
+  hasSnapshot(): boolean {
+    return this.hasSnapshotFlag;
+  }
+
+  /** 同步快照：有快照时返回当前任务列表，否则返回 null。 */
+  peekTasks(): Task[] | null {
+    return this.hasSnapshotFlag ? this.list() : null;
+  }
+
+  /** 温缓存是否还有未落盘的变更。 */
+  isCacheDirty(): boolean {
+    return this.cacheDirty;
+  }
+
+  /** 当前缓存版本号（异步落盘期间若有新变更，可据此避免误清 dirty）。 */
+  cacheVersion(): number {
+    return this.cacheVersionCounter;
+  }
+
+  markCacheClean(version: number): void {
+    if (this.cacheVersionCounter === version) this.cacheDirty = false;
+  }
+
+  private markCacheDirty(): void {
+    this.cacheDirty = true;
+    this.cacheVersionCounter += 1;
+    this.onCacheDirty?.();
+  }
+
+  /**
+   * 用温缓存数据水合内存快照：只建立展示用的任务 / 签名映射，不读取文件。
+   * 是否完整扫描仍由调用方（仓储）单独用 `scanComplete` 控制。
+   */
+  hydrateFromCache(data: IndexCacheData): void {
+    const nextTasks = new Map<string, Task>();
+    const nextIdsByPath = new Map<string, Set<string>>();
+    const nextFileStats = new Map<string, FileSignature>();
+    const nextBaselines = new Map<string, string>();
+    for (const [rawPath, entry] of Object.entries(data.files)) {
+      const path = normalizeVaultPath(rawPath);
+      if (path !== rawPath || !isMarkdownPath(path) || !this.isScanned(path)) continue;
+      const ids = new Set<string>();
+      for (const task of entry.tasks) {
+        nextTasks.set(task.id, task);
+        nextBaselines.set(task.id, task.raw);
+        ids.add(task.id);
+      }
+      nextIdsByPath.set(path, ids);
+      nextFileStats.set(path, { mtime: entry.mtime, size: entry.size });
+    }
+    this.tasks = nextTasks;
+    this.idsByPath = nextIdsByPath;
+    this.fileStats = nextFileStats;
+    this.baselines = nextBaselines;
+    this.idAliases = new Map();
+    this.hasSnapshotFlag = true;
+  }
+
+  /** 导出当前内存索引的温缓存快照（只包含最近一次成功索引的文件签名）。 */
+  cacheSnapshot(): Record<string, IndexCacheFileEntry> {
+    const files: Record<string, IndexCacheFileEntry> = {};
+    const paths = [...this.fileStats.keys()].sort((a, b) => a.localeCompare(b));
+    for (const path of paths) {
+      const stat = this.fileStats.get(path);
+      if (!stat) continue;
+      const ids = this.idsByPath.get(path);
+      const tasks: Task[] = [];
+      if (ids) {
+        for (const id of ids) {
+          const task = this.tasks.get(id);
+          if (task) tasks.push(task);
+        }
+        tasks.sort((a, b) => a.line - b.line);
+      }
+      files[path] = { mtime: stat.mtime, size: stat.size, tasks };
+    }
+    return files;
+  }
+
   /** 列出当前索引中的任务（按路径、行号排序）。 */
   list(): Task[] {
     const tasks = [...this.tasks.values()].sort(
@@ -546,9 +818,17 @@ export class VaultIndex {
     await this.queue;
   }
 
-  private fileMtime(path: string): number {
+  private fileInfo(path: string): FileSignature {
     const found = this.port.listMarkdownFiles().find((file) => file.path === path);
-    return found?.mtime ?? 0;
+    return {
+      mtime: found?.mtime ?? 0,
+      size: normalizeSize(found?.size),
+    };
+  }
+
+  /** 单文件增量更新（watch / 写回刷新）回退用；全量 build 走收集好的元数据。 */
+  private fileMtime(path: string): number {
+    return this.fileInfo(path).mtime;
   }
 
   /**
@@ -559,7 +839,7 @@ export class VaultIndex {
    * 返回空串、适配器直读也失败。调用方（`build()` / `whenTaskScanSettled()`）
    * 必须据此判定这一轮扫描不完整。
    */
-  private async indexFile(path: string): Promise<boolean> {
+  private async indexFile(path: string, meta?: FileMeta): Promise<boolean> {
     // 排除 / 不在包含范围内：立刻清掉这个文件的索引，且不从磁盘读任务行。
     // 返回 true 表示「这个文件已被规则有意跳过」，不算扫描不完整。
     if (!this.isScanned(path)) {
@@ -568,35 +848,12 @@ export class VaultIndex {
       return true;
     }
     try {
-      const read = await this.readForIndex(path);
+      const read = await this.readForIndex(path, meta);
       if (!read) return false;
-      const { content, mtime } = read;
-      const metadata = this.port.getMetadata(path);
-      const metadataLines = taskLinesFromMetadata(metadata);
-      // 空数组不代表「这个文件没有任务」：未 resolved 时它只是还没解析，而官方宿主
-      // 证明 resolved 之后也可能先给空数组。只有拿到**非空**行号表才采信 metadata，
-      // 否则退回内容扫描（正文已经读了，结果确定且便宜），避免把整库扫成 0。
-      const lines =
-        metadataLines !== null && metadataLines.length > 0
-          ? metadataLines
-          : taskLinesFromContent(content);
-      // 一次拆行按下标取：任务行号是升序的，逐条 `lineAt` 会退化成 O(任务数 × 行数)。
-      const contentLines = splitContentLines(content);
-      const next = new Map<string, Task>();
-
-      for (const line of lines) {
-        const raw = contentLines[line];
-        if (raw === undefined) continue;
-        // 解析一次同时拿到 isTask 与字段：`isTaskLine` 内部也是 parse，先判再解析等于白解析一遍。
-        const parsed = parseTaskLine(raw);
-        if (!parsed.isTask) continue;
-        const task = toTask(path, line, parsed, mtime);
-        // 同一文件内 id 冲突（重复块引用）时退化为行号 id
-        if (next.has(task.id)) task.id = `${path}#L${line + 1}`;
-        next.set(task.id, task);
-      }
-
+      const next = this.parseTasksFromContent(path, read.content, read.mtime);
       this.replaceFileTasks(path, next);
+      this.fileStats.set(path, { mtime: read.mtime, size: read.size });
+      this.markCacheDirty();
       return true;
     } finally {
       this.onScanProgress?.();
@@ -615,7 +872,8 @@ export class VaultIndex {
    */
   private async readForIndex(
     path: string,
-  ): Promise<{ content: string; mtime: number } | null> {
+    meta?: FileMeta,
+  ): Promise<{ content: string; mtime: number; size: number } | null> {
     let content: string | null = null;
     try {
       // 即使 `exists()` 为 false 也先试一次：部分端口（测试替身 / 第三方实现）
@@ -625,8 +883,11 @@ export class VaultIndex {
       content = null;
     }
     // 非空正文已经可信，不必再为每个文件多打一次 adapter.stat。
+    // 全量 build 已把文件清单映射成 path -> { mtime, size }，直接用元数据；
+    // 只有单文件增量更新（watch / 写回刷新）才回退逐文件查找清单。
     if (content !== null && content.length > 0) {
-      return { content, mtime: this.fileMtime(path) };
+      const signature = meta ?? this.fileInfo(path);
+      return { content, mtime: signature.mtime, size: signature.size };
     }
 
     let diskStat: { size: number; mtime: number } | null = null;
@@ -655,7 +916,12 @@ export class VaultIndex {
     if (content === null) return null;
     // 直读也给出空串、但 stat 明说文件有内容：仍视为读取失败，不能当成 0 任务。
     if (content.length === 0 && (diskStat?.size ?? 0) > 0) return null;
-    return { content, mtime: diskStat?.mtime ?? this.fileMtime(path) };
+    const signature = meta ?? this.fileInfo(path);
+    return {
+      content,
+      mtime: diskStat?.mtime ?? signature.mtime,
+      size: diskStat?.size ?? signature.size,
+    };
   }
 
   /**
@@ -702,13 +968,17 @@ export class VaultIndex {
 
   private dropFile(path: string): void {
     const ids = this.idsByPath.get(path);
-    if (!ids) return;
-    for (const id of ids) {
-      this.tasks.delete(id);
-      this.baselines.delete(id);
-      this.onChange?.({ type: 'delete', taskId: id });
+    const hadStat = this.fileStats.has(path);
+    if (ids) {
+      for (const id of ids) {
+        this.tasks.delete(id);
+        this.baselines.delete(id);
+        this.onChange?.({ type: 'delete', taskId: id });
+      }
     }
     this.idsByPath.delete(path);
+    this.fileStats.delete(path);
+    if (ids || hadStat) this.markCacheDirty();
   }
 
   private async renameFile(oldPath: string, newPath: string): Promise<void> {
@@ -972,6 +1242,7 @@ export class VaultIndex {
       if (!this.idsByPath.has(target)) this.idsByPath.set(target, new Set());
       this.idsByPath.get(target)!.add(moved.id);
     }
+    this.markCacheDirty();
 
     this.pushUndo({
       taskId: moved.id,
@@ -1066,6 +1337,7 @@ export class VaultIndex {
     this.baselines.delete(task.id);
     this.idsByPath.get(task.filePath)?.delete(task.id);
     this.shiftTasksAfterLineRemoval(task.filePath, located.line);
+    this.markCacheDirty();
     this.onChange?.({ type: 'delete', taskId: id });
   }
 
@@ -1099,6 +1371,7 @@ export class VaultIndex {
         this.idAliases.set(oldId, nextId);
       }
     }
+    this.markCacheDirty();
   }
 
   /** 追加一行任务到指定文件（文件不存在时创建）。 */
@@ -1128,6 +1401,7 @@ export class VaultIndex {
         this.idsByPath.get(filePath)?.add(task.id);
         this.onChange?.({ type: 'create', taskId: task.id });
       }
+      this.markCacheDirty();
       return task;
     });
   }
@@ -1151,9 +1425,11 @@ export class VaultIndex {
         this.idAliases.set(previous.id, next.id);
         this.onChange?.({ type: 'update', taskId: next.id });
       }
+      this.markCacheDirty();
       return next;
     }
     this.tasks.set(previous.id, { ...next, id: previous.id });
+    this.markCacheDirty();
     return this.tasks.get(previous.id)!;
   }
 

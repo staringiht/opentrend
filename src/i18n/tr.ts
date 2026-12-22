@@ -204,6 +204,7 @@ export const tr: Record<MessageKey, string> = {
   "common.back": "Geri",
   "common.clear": "Temizle",
   "common.all": "Tümü",
+  "common.loading": "Yükleniyor…",
   "home.aria.greeting": "Selamlama",
   "home.metric.month": "Bu ay",
   "home.metric.year": "Bu yıl",

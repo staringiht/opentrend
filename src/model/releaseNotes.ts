@@ -21,6 +21,7 @@ export interface ReleaseNotesGroupSpec {
 
 /** 版本分组（从新到旧）与每组条目数。 */
 export const RELEASE_NOTES_GROUPS: readonly ReleaseNotesGroupSpec[] = [
+  { version: '0.7.4', count: 3 },
   { version: '0.7.3', count: 2 },
   { version: '0.7.2', count: 3 },
   { version: '0.7.1', count: 4 },
@@ -42,6 +43,9 @@ export const RELEASE_NOTES_ITEM_COUNT = RELEASE_NOTES_GROUPS.reduce(
 /** 12 种语言的更新日志条目，顺序与 `RELEASE_NOTES_GROUPS` 完全对应。 */
 export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
   zh: [
+    '启动与加载性能提升：任务索引并发构建、未变文件增量复用，重启后立即应用已保存的扫描规则',
+    '新增插件目录本地温缓存（index-cache.json）：冷启动先用缓存快照秒开首帧，再后台校验文件变化；缓存仅用于展示，写回仍等待完整扫描',
+    '修复打开视图时的空白屏：有同步快照时立即绘制首帧，冷启动则显示本地化加载提示，加载完成或失败后自动清除',
     '最低 Obsidian 版本提升至 1.6.6，与 FileManager.trashFile 的要求一致，消除社区 Scorecard 兼容性风险',
     '移除一处多余的类型断言，完成代码规范清理',
     '四象限标题新增最小化 / 最大化按钮：折叠后只保留标题行，仍可将任务拖入该象限',
@@ -66,6 +70,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     '首个完整工作台版本：首页便签与 24 小时时间线、四象限待办、日/周/月/年规划、项目与目标、循环任务、日历与人生热力图，全量纯 Markdown 安全写回',
   ],
   'zh-TW': [
+    '啟動與載入效能提升：任務索引並行建置、未變更檔案增量重用，重新啟動後立即套用已儲存的掃描規則',
+    '新增外掛目錄本機溫快取（index-cache.json）：冷啟動先以快取快照秒開首幀，再於背景校驗檔案變更；快取僅供顯示，寫回仍等待完整掃描',
+    '修復開啟檢視時的空白畫面：有同步快照時立即繪製首幀，冷啟動則顯示在地化載入提示，載入完成或失敗後自動移除',
     '最低 Obsidian 版本提升至 1.6.6，與 FileManager.trashFile 的要求一致，消除社群 Scorecard 相容性風險',
     '移除一處多餘的類型斷言，完成程式碼規範清理',
     '四象限標題新增最小化／最大化按鈕：收合後只保留標題列，仍可將任務拖入該象限',
@@ -90,6 +97,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     '首個完整工作台版本：首頁便箋與 24 小時時間軸、四象限待辦、日／週／月／年規劃、專案與目標、循環任務、日曆與人生熱力圖，全量純 Markdown 安全寫回',
   ],
   en: [
+    "Faster startup and loading: concurrent task index builds and incremental reuse of unchanged files, with saved scan rules applied immediately after restart",
+    "New local warm cache in the plugin folder (index-cache.json): cold starts paint the first frame from cached tasks and validate changes in the background; the cache is display-only and write-backs still wait for a full scan",
+    "Fixed blank screens when opening views: synchronous snapshots paint immediately, while cold starts show a localized loading state that clears when loading finishes or fails",
     "Raised the minimum Obsidian version to 1.6.6, matching the FileManager.trashFile requirement and clearing the community Scorecard compatibility risk",
     "Removed a redundant type assertion as a code-style cleanup",
     "Quadrant headers now have minimize / maximize buttons: a collapsed quadrant keeps only its header row and still accepts dropped tasks",
@@ -114,6 +124,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "First complete workspace release: home notes with a 24-hour timeline, four-quadrant to-dos, day/week/month/year planning, projects and goals, recurring tasks, calendar and life grid, all safely written back as plain Markdown",
   ],
   tr: [
+    "Başlatma ve yükleme hızlandırıldı: görev dizini paralel oluşturuluyor ve değişmeyen dosyalar artımlı olarak yeniden kullanılıyor; kaydedilen tarama kuralları yeniden başlatmada hemen uygulanıyor",
+    "Eklenti klasöründe yeni yerel sıcak önbellek (index-cache.json): soğuk başlatmada ilk kare önbellekten hemen çizilir ve değişiklikler arka planda doğrulanır; önbellek yalnızca görüntüleme içindir, geri yazımlar hâlâ tam taramayı bekler",
+    "Görünümler açılırken oluşan boş ekranlar düzeltildi: eşzamanlı anlık görüntüler hemen çizilir, soğuk başlatmada ise tamamlandığında veya hata verdiğinde kaldırılan yerelleştirilmiş bir yükleme durumu gösterilir",
     "Minimum Obsidian sürümü 1.6.6'ya yükseltildi; FileManager.trashFile gereksinimiyle uyumlu hale getirilerek topluluk Scorecard uyumluluk riski giderildi",
     "Kod stili temizliği kapsamında gereksiz bir tür dönüşümü kaldırıldı",
     "Dört bölge başlıklarına küçültme / büyütme düğmeleri eklendi: daraltılan bölge yalnızca başlık satırını korur ve yine de görev bırakılmasını kabul eder",
@@ -138,6 +151,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "İlk eksiksiz çalışma alanı sürümü: ana sayfa notları ve 24 saatlik zaman çizelgesi, dört kadranlı yapılacaklar, gün/hafta/ay/yıl planlama, projeler ve hedefler, yinelenen görevler, takvim ve yaşam ısı haritası; tümü düz Markdown olarak güvenle geri yazılır",
   ],
   de: [
+    "Schnellerer Start und schnelleres Laden: paralleler Aufbau des Aufgabenindex und inkrementelle Wiederverwendung unveränderter Dateien; gespeicherte Scanregeln gelten sofort nach dem Neustart",
+    "Neuer lokaler Warm-Cache im Plugin-Ordner (index-cache.json): Beim Kaltstart wird der erste Bildschirm sofort aus dem Cache gezeichnet und Änderungen werden im Hintergrund geprüft; der Cache dient nur der Anzeige, Zurückschreibungen warten weiterhin auf einen vollständigen Scan",
+    "Leere Bildschirme beim Öffnen von Ansichten behoben: Synchrone Snapshots zeichnen sofort, beim Kaltstart erscheint ein lokalisierter Ladehinweis, der nach Abschluss oder Fehler verschwindet",
     "Mindestversion von Obsidian auf 1.6.6 angehoben – passend zur FileManager.trashFile-Anforderung und ohne das Kompatibilitätsrisiko im Community-Scorecard",
     "Eine überflüssige Typumwandlung im Rahmen der Code-Stil-Bereinigung entfernt",
     "Kopfzeilen der Quadranten haben jetzt Minimieren-/Maximieren-Schaltflächen: Ein eingeklappter Quadrant behält nur seine Kopfzeile und nimmt weiterhin abgelegte Aufgaben an",
@@ -162,6 +178,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Erste vollständige Arbeitsbereich-Version: Startseitennotizen mit 24-Stunden-Zeitleiste, Vier-Quadranten-Aufgaben, Tages-/Wochen-/Monats-/Jahresplanung, Projekte und Ziele, wiederkehrende Aufgaben, Kalender und Lebensraster – alles sicher als reines Markdown zurückgeschrieben",
   ],
   fr: [
+    "Démarrage et chargement plus rapides : construction parallèle de l’index des tâches et réutilisation incrémentale des fichiers inchangés, avec application immédiate des règles de scan enregistrées au redémarrage",
+    "Nouveau cache local chaud dans le dossier du plugin (index-cache.json) : au démarrage à froid, la première image s’affiche depuis le cache puis les changements sont vérifiés en arrière-plan ; le cache sert uniquement à l’affichage et les écritures attendent toujours un scan complet",
+    "Correction des écrans vides à l’ouverture des vues : les instantanés synchrones s’affichent immédiatement, tandis qu’un démarrage à froid affiche un état de chargement localisé qui disparaît à la fin ou en cas d’erreur",
     "Version minimale d'Obsidian relevée à 1.6.6, conformément à l'exigence de FileManager.trashFile, éliminant le risque de compatibilité du Scorecard communautaire",
     "Suppression d'une assertion de type superflue dans le cadre du nettoyage des conventions de code",
     "Les en-têtes des quadrants disposent désormais de boutons réduire / agrandir : un quadrant réduit ne conserve que sa ligne d’en-tête et accepte toujours le dépôt de tâches",
@@ -186,6 +205,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Première version complète de l'espace de travail : notes d'accueil et chronologie sur 24 heures, tâches en quatre quadrants, planification jour/semaine/mois/année, projets et objectifs, tâches récurrentes, calendrier et grille de vie, le tout réenregistré en toute sécurité en Markdown brut",
   ],
   es: [
+    "Inicio y carga más rápidos: construcción paralela del índice de tareas y reutilización incremental de archivos sin cambios, con las reglas de escaneo guardadas aplicadas al reiniciar",
+    "Nueva caché local en caliente en la carpeta del plugin (index-cache.json): en arranque en frío la primera imagen se pinta desde la caché y los cambios se validan en segundo plano; la caché es solo para mostrar y las escrituras siguen esperando un escaneo completo",
+    "Corregidas las pantallas en blanco al abrir vistas: las instantáneas síncronas se pintan al instante y en arranque en frío se muestra un estado de carga localizado que se borra al terminar o fallar",
     "Versión mínima de Obsidian elevada a 1.6.6, en línea con el requisito de FileManager.trashFile, eliminando el riesgo de compatibilidad del Scorecard comunitario",
     "Se eliminó una aserción de tipo redundante como parte de la limpieza de estilo de código",
     "Las cabeceras de los cuadrantes ahora tienen botones minimizar / maximizar: un cuadrante contraído solo conserva su fila de cabecera y sigue aceptando tareas arrastradas",
@@ -210,6 +232,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Primera versión completa del espacio de trabajo: notas de inicio con línea de tiempo de 24 horas, tareas en cuatro cuadrantes, planificación diaria/semanal/mensual/anual, proyectos y objetivos, tareas recurrentes, calendario y cuadrícula de vida, todo reescrito de forma segura en Markdown puro",
   ],
   ja: [
+    "起動と読み込みの高速化：タスク索引の並列構築と未変更ファイルの増分再利用、再起動直後から保存済みのスキャンルールを適用",
+    "プラグインフォルダーにローカル温キャッシュ（index-cache.json）を追加：コールドスタートではキャッシュから最初のフレームを即描画し、バックグラウンドで変更を検証。キャッシュは表示専用で、書き戻しは引き続き完全スキャンを待機",
+    "ビューを開いたときの空白画面を修正：同期スナップショットがあれば即座に描画し、コールドスタートではローカライズされた読み込み表示を出して完了または失敗後に消去",
     "最低対応 Obsidian バージョンを 1.6.6 に引き上げ、FileManager.trashFile の要件と一致させてコミュニティ Scorecard の互換性リスクを解消",
     "コード規範の整理として不要な型アサーションを 1 箇所削除",
     "四象限の見出しに最小化／最大化ボタンを追加：折りたたんだ象限は見出し行だけを残し、タスクのドロップも引き続き受け付けます",
@@ -234,6 +259,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "初の完全なワークスペース版：ホームメモと 24 時間タイムライン、四象限タスク、日／週／月／年計画、プロジェクトと目標、繰り返しタスク、カレンダー、人生ヒートマップ、すべて純粋な Markdown として安全に書き戻し",
   ],
   ru: [
+    "Ускорен запуск и загрузка: параллельное построение индекса задач и инкрементное повторное использование неизменённых файлов, сохранённые правила сканирования применяются сразу после перезапуска",
+    "Новый локальный тёплый кэш в папке плагина (index-cache.json): при холодном запуске первый кадр рисуется из кэша, а изменения проверяются в фоне; кэш используется только для отображения, а запись по-прежнему ждёт полного сканирования",
+    "Исправлены пустые экраны при открытии представлений: синхронные снимки рисуются сразу, а при холодном запуске показывается локализованное состояние загрузки, которое исчезает после завершения или ошибки",
     "Минимальная версия Obsidian повышена до 1.6.6 в соответствии с требованием FileManager.trashFile, что устраняет риск совместимости в Community Scorecard",
     "Удалено одно избыточное приведение типа в рамках очистки стиля кода",
     "В заголовках квадрантов появились кнопки свернуть / развернуть: свёрнутый квадрант сохраняет только строку заголовка и по-прежнему принимает перетащенные задачи",
@@ -258,6 +286,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Первая полноценная версия рабочего пространства: заметки на главной с 24-часовой шкалой, задачи по четырём квадрантам, планирование на день/неделю/месяц/год, проекты и цели, повторяющиеся задачи, календарь и тепловая карта жизни — всё безопасно записывается обратно в чистый Markdown",
   ],
   it: [
+    "Avvio e caricamento più rapidi: costruzione parallela dell’indice delle attività e riuso incrementale dei file invariati, con applicazione immediata delle regole di scansione salvate al riavvio",
+    "Nuova cache locale calda nella cartella del plugin (index-cache.json): all’avvio a freddo il primo fotogramma viene disegnato dalla cache e le modifiche sono verificate in background; la cache è solo per la visualizzazione e le scritture attendono ancora una scansione completa",
+    "Risolte le schermate vuote all’apertura delle viste: gli snapshot sincroni vengono disegnati subito, mentre all’avvio a freddo compare un indicatore di caricamento localizzato che scompare al termine o in caso di errore",
     "Versione minima di Obsidian portata a 1.6.6, in linea con il requisito di FileManager.trashFile, eliminando il rischio di compatibilità dello Scorecard della community",
     "Rimossa un'asserzione di tipo superflua nell'ambito della pulizia dello stile del codice",
     "Le intestazioni dei quadranti ora hanno pulsanti riduci / ingrandisci: un quadrante compresso mantiene solo la riga di intestazione e accetta ancora le attività trascinate",
@@ -282,6 +313,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Prima versione completa dell'area di lavoro: note della home con timeline di 24 ore, attività in quattro quadranti, pianificazione giorno/settimana/mese/anno, progetti e obiettivi, attività ricorrenti, calendario e griglia della vita, tutto riscritto in modo sicuro come puro Markdown",
   ],
   'pt-BR': [
+    "Início e carregamento mais rápidos: construção paralela do índice de tarefas e reutilização incremental de arquivos inalterados, com as regras de varredura salvas aplicadas imediatamente ao reiniciar",
+    "Novo cache local aquecido na pasta do plugin (index-cache.json): na inicialização a frio, o primeiro quadro é desenhado a partir do cache e as alterações são validadas em segundo plano; o cache serve apenas para exibição e as gravações ainda aguardam uma varredura completa",
+    "Corrigidas as telas em branco ao abrir visualizações: instantâneos síncronos são desenhados na hora, enquanto a inicialização a frio mostra um estado de carregamento localizado que desaparece ao concluir ou falhar",
     "Versão mínima do Obsidian elevada para 1.6.6, alinhada ao requisito do FileManager.trashFile, eliminando o risco de compatibilidade do Scorecard da comunidade",
     "Removida uma asserção de tipo redundante como parte da limpeza de estilo de código",
     "Os cabeçalhos dos quadrantes agora têm botões minimizar / maximizar: um quadrante recolhido mantém apenas a linha do cabeçalho e continua aceitando tarefas arrastadas",
@@ -306,6 +340,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Primeira versão completa do espaço de trabalho: notas iniciais com linha do tempo de 24 horas, tarefas em quatro quadrantes, planejamento diário/semanal/mensal/anual, projetos e metas, tarefas recorrentes, calendário e grade da vida, tudo reescrito com segurança em Markdown puro",
   ],
   ko: [
+    "시작 및 로딩 성능 향상: 작업 인덱스 병렬 구축과 변경되지 않은 파일의 증분 재사용, 재시작 직후 저장된 스캔 규칙 적용",
+    "플러그인 폴더에 로컬 웜 캐시(index-cache.json) 추가: 콜드 스타트 시 캐시에서 첫 프레임을 즉시 그리고 백그라운드에서 변경 사항 검증; 캐시는 표시 전용이며 되돌려 쓰기는 계속 전체 스캔을 기다림",
+    "뷰를 열 때 빈 화면 문제 수정: 동기 스냅샷이 있으면 즉시 첫 프레임을 그리고, 콜드 스타트에는 현지화된 로딩 상태를 표시하며 완료 또는 실패 후 제거",
     "최소 Obsidian 버전을 1.6.6으로 높여 FileManager.trashFile 요구 사항과 일치시키고 커뮤니티 Scorecard 호환성 위험을 해소했습니다",
     "코드 규범 정리의 일환으로 불필요한 타입 단언을 제거했습니다",
     "사분면 제목에 최소화/최대화 버튼 추가: 접힌 사분면은 제목 행만 남기고도 작업을 계속 끌어다 놓을 수 있습니다",

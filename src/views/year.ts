@@ -27,6 +27,7 @@ import { setIcon, createDivIn, createElIn, createSpanIn } from '../ui/dom';
 import { t } from '../i18n';
 import { monthLabel } from '../i18n/datetime';
 import type { ViewRenderer } from './types';
+import { createLoadingState, peekTasks } from './loading';
 
 const ARROW_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
@@ -49,6 +50,7 @@ export const render: ViewRenderer = (container, ctx) => {
   const root = createDivIn(doc);
   root.className = 'tend-year';
   container.appendChild(root);
+  const loadingState = createLoadingState(root, doc);
 
   // ---- F-57 / F-59 标题 + 翻页 ----
   const head = createElIn(doc, 'section');
@@ -119,7 +121,10 @@ export const render: ViewRenderer = (container, ctx) => {
   // ---- 数据 ----
 
   const refresh = async (): Promise<void> => {
-    if (!repository || typeof repository.listTasks !== 'function') return;
+    if (!repository || typeof repository.listTasks !== 'function') {
+      loadingState.clear();
+      return;
+    }
     if (state.loading) {
       state.pendingReload = true;
       return;
@@ -133,6 +138,7 @@ export const render: ViewRenderer = (container, ctx) => {
     } catch (error) {
       if (!state.disposed) toast(t('year.loadFailed', { error: (error as Error).message }));
     } finally {
+      loadingState.clear();
       state.loading = false;
       if (state.pendingReload && !state.disposed) {
         state.pendingReload = false;
@@ -268,6 +274,9 @@ export const render: ViewRenderer = (container, ctx) => {
     root.remove();
   });
 
+  const tasksSnapshot = peekTasks(repository);
+  if (tasksSnapshot !== null) state.tasks = tasksSnapshot;
   paint();
+  if (tasksSnapshot === null) loadingState.show();
   void refresh();
 };

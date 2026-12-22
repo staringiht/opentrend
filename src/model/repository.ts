@@ -69,6 +69,10 @@ export type ChangeListener = (change: RepositoryChange) => void;
 export interface TendRepository {
   // ---- Task ----
   listTasks(): Promise<Task[]>;
+  /** 同步取内存中的任务快照；尚无快照（温缓存或完整扫描）时返回 null。 */
+  peekTasks?(): Task[] | null;
+  /** 是否已有可同步展示的任务快照。 */
+  hasTaskSnapshot?(): boolean;
   getTask(id: string): Promise<Task | null>;
   createTask(input: NewTask): Promise<Task>;
   /**
@@ -150,6 +154,8 @@ export interface TendRepository {
 
   // ---- Note（便签） ----
   listNotes(): Promise<Note[]>;
+  /** 同步读取已加载的便签快照；未加载时返回 null。 */
+  peekNotes?(): Note[] | null;
   getNote(id: string): Promise<Note | null>;
   createNote(input: NewNote): Promise<Note>;
   updateNote(id: string, patch: Partial<Note>): Promise<Note>;
@@ -157,6 +163,8 @@ export interface TendRepository {
 
   // ---- Project ----
   listProjects(): Promise<Project[]>;
+  /** 同步读取已加载的项目快照；未加载时返回 null。 */
+  peekProjects?(): Project[] | null;
   getProject(id: string): Promise<Project | null>;
   createProject(input: NewProject): Promise<Project>;
   updateProject(id: string, patch: Partial<Project>): Promise<Project>;
@@ -169,6 +177,8 @@ export interface TendRepository {
 
   // ---- RecurrenceRule ----
   listRecurrenceRules(): Promise<RecurrenceRule[]>;
+  /** 同步读取已加载的循环规则快照；未加载时返回 null。 */
+  peekRecurrenceRules?(): RecurrenceRule[] | null;
   getRecurrenceRule(id: string): Promise<RecurrenceRule | null>;
   createRecurrenceRule(input: NewRecurrenceRule): Promise<RecurrenceRule>;
   updateRecurrenceRule(id: string, patch: Partial<RecurrenceRule>): Promise<RecurrenceRule>;
@@ -195,6 +205,8 @@ export interface TendRepository {
 
   // ---- Goal ----
   listGoals(): Promise<Goal[]>;
+  /** 同步读取已加载的目标快照；未加载时返回 null。 */
+  peekGoals?(): Goal[] | null;
   getGoal(id: string): Promise<Goal | null>;
   createGoal(input: NewGoal): Promise<Goal>;
   updateGoal(id: string, patch: Partial<Goal>): Promise<Goal>;

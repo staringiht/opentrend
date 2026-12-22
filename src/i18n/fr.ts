@@ -204,6 +204,7 @@ export const fr: Record<MessageKey, string> = {
   "common.back": "Retour",
   "common.clear": "Effacer",
   "common.all": "Tout",
+  "common.loading": "Chargement…",
   "home.aria.greeting": "Salutation",
   "home.metric.month": "Ce mois-ci",
   "home.metric.year": "Cette année",

@@ -43,6 +43,7 @@ import { createDatePicker, type DatePickerHandle } from '../ui/datePicker';
 import { setIcon, setIconText, createDivIn, createElIn, createSpanIn } from '../ui/dom';
 import { t } from '../i18n';
 import type { ViewRenderer } from './types';
+import { createLoadingState, peekRecurrenceRules } from './loading';
 
 /** 循环频率点选项：本地化标签 → 现有解析器接受的英文表达式。 */
 const RECUR_FREQUENCIES = [
@@ -123,6 +124,7 @@ export const render: ViewRenderer = (container, ctx) => {
   const root = createDivIn(doc);
   root.className = 'tend-recur';
   container.appendChild(root);
+  const loadingState = createLoadingState(root, doc);
 
   // ---- 骨架：左栏 + 主区（与项目管理同一套 .tend-pj 骨架） ----
   const wrap = createDivIn(doc);
@@ -382,7 +384,10 @@ export const render: ViewRenderer = (container, ctx) => {
   // ---- 数据加载 ----
   const refresh = async (): Promise<void> => {
     const repo = repository();
-    if (!repo) return;
+    if (!repo) {
+      loadingState.clear();
+      return;
+    }
     if (state.loading) {
       state.pendingReload = true;
       return;
@@ -403,6 +408,7 @@ export const render: ViewRenderer = (container, ctx) => {
     } catch (error) {
       if (!state.disposed) toast(t('recur.toast.loadFailed', { error: (error as Error).message }));
     } finally {
+      loadingState.clear();
       state.loading = false;
       if (state.pendingReload && !state.disposed) {
         state.pendingReload = false;
@@ -1100,8 +1106,14 @@ export const render: ViewRenderer = (container, ctx) => {
     }
   }
 
-  // 让 renderer 首帧就展示空态，不必等异步数据
+  // 有同步快照时首帧直接画真实数据；冷启动先显示加载态，不等异步数据。
+  const rulesSnapshot = peekRecurrenceRules(ctx.plugin.repository);
+  if (rulesSnapshot !== null) {
+    state.rules = rulesSnapshot;
+    state.loaded = true;
+  }
   paint();
+  if (rulesSnapshot === null) loadingState.show();
 
   // ---- 订阅与清理 ----
   const unsubscribe =
