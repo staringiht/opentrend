@@ -98,7 +98,7 @@ Command names, settings, navigation, buttons, dialogs, and notices follow the sa
 
 ## Compatibility and Requirements
 
-Tend requires **Obsidian 1.5.0 or newer** and is not desktop-only, so it can be installed on desktop and mobile.
+Tend requires **Obsidian 1.6.6 or newer** and is not desktop-only, so it can be installed on desktop and mobile.
 
 Install Tend from Obsidian's Community Plugins, then enable it. Open it from the seedling icon in the left ribbon or with the **Open workspace** command.
 

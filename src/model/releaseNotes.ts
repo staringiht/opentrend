@@ -21,6 +21,7 @@ export interface ReleaseNotesGroupSpec {
 
 /** 版本分组（从新到旧）与每组条目数。 */
 export const RELEASE_NOTES_GROUPS: readonly ReleaseNotesGroupSpec[] = [
+  { version: '0.7.3', count: 2 },
   { version: '0.7.2', count: 3 },
   { version: '0.7.1', count: 4 },
   { version: '0.6.13', count: 2 },
@@ -41,6 +42,8 @@ export const RELEASE_NOTES_ITEM_COUNT = RELEASE_NOTES_GROUPS.reduce(
 /** 12 种语言的更新日志条目，顺序与 `RELEASE_NOTES_GROUPS` 完全对应。 */
 export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
   zh: [
+    '最低 Obsidian 版本提升至 1.6.6，与 FileManager.trashFile 的要求一致，消除社区 Scorecard 兼容性风险',
+    '移除一处多余的类型断言，完成代码规范清理',
     '四象限标题新增最小化 / 最大化按钮：折叠后只保留标题行，仍可将任务拖入该象限',
     '四象限标题新增隐藏 / 显示已完成任务按钮：按象限独立控制已完成任务显隐并记住状态',
     '修复 Obsidian 社区 Scorecard 代码规范、样式兼容性与文件安全删除项，提升插件合规与稳定性',
@@ -63,6 +66,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     '首个完整工作台版本：首页便签与 24 小时时间线、四象限待办、日/周/月/年规划、项目与目标、循环任务、日历与人生热力图，全量纯 Markdown 安全写回',
   ],
   'zh-TW': [
+    '最低 Obsidian 版本提升至 1.6.6，與 FileManager.trashFile 的要求一致，消除社群 Scorecard 相容性風險',
+    '移除一處多餘的類型斷言，完成程式碼規範清理',
     '四象限標題新增最小化／最大化按鈕：收合後只保留標題列，仍可將任務拖入該象限',
     '四象限標題新增隱藏／顯示已完成任務按鈕：依象限獨立控制已完成任務顯示並記住狀態',
     '修復 Obsidian 社群 Scorecard 程式碼規範、樣式相容性與檔案安全刪除項目，提升外掛程式合規與穩定性',
@@ -85,6 +90,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     '首個完整工作台版本：首頁便箋與 24 小時時間軸、四象限待辦、日／週／月／年規劃、專案與目標、循環任務、日曆與人生熱力圖，全量純 Markdown 安全寫回',
   ],
   en: [
+    "Raised the minimum Obsidian version to 1.6.6, matching the FileManager.trashFile requirement and clearing the community Scorecard compatibility risk",
+    "Removed a redundant type assertion as a code-style cleanup",
     "Quadrant headers now have minimize / maximize buttons: a collapsed quadrant keeps only its header row and still accepts dropped tasks",
     "Quadrant headers now have hide / show completed task buttons: completed tasks can be hidden per quadrant, and the choice is remembered",
     "Fixed Obsidian community Scorecard issues for code standards, style compatibility, and safe file deletion, improving plugin compliance and stability",
@@ -107,6 +114,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "First complete workspace release: home notes with a 24-hour timeline, four-quadrant to-dos, day/week/month/year planning, projects and goals, recurring tasks, calendar and life grid, all safely written back as plain Markdown",
   ],
   tr: [
+    "Minimum Obsidian sürümü 1.6.6'ya yükseltildi; FileManager.trashFile gereksinimiyle uyumlu hale getirilerek topluluk Scorecard uyumluluk riski giderildi",
+    "Kod stili temizliği kapsamında gereksiz bir tür dönüşümü kaldırıldı",
     "Dört bölge başlıklarına küçültme / büyütme düğmeleri eklendi: daraltılan bölge yalnızca başlık satırını korur ve yine de görev bırakılmasını kabul eder",
     "Dört bölge başlıklarına tamamlanan görevleri gizleme / gösterme düğmeleri eklendi: tamamlanan görevler bölge başına bağımsız gizlenebilir ve seçim hatırlanır",
     "Obsidian topluluk Scorecard’ında işaretlenen kod standartları, stil uyumluluğu ve güvenli dosya silme sorunları giderildi; eklenti uyumluluğu ve kararlılığı artırıldı",
@@ -129,6 +138,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "İlk eksiksiz çalışma alanı sürümü: ana sayfa notları ve 24 saatlik zaman çizelgesi, dört kadranlı yapılacaklar, gün/hafta/ay/yıl planlama, projeler ve hedefler, yinelenen görevler, takvim ve yaşam ısı haritası; tümü düz Markdown olarak güvenle geri yazılır",
   ],
   de: [
+    "Mindestversion von Obsidian auf 1.6.6 angehoben – passend zur FileManager.trashFile-Anforderung und ohne das Kompatibilitätsrisiko im Community-Scorecard",
+    "Eine überflüssige Typumwandlung im Rahmen der Code-Stil-Bereinigung entfernt",
     "Kopfzeilen der Quadranten haben jetzt Minimieren-/Maximieren-Schaltflächen: Ein eingeklappter Quadrant behält nur seine Kopfzeile und nimmt weiterhin abgelegte Aufgaben an",
     "Kopfzeilen der Quadranten haben jetzt Schaltflächen zum Ausblenden/Anzeigen erledigter Aufgaben: Erledigte Aufgaben lassen sich pro Quadrant unabhängig ausblenden, und die Wahl wird gespeichert",
     "Probleme im Obsidian-Community-Scorecard bei Codestandards, Stilkompatibilität und sicherem Löschen von Dateien behoben; Plugin-Konformität und Stabilität verbessert",
@@ -151,6 +162,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Erste vollständige Arbeitsbereich-Version: Startseitennotizen mit 24-Stunden-Zeitleiste, Vier-Quadranten-Aufgaben, Tages-/Wochen-/Monats-/Jahresplanung, Projekte und Ziele, wiederkehrende Aufgaben, Kalender und Lebensraster – alles sicher als reines Markdown zurückgeschrieben",
   ],
   fr: [
+    "Version minimale d'Obsidian relevée à 1.6.6, conformément à l'exigence de FileManager.trashFile, éliminant le risque de compatibilité du Scorecard communautaire",
+    "Suppression d'une assertion de type superflue dans le cadre du nettoyage des conventions de code",
     "Les en-têtes des quadrants disposent désormais de boutons réduire / agrandir : un quadrant réduit ne conserve que sa ligne d’en-tête et accepte toujours le dépôt de tâches",
     "Les en-têtes des quadrants disposent désormais de boutons masquer / afficher les tâches terminées : les tâches terminées peuvent être masquées par quadrant, et ce choix est mémorisé",
     "Correction des problèmes signalés par le Scorecard de la communauté Obsidian (normes de code, compatibilité des styles et suppression sûre des fichiers), pour améliorer la conformité et la stabilité du plugin",
@@ -173,6 +186,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Première version complète de l'espace de travail : notes d'accueil et chronologie sur 24 heures, tâches en quatre quadrants, planification jour/semaine/mois/année, projets et objectifs, tâches récurrentes, calendrier et grille de vie, le tout réenregistré en toute sécurité en Markdown brut",
   ],
   es: [
+    "Versión mínima de Obsidian elevada a 1.6.6, en línea con el requisito de FileManager.trashFile, eliminando el riesgo de compatibilidad del Scorecard comunitario",
+    "Se eliminó una aserción de tipo redundante como parte de la limpieza de estilo de código",
     "Las cabeceras de los cuadrantes ahora tienen botones minimizar / maximizar: un cuadrante contraído solo conserva su fila de cabecera y sigue aceptando tareas arrastradas",
     "Las cabeceras de los cuadrantes ahora tienen botones ocultar / mostrar tareas completadas: las tareas completadas se pueden ocultar por cuadrante y la elección se recuerda",
     "Corregidos los problemas del Scorecard de la comunidad de Obsidian sobre normas de código, compatibilidad de estilos y eliminación segura de archivos, mejorando el cumplimiento y la estabilidad del plugin",
@@ -195,6 +210,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Primera versión completa del espacio de trabajo: notas de inicio con línea de tiempo de 24 horas, tareas en cuatro cuadrantes, planificación diaria/semanal/mensual/anual, proyectos y objetivos, tareas recurrentes, calendario y cuadrícula de vida, todo reescrito de forma segura en Markdown puro",
   ],
   ja: [
+    "最低対応 Obsidian バージョンを 1.6.6 に引き上げ、FileManager.trashFile の要件と一致させてコミュニティ Scorecard の互換性リスクを解消",
+    "コード規範の整理として不要な型アサーションを 1 箇所削除",
     "四象限の見出しに最小化／最大化ボタンを追加：折りたたんだ象限は見出し行だけを残し、タスクのドロップも引き続き受け付けます",
     "四象限の見出しに完了済みタスクの非表示／表示ボタンを追加：象限ごとに独立して完了済みタスクを切り替え、状態を記憶します",
     "Obsidian コミュニティの Scorecard で指摘されたコード規範、スタイル互換性、安全なファイル削除の項目を修正し、プラグインの準拠性と安定性を向上しました",
@@ -217,6 +234,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "初の完全なワークスペース版：ホームメモと 24 時間タイムライン、四象限タスク、日／週／月／年計画、プロジェクトと目標、繰り返しタスク、カレンダー、人生ヒートマップ、すべて純粋な Markdown として安全に書き戻し",
   ],
   ru: [
+    "Минимальная версия Obsidian повышена до 1.6.6 в соответствии с требованием FileManager.trashFile, что устраняет риск совместимости в Community Scorecard",
+    "Удалено одно избыточное приведение типа в рамках очистки стиля кода",
     "В заголовках квадрантов появились кнопки свернуть / развернуть: свёрнутый квадрант сохраняет только строку заголовка и по-прежнему принимает перетащенные задачи",
     "В заголовках квадрантов появились кнопки скрыть / показать выполненные задачи: выполненные задачи скрываются отдельно для каждого квадранта, выбор запоминается",
     "Исправлены замечания Obsidian Community Scorecard по стандартам кода, совместимости стилей и безопасному удалению файлов — повышены соответствие требованиям и стабильность плагина",
@@ -239,6 +258,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Первая полноценная версия рабочего пространства: заметки на главной с 24-часовой шкалой, задачи по четырём квадрантам, планирование на день/неделю/месяц/год, проекты и цели, повторяющиеся задачи, календарь и тепловая карта жизни — всё безопасно записывается обратно в чистый Markdown",
   ],
   it: [
+    "Versione minima di Obsidian portata a 1.6.6, in linea con il requisito di FileManager.trashFile, eliminando il rischio di compatibilità dello Scorecard della community",
+    "Rimossa un'asserzione di tipo superflua nell'ambito della pulizia dello stile del codice",
     "Le intestazioni dei quadranti ora hanno pulsanti riduci / ingrandisci: un quadrante compresso mantiene solo la riga di intestazione e accetta ancora le attività trascinate",
     "Le intestazioni dei quadranti ora hanno pulsanti nascondi / mostra attività completate: le attività completate possono essere nascoste per singolo quadrante e la scelta viene ricordata",
     "Risolti i problemi segnalati dallo Scorecard della community Obsidian su standard del codice, compatibilità degli stili ed eliminazione sicura dei file, migliorando conformità e stabilità del plugin",
@@ -261,6 +282,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Prima versione completa dell'area di lavoro: note della home con timeline di 24 ore, attività in quattro quadranti, pianificazione giorno/settimana/mese/anno, progetti e obiettivi, attività ricorrenti, calendario e griglia della vita, tutto riscritto in modo sicuro come puro Markdown",
   ],
   'pt-BR': [
+    "Versão mínima do Obsidian elevada para 1.6.6, alinhada ao requisito do FileManager.trashFile, eliminando o risco de compatibilidade do Scorecard da comunidade",
+    "Removida uma asserção de tipo redundante como parte da limpeza de estilo de código",
     "Os cabeçalhos dos quadrantes agora têm botões minimizar / maximizar: um quadrante recolhido mantém apenas a linha do cabeçalho e continua aceitando tarefas arrastadas",
     "Os cabeçalhos dos quadrantes agora têm botões ocultar / mostrar tarefas concluídas: tarefas concluídas podem ser ocultadas por quadrante e a escolha é lembrada",
     "Corrigidos os problemas apontados pelo Scorecard da comunidade Obsidian sobre padrões de código, compatibilidade de estilos e exclusão segura de arquivos, melhorando a conformidade e a estabilidade do plugin",
@@ -283,6 +306,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Primeira versão completa do espaço de trabalho: notas iniciais com linha do tempo de 24 horas, tarefas em quatro quadrantes, planejamento diário/semanal/mensal/anual, projetos e metas, tarefas recorrentes, calendário e grade da vida, tudo reescrito com segurança em Markdown puro",
   ],
   ko: [
+    "최소 Obsidian 버전을 1.6.6으로 높여 FileManager.trashFile 요구 사항과 일치시키고 커뮤니티 Scorecard 호환성 위험을 해소했습니다",
+    "코드 규범 정리의 일환으로 불필요한 타입 단언을 제거했습니다",
     "사분면 제목에 최소화/최대화 버튼 추가: 접힌 사분면은 제목 행만 남기고도 작업을 계속 끌어다 놓을 수 있습니다",
     "사분면 제목에 완료된 작업 숨기기/표시 버튼 추가: 완료된 작업을 사분면별로 독립적으로 숨기거나 표시하며 상태를 기억합니다",
     "Obsidian 커뮤니티 Scorecard에서 지적된 코드 규범, 스타일 호환성, 안전한 파일 삭제 항목을 수정하여 플러그인 준수성과 안정성을 높였습니다",

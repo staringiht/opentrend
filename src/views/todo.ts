@@ -55,7 +55,7 @@ import {
 } from '../ui/taskAppearance';
 import { taskIconDef } from '../model/taskIcons';
 import { t } from '../i18n';
-import { normalizeQuadrantFlags, type TendSettings } from '../settings';
+import { normalizeQuadrantFlags } from '../settings';
 import type { ViewRenderer } from './types';
 
 const CHECK_ICON =
@@ -674,7 +674,7 @@ export const render: ViewRenderer = (container, ctx) => {
     // 简单宿主 / 第三方宿主没有专用 setter 时：写回内存设置并调用保存，
     // 这样重开视图仍能读回；只读或冻结设置时忽略，不阻断界面切换。
     try {
-      const settings = host.settings as TendSettings;
+      const settings = host.settings;
       settings[key] = {
         ...normalizeQuadrantFlags(settings[key]),
         [quadrant]: value,

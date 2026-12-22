@@ -62,7 +62,7 @@ function createHost(
   const host: TestHost = {
     settings,
     repository: null as never,
-    getVersion: () => '0.7.2',
+    getVersion: () => '0.7.3',
     getStorageLabel: () => `存储：${settings.rootFolder}`,
     async saveSettings() {
       state.saved += 1;

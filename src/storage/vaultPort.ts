@@ -350,8 +350,8 @@ export class ObsidianVaultPort implements VaultPort {
     if (!file) return;
     // 统一走 FileManager.trashFile，遵循用户配置的「删除文件」偏好
     // （系统回收站 / Obsidian 回收站 / 永久删除），不再直接调用 Vault.trash。
-    // trashFile 自 Obsidian 1.6.6 起提供；minAppVersion 仍为 1.5.0，所以用
-    // 运行时特性检测守卫，旧宿主明确失败，不静默留下文件。
+    // trashFile 自 Obsidian 1.6.6 起提供，minAppVersion 现为 1.6.6。
+    // 保留运行时特性检测守卫以兼容 mock / 测试环境，缺失时明确失败，不静默留下文件。
     if (typeof this.app.fileManager.trashFile === 'function') {
       await this.app.fileManager.trashFile(file);
       return;
