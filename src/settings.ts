@@ -25,10 +25,17 @@ export const SKIN_MODES: readonly SkinMode[] = ['follow', 'light', 'dark'] as co
 
 export const DEFAULT_SKIN_MODE: SkinMode = 'follow';
 
-/** 配色皮肤：官方 B / 花青 / 青杉 / 黛紫。 */
-export type Palette = 'official' | 'huaqing' | 'qingshan' | 'daizi' | 'classic';
+/** 配色皮肤：暖纸 / 花青 / 青杉 / 黛紫 / 经典 / 原生。 */
+export type Palette = 'official' | 'huaqing' | 'qingshan' | 'daizi' | 'classic' | 'native';
 
-export const PALETTES: readonly Palette[] = ['official', 'huaqing', 'qingshan', 'daizi', 'classic'] as const;
+export const PALETTES: readonly Palette[] = [
+  'official',
+  'huaqing',
+  'qingshan',
+  'daizi',
+  'classic',
+  'native',
+] as const;
 
 export const DEFAULT_PALETTE: Palette = 'official';
 
@@ -79,7 +86,7 @@ export function normalizeQuadrantFlags(value: unknown): QuadrantFlags {
 /** 落盘的设置结构。 */
 export interface TendSettings {
   skinMode: SkinMode;
-  /** 配色皮肤；默认官方 B，非法值回落到官方 B。 */
+  /** 配色皮肤；默认暖纸，非法值回落到暖纸。 */
   palette: Palette;
   lastView: ViewId;
   /** 待办清单上次停留的固定列表；非法值回落到四象限。 */
@@ -195,11 +202,12 @@ export function isPalette(value: unknown): value is Palette {
     value === 'huaqing' ||
     value === 'qingshan' ||
     value === 'daizi' ||
-    value === 'classic'
+    value === 'classic' ||
+    value === 'native'
   );
 }
 
-/** 规整配色 slug：缺失 / 非法值一律回落到官方 B。 */
+/** 规整配色 slug：缺失 / 非法值一律回落到暖纸。 */
 export function normalizePalette(value: unknown): Palette {
   return isPalette(value) ? value : DEFAULT_PALETTE;
 }
@@ -380,5 +388,7 @@ export function paletteLabel(palette: Palette): string {
       return t('palette.daizi');
     case 'classic':
       return t('palette.classic');
+    case 'native':
+      return t('palette.native');
   }
 }

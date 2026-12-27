@@ -4,10 +4,10 @@
  */
 import type { ViewId } from './router';
 
-function svg(inner: string, className = 'tend-ic'): string {
+function svg(inner: string, className = 'tend-ic', strokeWidth = '1.7'): string {
   return (
     `<svg class="${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" ` +
-    `stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`
+    `stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`
   );
 }
 
@@ -37,73 +37,122 @@ export const SKIN_ICONS: Record<'follow' | 'light' | 'dark', string> = {
 
 /** 「探索」菜单里的更新内容说明图标（带星标的文档）。 */
 export const RELEASE_NOTES_ICON = svg(
-  '<path d="M6.4 3.8h8.2l3 3v13.4H6.4z"/><path d="M14.6 3.8v3h3"/>' +
-    '<path d="M9 11.4h6M9 14.8h4.4"/><path d="M17.6 14.4l.9 2 2 .9-2 .9-.9 2-.9-2-2-.9 2-.9z"/>',
+  '<path d="M5 3.8h7.8l3.4 3.4v11.8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z"/>' +
+    '<path d="M12.8 3.8v3.4h3.4"/><path d="M8 12.2h5.2M8 15.8h3.6"/>' +
+    '<path d="M18.7 2.6l.95 2.25 2.25.95-2.25.95-.95 2.25-.95-2.25-2.25-.95 2.25-.95z" fill="currentColor" stroke="none"/>',
+  'tend-ic',
+  '1.85',
 );
 
 /** 各视图在导航项里的图标。 */
 export const VIEW_ICONS: Record<ViewId, string> = {
   home: svg(
-    '<rect x="4.2" y="3.4" width="15.6" height="17.2" rx="3.4" fill="currentColor" fill-opacity=".10"/>' +
-      '<path d="M8 8.2h8M8 12h8M8 15.8h4.6"/>',
+    '<path d="M5 3.6h8.8l5.2 5.2v10.2a1.4 1.4 0 0 1-1.4 1.4H6.4A1.4 1.4 0 0 1 5 19z"/>' +
+      '<path d="M13.8 3.6v3.8a1.4 1.4 0 0 0 1.4 1.4H19" />' +
+      '<path d="M13.8 3.6l5.2 5.2h-3.8a1.4 1.4 0 0 1-1.4-1.4z" fill="currentColor" stroke="none"/>' +
+      '<path d="M8.4 12.6h6.6M8.4 16h4.2"/>',
+    'tend-ic',
+    '1.85',
   ),
   dashboard: svg(
-    '<rect x="3.4" y="4.6" width="7.4" height="6.2" rx="1.8" fill="currentColor" fill-opacity=".16"/>' +
-      '<rect x="13.2" y="4.6" width="7.4" height="6.2" rx="1.8"/>' +
-      '<rect x="3.4" y="13.2" width="7.4" height="6.2" rx="1.8"/>' +
-      '<rect x="13.2" y="13.2" width="7.4" height="6.2" rx="1.8" fill="currentColor" fill-opacity=".16"/>',
+    '<rect x="3.4" y="3.6" width="7.8" height="16.8" rx="2.6" fill="currentColor" stroke="none"/>' +
+      '<rect x="13.2" y="3.6" width="7.4" height="7.4" rx="2.6"/>' +
+      '<rect x="13.2" y="13" width="7.4" height="7.4" rx="2.6"/>',
+    'tend-ic',
+    '1.85',
   ),
   todo: svg(
-    '<rect x="3.4" y="3.4" width="7.4" height="7.4" rx="2.2" fill="currentColor" fill-opacity=".12"/>' +
-      '<rect x="13.2" y="3.4" width="7.4" height="7.4" rx="2.2"/>' +
-      '<rect x="3.4" y="13.2" width="7.4" height="7.4" rx="2.2"/>' +
-      '<rect x="13.2" y="13.2" width="7.4" height="7.4" rx="2.2"/>',
+    '<rect x="3" y="3.4" width="7.2" height="7.2" rx="2.2"/>' +
+      '<path d="M4.7 7l1.5 1.5 2.7-3" stroke-width="2.1"/>' +
+      '<path d="M12.8 7h8.2"/><rect x="3" y="13.4" width="7.2" height="7.2" rx="2.2"/>' +
+      '<path d="M12.8 17h6"/>',
+    'tend-ic',
+    '1.85',
   ),
   day: svg(
-    '<rect x="3.4" y="4.6" width="17.2" height="15.4" rx="3.2" fill="currentColor" fill-opacity=".10"/>' +
-      '<path d="M3.4 9.4h17.2"/><path d="M12 12.6v4.2M10.2 14.4h3.6"/>',
+    '<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>' +
+      '<path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>',
+    'tend-ic',
+    '1.85',
   ),
   week: svg(
-    '<rect x="3.2" y="6.6" width="4.2" height="10.8" rx="2" fill="currentColor" fill-opacity=".24"/>' +
-      '<rect x="9.9" y="4.2" width="4.2" height="13.2" rx="2" fill="currentColor" fill-opacity=".14"/>' +
-      '<rect x="16.6" y="8.4" width="4.2" height="9" rx="2"/>',
+    '<rect x="3" y="4.8" width="18" height="14.4" rx="3"/>' +
+      '<path d="M3 9.2h18M9 9.2v10M15 9.2v10"/>' +
+      '<circle cx="12" cy="14.1" r="2" fill="currentColor" stroke="none"/>',
+    'tend-ic',
+    '1.85',
   ),
   month: svg(
-    '<rect x="3.4" y="4.6" width="17.2" height="15.4" rx="3.2" fill="currentColor" fill-opacity=".10"/>' +
-      '<rect x="7" y="11.6" width="3.2" height="3.2" rx="1" fill="currentColor"/>' +
-      '<rect x="13.8" y="11.6" width="3.2" height="3.2" rx="1" fill="currentColor" fill-opacity=".45"/>',
+    '<path d="M20.2 14.4A8.6 8.6 0 0 1 9.6 3.8a8.6 8.6 0 1 0 10.6 10.6z" fill="currentColor" stroke="none"/>',
+    'tend-ic',
+    '1.85',
   ),
   year: svg(
-    '<path d="M4.4 19.4V12.6" stroke-width="3"/><path d="M12 19.4V8.2" stroke-width="3" opacity=".6"/>' +
-      '<path d="M19.6 19.4V4.6" stroke-width="3" opacity=".32"/>',
+    '<path d="M13.6 3.75A8.4 8.4 0 0 1 20.25 10.4" />' +
+      '<path d="M20.25 13.6A8.4 8.4 0 0 1 13.6 20.25"/>' +
+      '<path d="M10.4 20.25A8.4 8.4 0 0 1 3.75 13.6"/>' +
+      '<path d="M3.75 10.4A8.4 8.4 0 0 1 10.4 3.75"/>' +
+      '<circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none"/>',
+    'tend-ic',
+    '1.85',
   ),
   project: svg(
-    '<rect x="3.2" y="4.4" width="5.2" height="15.2" rx="2" fill="currentColor" fill-opacity=".22"/>' +
-      '<rect x="9.6" y="4.4" width="5.2" height="10" rx="2" fill="currentColor" fill-opacity=".12"/>' +
-      '<rect x="16" y="4.4" width="5.2" height="13" rx="2"/>',
+    '<path d="M3.4 18.4V6.6a2.2 2.2 0 0 1 2.2-2.2h3.6l2.1 2.5h7.1a2.2 2.2 0 0 1 2.2 2.2v9.3a2.2 2.2 0 0 1-2.2 2.2H5.6a2.2 2.2 0 0 1-2.2-2.2z"/>' +
+      '<path d="M5.6 4.4h3.6l2.1 2.5H3.4V6.6a2.2 2.2 0 0 1 2.2-2.2z" fill="currentColor" stroke="none"/>',
+    'tend-ic',
+    '1.85',
   ),
   recur: svg(
-    '<path d="M4.6 12a7.4 7.4 0 0 1 12.4-5.4"/><path d="M17.6 3.6v4h-4"/>' +
-      '<path d="M19.4 12a7.4 7.4 0 0 1-12.4 5.4"/><path d="M6.4 20.4v-4h4"/>',
+    '<path d="M19.4 12a7.4 7.4 0 0 1-12.6 5.3"/>' +
+      '<path d="M4.6 12A7.4 7.4 0 0 1 17.2 6.7"/>' +
+      '<path d="M17.4 3.6v3.4h-3.4"/><path d="M6.6 20.4V17h3.4"/>' +
+      '<circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none"/>',
+    'tend-ic',
+    '1.85',
   ),
   table: svg(
-    '<rect x="3.4" y="4.6" width="17.2" height="14.8" rx="2.4" fill="currentColor" fill-opacity=".10"/>' +
-      '<path d="M3.4 9.2h17.2M9.4 9.2v10.2M9.4 14.2h11.2"/>',
+    '<rect x="3.4" y="4.6" width="17.2" height="14.8" rx="3"/>' +
+      '<path d="M3.6 9.2h16.8"/>' +
+      '<path d="M3.4 7.6a3 3 0 0 1 3-3h11.2a3 3 0 0 1 3 3v1.6H3.4z" fill="currentColor" stroke="none"/>' +
+      '<path d="M9.2 9.2v10.2M9.2 14.2h11.4"/>',
+    'tend-ic',
+    '1.85',
   ),
   gantt: svg(
-    '<path d="M4 6.4h9" stroke-width="3"/><path d="M7 12h11" stroke-width="3" opacity=".7"/>' +
-      '<path d="M5 17.6h7" stroke-width="3" opacity=".45"/>',
+    '<path d="M3.8 3.8v16.4"/>' +
+      '<rect x="6.4" y="5.3" width="9.6" height="3.4" rx="1.7" fill="currentColor" stroke="none"/>' +
+      '<rect x="9" y="10.3" width="10.6" height="3.4" rx="1.7" fill="currentColor" fill-opacity="0.55" stroke="none"/>' +
+      '<rect x="6.4" y="15.3" width="7.2" height="3.4" rx="1.7" fill="currentColor" fill-opacity="0.3" stroke="none"/>',
+    'tend-ic',
+    '1.85',
   ),
   calendar: svg(
-    '<rect x="3.4" y="4.6" width="17.2" height="15.4" rx="3.2" fill="currentColor" fill-opacity=".10"/>' +
-      '<path d="M3.4 9.4h17.2"/><circle cx="8.4" cy="13.4" r="1.4" fill="currentColor"/>' +
-      '<circle cx="12.6" cy="13.4" r="1.4" fill="currentColor" opacity=".5"/>' +
-      '<circle cx="16.8" cy="13.4" r="1.4" fill="currentColor" opacity=".28"/>',
+    '<rect x="3.4" y="5" width="17.2" height="15.4" rx="3"/>' +
+      '<path d="M3.4 9.6h17.2M8 3.2v3.4M16 3.2v3.4"/>' +
+      '<rect x="6.5" y="12" width="3.3" height="3.3" rx="1" fill="currentColor" stroke="none"/>' +
+      '<path d="M12.6 13.6h.01M16.4 13.6h.01M8.2 17.4h.01M12.6 17.4h.01M16.4 17.4h.01"/>',
+    'tend-ic',
+    '1.85',
+  ),
+  timeline: svg(
+    '<path d="M3.6 6.6h16.8M3.6 12h16.8M3.6 17.4h16.8" stroke-opacity="0.5"/>' +
+      '<circle cx="7.6" cy="6.6" r="2" fill="currentColor" stroke="none"/>' +
+      '<circle cx="15.4" cy="12" r="2" fill="currentColor" stroke="none"/>' +
+      '<circle cx="10.2" cy="17.4" r="2" fill="currentColor" stroke="none"/>',
+    'tend-ic',
+    '1.85',
   ),
   life: svg(
-    '<circle cx="8" cy="8" r="2.1" fill="currentColor" fill-opacity=".28"/>' +
-      '<circle cx="16" cy="8" r="2.1" fill="currentColor" fill-opacity=".7"/>' +
-      '<circle cx="8" cy="16" r="2.1" fill="currentColor"/>' +
-      '<circle cx="16" cy="16" r="2.1" fill="currentColor" fill-opacity=".45"/>',
+    '<rect x="3.60" y="3.60" width="5" height="5" rx="1.6" fill="currentColor" fill-opacity="0.2" stroke="none"/>' +
+      '<rect x="9.50" y="3.60" width="5" height="5" rx="1.6" fill="currentColor" fill-opacity="0.48" stroke="none"/>' +
+      '<rect x="15.40" y="3.60" width="5" height="5" rx="1.6" fill="currentColor" fill-opacity="0.3" stroke="none"/>' +
+      '<rect x="3.60" y="9.50" width="5" height="5" rx="1.6" fill="currentColor" fill-opacity="0.66" stroke="none"/>' +
+      '<rect x="9.50" y="9.50" width="5" height="5" rx="1.6" fill="currentColor" fill-opacity="0.2" stroke="none"/>' +
+      '<rect x="15.40" y="9.50" width="5" height="5" rx="1.6" fill="currentColor" fill-opacity="1" stroke="none"/>' +
+      '<rect x="3.60" y="15.40" width="5" height="5" rx="1.6" fill="currentColor" fill-opacity="0.36" stroke="none"/>' +
+      '<rect x="9.50" y="15.40" width="5" height="5" rx="1.6" fill="currentColor" fill-opacity="0.82" stroke="none"/>' +
+      '<rect x="15.40" y="15.40" width="5" height="5" rx="1.6" fill="currentColor" fill-opacity="0.5" stroke="none"/>',
+    'tend-ic',
+    '1.85',
   ),
 };

@@ -2,7 +2,7 @@
 /**
  * 设置页「外观」：配色下拉与皮肤模式下拉并存。
  *
- * 配色选项必须是 官方 B / 花青 / 青杉 / 黛紫 / classic，写入走 setPalette；
+ * 配色选项必须是 暖纸 / 花青 / 青杉 / 黛紫 / 经典 / 原生，写入走 setPalette；
  * 顶栏的皮肤模式语义不变，设置页的皮肤模式下拉仍然只给 follow/light/dark。
  */
 import { afterEach, describe, expect, it } from 'vitest';
@@ -85,17 +85,18 @@ describe('设置页：配色皮肤', () => {
     expect(items.indexOf(palette!)).toBe(items.indexOf(skin!) + 1);
   });
 
-  it('配色选项依次为 官方 B / 花青 / 青杉 / 黛紫 / classic，默认选中官方 B', () => {
+  it('配色选项依次为 暖纸 / 花青 / 青杉 / 黛紫 / 经典 / 原生，默认选中暖纸', () => {
     const { tab } = mountTab();
     const palette = settingNamed(tab.containerEl, '配色皮肤')!;
     const select = palette.querySelector<HTMLSelectElement>('select')!;
     expect([...select.options].map((option) => option.value)).toEqual([...PALETTES]);
     expect([...select.options].map((option) => option.textContent)).toEqual([
-      '官方 B',
+      '暖纸',
       '花青',
       '青杉',
       '黛紫',
-      'classic',
+      '经典',
+      '原生',
     ]);
     expect(select.value).toBe('official');
   });

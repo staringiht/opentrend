@@ -49,8 +49,8 @@ export function applySkin(root: HTMLElement, skin: ResolvedSkin): void {
 /**
  * 把配色写到视图根节点上。
  *
- * 官方 B 是默认值，不写 `data-tend-palette`，保证未设置时仍然只命中
- * `.tend-root` / `.tend-root.tend-skin-dark` 里已有的 B 变量。
+ * 暖纸是默认值，不写 `data-tend-palette`，保证未设置时仍然只命中
+ * `.tend-root` / `.tend-root.tend-skin-dark` 里已有的暖纸变量。
  */
 export function applyPalette(root: HTMLElement, palette: Palette): void {
   const next = normalizePalette(palette);
@@ -79,7 +79,7 @@ export interface SkinController {
 export interface SkinControllerOptions {
   root: HTMLElement;
   mode: SkinMode;
-  /** 初始配色；缺省官方 B。 */
+  /** 初始配色；缺省暖纸。 */
   palette?: Palette;
   doc: Document;
   /** 订阅 Obsidian 的 css-change；由调用方注册，返回解绑函数。 */

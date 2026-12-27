@@ -18,10 +18,10 @@ import { VIEW_RENDERERS, getRenderer } from '../src/views';
  * 这里只做纯数据断言；实际切换行为见 shell.test.ts。
  */
 describe('router: 路由表', () => {
-  it('恰好注册 13 个视图，id 唯一', () => {
-    expect(VIEWS).toHaveLength(13);
+  it('恰好注册 14 个视图，id 唯一', () => {
+    expect(VIEWS).toHaveLength(14);
     const ids = VIEWS.map((view) => view.id);
-    expect(new Set(ids).size).toBe(13);
+    expect(new Set(ids).size).toBe(14);
     expect(ids).toEqual([
       'home',
       'dashboard',
@@ -35,11 +35,12 @@ describe('router: 路由表', () => {
       'recur',
       'gantt',
       'calendar',
+      'timeline',
       'life',
     ]);
   });
 
-  it('13 个视图都有渲染器（路由表与渲染表一一对应）', () => {
+  it('14 个视图都有渲染器（路由表与渲染表一一对应）', () => {
     const rendererIds = Object.keys(VIEW_RENDERERS).sort();
     const viewIds = VIEWS.map((view) => view.id).sort();
     expect(rendererIds).toEqual(viewIds);
@@ -72,7 +73,9 @@ describe('router: 路由表', () => {
     expect(indexOf('home')).toBe(0);
     expect(indexOf('dashboard')).toBe(1);
     expect(indexOf('todo')).toBe(2);
-    expect(indexOf('life')).toBe(12);
+    expect(indexOf('calendar')).toBe(11);
+    expect(indexOf('timeline')).toBe(12);
+    expect(indexOf('life')).toBe(13);
     expect(indexOf('project')).toBe(8);
     expect(indexOf('table')).toBe(7);
     expect(indexOf('gantt')).toBe(10);
@@ -80,6 +83,11 @@ describe('router: 路由表', () => {
       'home',
       'dashboard',
       'todo',
+    ]);
+    expect(NAV_GROUPS.find((group) => group.id === 'explore')?.views).toEqual([
+      'calendar',
+      'timeline',
+      'life',
     ]);
   });
 

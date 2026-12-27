@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { t, type MessageKey } from '../src/i18n';
 import {
   DEFAULT_MOTTO,
   DEFAULT_PALETTE,
@@ -261,14 +262,23 @@ describe('settings: 默认值与合并', () => {
 });
 
 describe('settings: 配色皮肤', () => {
-  it('五个合法 slug、默认官方 B、标签固定（classic 不叫 Operon）', () => {
-    expect(PALETTES).toEqual(['official', 'huaqing', 'qingshan', 'daizi', 'classic']);
+  it('六个合法 slug、默认暖纸、标签固定（经典不叫 Operon）', () => {
+    expect(PALETTES).toEqual(['official', 'huaqing', 'qingshan', 'daizi', 'classic', 'native']);
     expect(PALETTES.map((slug) => paletteLabel(slug))).toEqual([
-      '官方 B',
+      '暖纸',
       '花青',
       '青杉',
       '黛紫',
-      'classic',
+      '经典',
+      '原生',
+    ]);
+    expect(PALETTES.map((slug) => t(`palette.${slug}` as MessageKey, undefined, 'en'))).toEqual([
+      'Warm Paper',
+      'Huaqing',
+      'Qingshan',
+      'Daizi',
+      'Classic',
+      'Native',
     ]);
     expect(createDefaultSettings().palette).toBe('official');
     for (const slug of PALETTES) {
@@ -279,7 +289,7 @@ describe('settings: 配色皮肤', () => {
     expect(normalizePalette('ivy')).toBe('official');
   });
 
-  it('缺失 / 非法 / 非字符串回落到官方 B，显式 official 保留', () => {
+  it('缺失 / 非法 / 非字符串回落到暖纸，显式 official 保留', () => {
     expect(mergeSettings({}).palette).toBe('official');
     expect(mergeSettings({ palette: 'bogus' }).palette).toBe('official');
     expect(mergeSettings({ palette: 42 }).palette).toBe('official');
@@ -289,6 +299,7 @@ describe('settings: 配色皮肤', () => {
     expect(mergeSettings({ palette: 'qingshan' }).palette).toBe('qingshan');
     expect(mergeSettings({ palette: 'daizi' }).palette).toBe('daizi');
     expect(mergeSettings({ palette: 'classic' }).palette).toBe('classic');
+    expect(mergeSettings({ palette: 'native' }).palette).toBe('native');
   });
 
   it('serializeSettings / mergeSettings 往返保留 slug', () => {

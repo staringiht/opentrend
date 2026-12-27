@@ -3,7 +3,7 @@
  * 0.6.4 配色皮肤：data-tend-palette 属性、data.json 持久化，
  * 以及 styles.css 里六块 Curry token 的逐项核对。
  *
- * 官方 B 是默认值，不写 data-tend-palette，B 的 hex 必须保持原样。
+ * 暖纸是默认值，不写 data-tend-palette，暖纸的 hex 必须保持原样。
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -83,10 +83,10 @@ const DAYCOL = 'color-mix(in srgb, var(--tend-accent) 8%, transparent)';
 const CAL_ALIASES = {
   '--tend-cal-task': 'var(--tend-accent)',
   '--tend-cal-task-soft': 'var(--tend-accent-soft)',
-  '--tend-cal-note': 'var(--tend-amber)',
-  '--tend-cal-note-soft': 'var(--tend-amber-soft)',
-  '--tend-cal-mile': 'var(--tend-olive)',
-  '--tend-cal-mile-soft': 'var(--tend-olive-soft)',
+  '--tend-cal-note': 'var(--tend-rdx-q3-11)',
+  '--tend-cal-note-soft': 'var(--tend-rdx-q3-3)',
+  '--tend-cal-mile': 'var(--tend-rdx-ok-11)',
+  '--tend-cal-mile-soft': 'var(--tend-rdx-ok-3)',
 } as const;
 
 afterEach(() => {
@@ -110,7 +110,7 @@ describe('palette: data.json 持久化', () => {
     expect(restored.palette).toBe('huaqing');
   });
 
-  it('非法 slug 落盘前回落官方 B', async () => {
+  it('非法 slug 落盘前回落暖纸', async () => {
     const plugin = new TendPlugin(new App() as never, manifest);
     await plugin.setPalette('huaqing');
     await plugin.setPalette('ivy' as Palette);
@@ -118,7 +118,7 @@ describe('palette: data.json 持久化', () => {
     expect(await plugin.loadData()).toMatchObject({ palette: 'official' });
   });
 
-  it('默认 / 缺失 / 非法 / 显式 official 都保持官方 B', () => {
+  it('默认 / 缺失 / 非法 / 显式 official 都保持暖纸', () => {
     for (const raw of [{}, { palette: 'ivy' }, { palette: 42 }, { palette: 'official' }]) {
       const settings = mergeSettings(raw);
       expect(settings.palette).toBe('official');
@@ -133,20 +133,27 @@ describe('palette: data.json 持久化', () => {
   });
 });
 
-describe('palette: styles.css 官方 B 不变', () => {
-  it('官方 B 浅色 / 深色锁定值仍是 Curry 表里的原值', () => {
+describe('palette: styles.css 暖纸 0.7.5 token', () => {
+  it('暖纸浅色 / 深色符合 shadcn Stone 75° + 半透明深色细边 + AA 对比度', () => {
     expect(bLight).toMatchObject({
-      '--tend-bg': '#fbfaf7',
-      '--tend-paper': '#fbfaf7',
-      '--tend-card': '#f5f2ea',
+      '--tend-bg': '#faf9f6',
+      '--tend-paper': '#faf9f6',
+      '--tend-panel': '#ffffff',
+      '--tend-card': '#ece8e0',
+      '--tend-faint': '#6b655e',
       '--tend-accent': '#c2410c',
       '--tend-nowline': 'var(--tend-accent)',
+      '--tend-hero-height': '44px',
+      '--tend-status-height': '26px',
     });
     expect(bDark).toMatchObject({
-      '--tend-bg': '#1f1d1a',
-      '--tend-paper': '#1f1d1a',
-      '--tend-card': '#2c2924',
-      '--tend-accent': '#e08a62',
+      '--tend-bg': '#181715',
+      '--tend-paper': '#181715',
+      '--tend-panel': '#201e1c',
+      '--tend-card': '#2f2c28',
+      '--tend-line': 'rgba(255, 255, 255, 0.1)',
+      '--tend-faint': '#a19b92',
+      '--tend-accent': '#ea8c61',
       '--tend-nowline': 'var(--tend-accent)',
     });
     expect(bLifeLight).toMatchObject({
@@ -166,8 +173,8 @@ describe('palette: styles.css 官方 B 不变', () => {
   });
 });
 
-describe('palette: 六块 Curry token', () => {
-  it('每块都覆盖官方 B 的全部变量，且只声明 --tend-*（不改布局）', () => {
+describe('palette: 六套 0.7.5 配色 token', () => {
+  it('每块都覆盖暖纸的全部变量，且只声明 --tend-*（不改布局）', () => {
     const lightKeys = new Set([...Object.keys(bLight), ...Object.keys(bLifeLight)]);
     const darkKeys = new Set([
       ...Object.keys(bDark),
@@ -185,113 +192,76 @@ describe('palette: 六块 Curry token', () => {
           expect(decl.startsWith('--tend-')).toBe(true);
         }
       }
-      // 保持原值的尺寸 / 字体不得被新皮肤改动。
+      // 保持紧凑壳层尺寸与热力图格子尺寸一致。
       expect(lightVars['--tend-r']).toBe('8px');
-      expect(lightVars['--tend-hero-height']).toBe('54px');
-      expect(lightVars['--tend-status-height']).toBe('34px');
+      expect(lightVars['--tend-hero-height']).toBe('44px');
+      expect(lightVars['--tend-status-height']).toBe('26px');
       expect(lightVars['--tend-life-cell']).toBe('11px');
       expect(lightVars['--tend-life-gap']).toBe('3px');
     }
   });
 
-  it('花青：浅 / 深锁定值、热力图、四象限、问候、日历别名', () => {
+  it('花青：浅 / 深 shadcn Slate-Porcelain + 矿蓝强调 + Cool Mineral 语义', () => {
     expect(light('huaqing')).toMatchObject({
-      '--tend-bg': '#eef3f8',
-      '--tend-paper': '#eef3f8',
-      '--tend-panel': '#f7fafc',
-      '--tend-card': '#d8e3ee',
-      '--tend-accent': '#1f5a86',
-      '--tend-accent-ink': '#16466a',
-      '--tend-olive': '#5c6d38',
-      '--tend-amber': '#9a6208',
-      '--tend-sticky-rose-accent': '#a05548',
-      '--tend-q1-bg': '#d5e4f0',
-      '--tend-q1-line': '#adc5d8',
-      '--tend-q2-bg': '#e4eadc',
-      '--tend-q2-line': '#d0d8c4',
-      '--tend-q3-bg': '#f3ead6',
-      '--tend-q3-line': '#e5d6b4',
-      '--tend-q4-bg': '#e2eaf2',
-      '--tend-q4-line': '#c5d0db',
-      '--tend-life-0': '#e4ebf2',
-      '--tend-life-1': '#c5d8e8',
-      '--tend-life-2': '#7fa8c4',
-      '--tend-life-3': '#3d7aa3',
-      '--tend-life-4': '#1f5a86',
-      '--tend-greet-grad':
-        'radial-gradient(120% 95% at 100% 0%, #d5e4f0 0%, #e2eaf2 32%, #e4eadc 72%, #eef3f8 100%)',
+      '--tend-bg': '#f7f9fc',
+      '--tend-paper': '#f7f9fc',
+      '--tend-panel': '#ffffff',
+      '--tend-card': '#e5edf5',
+      '--tend-faint': '#5c6a7a',
+      '--tend-accent': '#1d5d96',
+      '--tend-accent-ink': '#144470',
+      '--tend-olive': '#566b34',
+      '--tend-amber': '#945d07',
+      '--tend-life-0': '#eaeff5',
+      '--tend-life-4': '#1d5d96',
       '--tend-daycol': DAYCOL,
-      '--tend-daycol-fallback': 'rgba(31, 90, 134, 0.08)',
       '--tend-nowline': 'var(--tend-accent)',
       ...CAL_ALIASES,
     });
     expect(dark('huaqing')).toMatchObject({
-      '--tend-bg': '#141920',
-      '--tend-paper': '#141920',
-      '--tend-card': '#262e38',
-      '--tend-accent': '#7eadd0',
-      '--tend-sticky-rose-accent': '#d08980',
-      '--tend-q1-bg': '#1a2d3c',
-      '--tend-q4-bg': '#212830',
-      '--tend-life-0': '#212830',
-      '--tend-life-1': '#1a2d3c',
-      '--tend-life-2': '#2c4960',
-      '--tend-life-3': '#3d7aa3',
-      '--tend-life-4': '#7eadd0',
-      '--tend-greet-grad':
-        'radial-gradient(120% 95% at 100% 0%, #1a2d3c 0%, #1c2630 32%, #2a3020 72%, #1b2128 100%)',
+      '--tend-bg': '#13171d',
+      '--tend-paper': '#13171d',
+      '--tend-card': '#28313d',
+      '--tend-line': 'rgba(255, 255, 255, 0.1)',
+      '--tend-faint': '#95a5b8',
+      '--tend-accent': '#7cb4e8',
+      '--tend-life-0': '#212832',
+      '--tend-life-4': '#7cb4e8',
       '--tend-daycol': DAYCOL,
-      '--tend-daycol-fallback': 'rgba(126, 173, 208, 0.08)',
       '--tend-nowline': 'var(--tend-accent)',
       ...CAL_ALIASES,
     });
   });
 
-  it('青杉：强调与偏黄橄榄可区分，热力图 / 四象限 / 问候跟随青绿', () => {
+  it('青杉：强调与偏黄橄榄可区分，Botanical Calm 语义', () => {
     const l = light('qingshan');
     const d = dark('qingshan');
     expect(l).toMatchObject({
-      '--tend-bg': '#eef5f1',
-      '--tend-paper': '#eef5f1',
-      '--tend-card': '#d3e3db',
-      '--tend-accent': '#14665c',
-      '--tend-accent-ink': '#0e4f47',
-      '--tend-olive': '#6a7038',
-      '--tend-olive-ink': '#53582c',
-      '--tend-amber': '#9a6208',
-      '--tend-sticky-rose-accent': '#a05548',
-      '--tend-q1-bg': '#d4ebe6',
-      '--tend-q4-bg': '#deeae4',
-      '--tend-life-0': '#e4eee9',
-      '--tend-life-1': '#c4ddd7',
-      '--tend-life-2': '#7db3ab',
-      '--tend-life-3': '#3d8a80',
-      '--tend-life-4': '#14665c',
-      '--tend-greet-grad':
-        'radial-gradient(120% 95% at 100% 0%, #d4ebe6 0%, #deeae4 32%, #e8ebda 72%, #eef5f1 100%)',
+      '--tend-bg': '#f6faf8',
+      '--tend-paper': '#f6faf8',
+      '--tend-card': '#e3ede8',
+      '--tend-faint': '#586a61',
+      '--tend-accent': '#0f6e62',
+      '--tend-accent-ink': '#0a4f46',
+      '--tend-olive': '#68732d',
+      '--tend-amber': '#945d07',
+      '--tend-life-0': '#e8f0ec',
+      '--tend-life-4': '#0f6e62',
       '--tend-daycol': DAYCOL,
-      '--tend-daycol-fallback': 'rgba(20, 102, 92, 0.08)',
       '--tend-nowline': 'var(--tend-accent)',
       ...CAL_ALIASES,
     });
     expect(d).toMatchObject({
-      '--tend-bg': '#131916',
-      '--tend-paper': '#131916',
-      '--tend-card': '#252e29',
-      '--tend-accent': '#6fbfb4',
-      '--tend-olive': '#b3b86e',
-      '--tend-olive-ink': '#c4c882',
-      '--tend-sticky-rose-accent': '#d08980',
-      '--tend-q1-bg': '#17332e',
-      '--tend-life-0': '#202824',
-      '--tend-life-1': '#17332e',
-      '--tend-life-2': '#2a524c',
-      '--tend-life-3': '#3d8a80',
-      '--tend-life-4': '#6fbfb4',
-      '--tend-greet-grad':
-        'radial-gradient(120% 95% at 100% 0%, #17332e 0%, #1a2621 32%, #2c3020 72%, #1a221e 100%)',
+      '--tend-bg': '#121815',
+      '--tend-paper': '#121815',
+      '--tend-card': '#26322c',
+      '--tend-line': 'rgba(255, 255, 255, 0.1)',
+      '--tend-faint': '#93a89d',
+      '--tend-accent': '#6cc9bc',
+      '--tend-olive': '#b6c26e',
+      '--tend-life-0': '#1f2924',
+      '--tend-life-4': '#6cc9bc',
       '--tend-daycol': DAYCOL,
-      '--tend-daycol-fallback': 'rgba(111, 191, 180, 0.08)',
       '--tend-nowline': 'var(--tend-accent)',
       ...CAL_ALIASES,
     });
@@ -300,53 +270,53 @@ describe('palette: 六块 Curry token', () => {
     expect(d['--tend-olive']).not.toBe(d['--tend-accent']);
   });
 
-  it('黛紫：浅 / 深锁定值、热力图、四象限、问候、日历别名', () => {
+  it('黛紫：回归烟紫主色（shadcn Iris-Zinc + Studio Plum 语义）', () => {
     expect(light('daizi')).toMatchObject({
-      '--tend-bg': '#f2f0f6',
-      '--tend-paper': '#f2f0f6',
-      '--tend-card': '#ddd7eb',
-      '--tend-accent': '#3f84a8',
-      '--tend-accent-ink': '#2f6a88',
-      '--tend-olive': '#5c6d38',
-      '--tend-amber': '#9a6208',
-      '--tend-sticky-rose-accent': '#a05548',
-      '--tend-q1-bg': '#e6f1f7',
-      '--tend-q4-bg': '#e7e3f0',
-      '--tend-life-0': '#eef3f6',
-      '--tend-life-1': '#d9e8f0',
-      '--tend-life-2': '#b9d7e6',
-      '--tend-life-3': '#6aa3c0',
-      '--tend-life-4': '#3f84a8',
-      '--tend-greet-grad':
-        'radial-gradient(120% 95% at 100% 0%, #e4def0 0%, #e7e3f0 32%, #e4eadc 72%, #f2f0f6 100%)',
+      '--tend-bg': '#f8f7fb',
+      '--tend-paper': '#f8f7fb',
+      '--tend-card': '#e8e3f2',
+      '--tend-faint': '#655d78',
+      '--tend-accent': '#6847a8',
+      '--tend-accent-ink': '#4d3185',
+      '--tend-olive': '#566b34',
+      '--tend-amber': '#945d07',
+      '--tend-life-0': '#efecf5',
+      '--tend-life-4': '#6847a8',
       '--tend-daycol': DAYCOL,
-      '--tend-daycol-fallback': 'rgba(63, 132, 168, 0.08)',
       '--tend-nowline': 'var(--tend-accent)',
       ...CAL_ALIASES,
     });
     expect(dark('daizi')).toMatchObject({
-      '--tend-bg': '#17141d',
-      '--tend-paper': '#17141d',
-      '--tend-card': '#2c2735',
-      '--tend-accent': '#3f84a8',
-      '--tend-sticky-rose-accent': '#d08980',
-      '--tend-q1-bg': '#1b2d38',
-      '--tend-q4-bg': '#26222e',
-      '--tend-life-0': '#26222e',
-      '--tend-life-1': '#1b2d38',
-      '--tend-life-2': '#264656',
-      '--tend-life-3': '#3f84a8',
-      '--tend-life-4': '#6aa8c6',
-      '--tend-greet-grad':
-        'radial-gradient(120% 95% at 100% 0%, #2a2340 0%, #221e2c 32%, #2a3020 72%, #1f1b27 100%)',
+      '--tend-bg': '#16141c',
+      '--tend-paper': '#16141c',
+      '--tend-card': '#2d283a',
+      '--tend-line': 'rgba(255, 255, 255, 0.1)',
+      '--tend-faint': '#a197b8',
+      '--tend-accent': '#b093eb',
+      '--tend-life-0': '#252130',
+      '--tend-life-4': '#b093eb',
       '--tend-daycol': DAYCOL,
-      '--tend-daycol-fallback': 'rgba(63, 132, 168, 0.08)',
       '--tend-nowline': 'var(--tend-accent)',
       ...CAL_ALIASES,
     });
   });
 
-  it('新皮肤的玫瑰便签不复用陶土 / 官方 B 深色玫瑰强调', () => {
+  it('native：跟随 Obsidian 原生变量，主色回退 shadcn Blue（无紫色）', () => {
+    expect(light('native')).toMatchObject({
+      '--tend-bg': 'var(--background-primary, #ffffff)',
+      '--tend-accent': 'var(--interactive-accent, #2563eb)',
+      '--tend-accent-ink': 'var(--text-accent, #1d4ed8)',
+      ...CAL_ALIASES,
+    });
+    expect(dark('native')).toMatchObject({
+      '--tend-bg': 'var(--background-primary, #141517)',
+      '--tend-accent': 'var(--interactive-accent, #60a5fa)',
+      '--tend-accent-ink': 'var(--text-accent, #93c5fd)',
+      ...CAL_ALIASES,
+    });
+  });
+
+  it('新皮肤的玫瑰便签不复用陶土 / 暖纸深色玫瑰强调', () => {
     for (const slug of PALETTES.slice(1)) {
       expect(light(slug)['--tend-sticky-rose-accent']).not.toBe('#c2410c');
       expect(dark(slug)['--tend-sticky-rose-accent']).not.toBe('#c2410c');

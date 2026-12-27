@@ -4,6 +4,7 @@
  * 这里不重载整个插件；渲染层共用 `t()`，语言判定是纯函数，覆盖这两点即可。
  */
 import { describe, expect, it } from 'vitest';
+import { PALETTES } from '../src/settings';
 import {
   de,
   detectLanguage,
@@ -155,6 +156,27 @@ describe('12 种语言字典完整性', () => {
       // `#项目/<slug>` 是写进库文件的固定语法，必须保持原样，不算简体残留。
       const copy = value.replace(/#项目/g, '');
       expect(simplifiedOnly.test(copy), `zh-TW:${key} => ${value}`).toBe(false);
+    }
+  });
+
+  it('6 套配色显示名：中文与英文新标签，内部 slug 不变，旧名称不再出现', () => {
+    expect(PALETTES).toEqual(['official', 'huaqing', 'qingshan', 'daizi', 'classic', 'native']);
+    expect(
+      PALETTES.map((slug) => DICTIONARIES.zh[`palette.${slug}` as MessageKey]),
+    ).toEqual(['暖纸', '花青', '青杉', '黛紫', '经典', '原生']);
+    expect(
+      PALETTES.map((slug) => DICTIONARIES.en[`palette.${slug}` as MessageKey]),
+    ).toEqual(['Warm Paper', 'Huaqing', 'Qingshan', 'Daizi', 'Classic', 'Native']);
+    for (const lang of ALL_LANGUAGES) {
+      const labels = PALETTES.map((slug) => DICTIONARIES[lang][`palette.${slug}` as MessageKey]);
+      for (const label of labels) {
+        expect(label.trim(), lang).not.toBe('');
+        expect(label, lang).not.toMatch(/[\r\n]/);
+        expect(label, lang).not.toBe('classic');
+        expect(label, lang).not.toMatch(
+          /Official B|官方 B|Obsidian Native|Obsidian Nativ|Obsidian Nativo|Nativo de Obsidian|Obsidian ネイティブ|Obsidian 기본|Obsidian Yerel|Тема Obsidian|跟随 Obsidian|跟隨 Obsidian/,
+        );
+      }
     }
   });
 

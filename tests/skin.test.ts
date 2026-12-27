@@ -87,7 +87,7 @@ describe('skin: 皮肤模式解析', () => {
     expect(listener).toBeNull();
   });
 
-  it('applyPalette：官方 B 不写属性，新配色写对应 slug，非法值回落官方 B', () => {
+  it('applyPalette：暖纸不写属性，新配色写对应 slug，非法值回落暖纸', () => {
     const root = createDiv();
     applyPalette(root, 'huaqing');
     expect(root.getAttribute('data-tend-palette')).toBe('huaqing');

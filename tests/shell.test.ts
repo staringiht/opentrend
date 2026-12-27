@@ -80,8 +80,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('shell: 13 个视图注册与切换', () => {
-  it('顶部导航渲染 4 组、13 个导航项，顺序与路由表一致', () => {
+describe('shell: 14 个视图注册与切换', () => {
+  it('顶部导航渲染 4 组、14 个导航项，顺序与路由表一致', () => {
     const { shell: mounted, container: host } = mount();
     const groups = [...host.querySelectorAll('.tend-gbtn')];
     expect(groups.map((button) => button.querySelector('.tend-gbtn-label')?.textContent)).toEqual(
@@ -184,7 +184,7 @@ describe('shell: 13 个视图注册与切换', () => {
     expect(pluginHost.savedSkins).toEqual(['light', 'dark', 'follow']);
   });
 
-  it('配色来自设置：根节点带 data-tend-palette，官方 B 不写属性', () => {
+  it('配色来自设置：根节点带 data-tend-palette，暖纸不写属性', () => {
     const { shell: mounted, container: host } = mount({ palette: 'huaqing' });
     const root = host.querySelector<HTMLElement>('.tend-root')!;
     expect(root).toBe(mounted.root);

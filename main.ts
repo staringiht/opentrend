@@ -63,6 +63,7 @@ import { createDatePicker } from './src/ui/datePicker';
 import { waitForMetadata } from './src/ui/digest';
 import { createAttentionSession } from './src/ui/attentionSession';
 import { DONATE_HINT, DONATE_TITLE, openDonateModal } from './src/ui/donate';
+import { BackupModal } from './src/ui/backupModal';
 import { t } from './src/i18n';
 import {
   openDailyReviewNote,
@@ -323,6 +324,14 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
       name: t('main.command.insertTime'),
       callback: () => {
         void this.insertCurrentTime();
+      },
+    });
+
+    this.addCommand({
+      id: 'open-export-import',
+      name: t('main.command.exportImport'),
+      callback: () => {
+        new BackupModal(this.app, this).open();
       },
     });
 
@@ -1017,6 +1026,32 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     await this.saveData(serializeSettings(this.settings));
   }
 
+  /**
+   * 导入备份后一次性写入设置，并立即同步仓储 / 皮肤 / 打开视图。
+   *
+   * 走现有 saveSettings 落盘；根目录与扫描规则变化时复用仓储的
+   * setRootFolder / setScanRules 重建索引，最后 emit 让壳更新皮肤与配色。
+   */
+  async applyImportedSettings(next: TendSettings): Promise<void> {
+    const previous = this.settings;
+    const sanitized = serializeSettings(next);
+    this.settings = sanitized;
+    await this.saveSettings();
+    const rootChanged = sanitized.rootFolder !== previous.rootFolder;
+    const scanChanged =
+      sanitized.scanInclude.join('\u0000') !== previous.scanInclude.join('\u0000') ||
+      sanitized.scanExclude.join('\u0000') !== previous.scanExclude.join('\u0000');
+    if (rootChanged) await this.store?.setRootFolder(sanitized.rootFolder);
+    if (scanChanged) await this.store?.setScanRules(sanitized.scanInclude, sanitized.scanExclude);
+    this.emit();
+  }
+
+  /** 导入文件写入后重建任务索引并刷新所有打开的 Tend 视图。 */
+  async refreshAfterImport(): Promise<void> {
+    await this.store?.rebuild();
+    this.emit();
+  }
+
   async activateView(): Promise<void> {
     const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE);
     let leaf = existing[0];
@@ -1366,6 +1401,17 @@ export class TendSettingTab extends PluginSettingTab {
       .addButton((button) => {
         button.setButtonText(DONATE_TITLE).setCta().onClick(() => {
           openDonateModal(this.app);
+        });
+      });
+
+    new Setting(containerEl).setName(t('settings.heading.backup')).setHeading();
+
+    new Setting(containerEl)
+      .setName(t('settings.backup.open'))
+      .setDesc(t('settings.backup.desc'))
+      .addButton((button) => {
+        button.setButtonText(t('settings.backup.open')).onClick(() => {
+          new BackupModal(this.app, this.plugin).open();
         });
       });
   }

@@ -270,7 +270,7 @@ describe('选中结果（F-126）', () => {
 });
 
 describe('视图跳转面板（F-127）', () => {
-  it('列出 13 个视图，点击关闭并真正切视图', async () => {
+  it('列出 14 个视图，点击关闭并真正切视图', async () => {
     const { shell: mounted, root } = await mountShell();
     root.querySelector<HTMLButtonElement>('[data-tend-palette-open]')!.click();
     await flush();
@@ -278,7 +278,7 @@ describe('视图跳转面板（F-127）', () => {
     const panel = searchPanel();
     expect(panel).not.toBeNull();
     const items = [...panel!.querySelectorAll<HTMLElement>('[data-tend-palette-view]')];
-    expect(items).toHaveLength(13);
+    expect(items).toHaveLength(14);
     expect(items.map((item) => item.dataset.tendPaletteView).sort()).toEqual(
       VIEWS.map((view) => view.id).sort(),
     );

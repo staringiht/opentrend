@@ -226,3 +226,129 @@ describe('顶栏闲置分组按钮：压住宿主 button 的芯片描边', () =>
     expect(on.get('box-shadow')).toBe('none');
   });
 });
+
+describe('顶栏分组按钮选中态：只保留下划线，去掉底色与方框', () => {
+  interface ParsedRule {
+    selectors: string[];
+    body: string;
+    index: number;
+  }
+
+  function parseRules(): ParsedRule[] {
+    // 用等长空白替换注释，避免注释里的文字干扰选择器解析。
+    const clean = stylesheet.replace(/\/\*[\s\S]*?\*\//g, (comment) =>
+      comment.replace(/[^\n]/g, ' '),
+    );
+    const rules: ParsedRule[] = [];
+    const pattern = /([^{}]+)\{([^{}]*)\}/g;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(clean)) !== null) {
+      const prelude = match[1].trim();
+      if (!prelude || prelude.startsWith('@')) continue;
+      rules.push({
+        selectors: prelude
+          .split(',')
+          .map((selector) => selector.trim().replace(/\s+/g, ' '))
+          .filter(Boolean),
+        body: match[2],
+        index: match.index,
+      });
+    }
+    return rules;
+  }
+
+  const rules = parseRules();
+  const classicRule = rules.find((rule) =>
+    rule.selectors.some(
+      (selector) =>
+        selector.includes('[data-tend-palette="classic"]') &&
+        selector.endsWith('.tend-gbtn.tend-on'),
+    ),
+  );
+  const overrideRule = rules.find((rule) =>
+    rule.selectors.includes('.tend-root[data-tend-palette] .tend-gbtn.tend-on'),
+  );
+
+  it('存在压过 classic 的分组选中态覆盖规则，底色透明且无阴影', () => {
+    expect(classicRule).toBeDefined();
+    expect(overrideRule).toBeDefined();
+    expect(overrideRule!.index).toBeGreaterThan(classicRule!.index);
+    expect(overrideRule!.selectors).toEqual(
+      expect.arrayContaining([
+        '.tend-root[data-tend-palette] .tend-gbtn.tend-on',
+        '.tend-root[data-tend-palette] .tend-gbtn.tend-on:hover',
+        '.tend-root[data-tend-palette] .tend-gbtn.tend-on:focus',
+        '.tend-root[data-tend-palette] .tend-gbtn.tend-on:active',
+      ]),
+    );
+    const override = declarations(overrideRule!.body);
+    expect(override.get('background')).toBe('transparent');
+    expect(override.get('box-shadow')).toBe('none');
+    expect(override.get('border-color')).toBe('transparent');
+  });
+
+  it('选中态底部下划线 ::after 仍保留', () => {
+    const afterRule = rules.find((rule) =>
+      rule.selectors.some((selector) =>
+        selector.endsWith('.tend-gbtn.tend-on::after'),
+      ),
+    );
+    expect(afterRule).toBeDefined();
+    const after = declarations(afterRule!.body);
+    expect(after.get('content')).toBe('""');
+    expect(after.get('bottom')).toBe('0');
+    expect(after.get('background')).toBe('var(--tend-accent)');
+  });
+
+  it('鼠标聚焦与按下不出现方框或底色', () => {
+    const mouseFocus = rules.find((rule) =>
+      rule.selectors.includes('.tend-root .tend-gbtn:focus:not(:focus-visible)'),
+    );
+    expect(mouseFocus).toBeDefined();
+    const focus = declarations(mouseFocus!.body);
+    expect(focus.get('outline')).toBe('none');
+    expect(focus.get('box-shadow')).toBe('none');
+    expect(focus.get('background')).toBe('transparent');
+
+    const active = rules.find((rule) =>
+      rule.selectors.includes('.tend-root .tend-gbtn:active'),
+    );
+    expect(active).toBeDefined();
+    const activeDecl = declarations(active!.body);
+    expect(activeDecl.get('outline')).toBe('none');
+    expect(activeDecl.get('box-shadow')).toBe('none');
+    expect(activeDecl.get('background')).toBe('transparent');
+  });
+
+  it('键盘 :focus-visible 改用底部下划线而非方形外框', () => {
+    const focusVisibleRules = rules.filter((rule) =>
+      rule.selectors.includes('.tend-root .tend-gbtn:focus-visible'),
+    );
+    expect(focusVisibleRules.length).toBeGreaterThan(0);
+    const latest = declarations(focusVisibleRules[focusVisibleRules.length - 1].body);
+    expect(latest.get('outline')).toBe('none');
+    expect(latest.get('box-shadow')).toBe('none');
+
+    const focusAfter = rules.find((rule) =>
+      rule.selectors.includes('.tend-root .tend-gbtn:focus-visible::after'),
+    );
+    expect(focusAfter).toBeDefined();
+    const after = declarations(focusAfter!.body);
+    expect(after.get('content')).toBe('""');
+    expect(after.get('bottom')).toBe('0');
+    expect(after.get('background')).toBe('var(--tend-accent)');
+  });
+
+  it('新增分组按钮规则不使用 !important', () => {
+    const gbtnRules = rules.filter(
+      (rule) =>
+        classicRule !== undefined &&
+        rule.index > classicRule.index &&
+        rule.selectors.some((selector) => selector.includes('.tend-gbtn')),
+    );
+    expect(gbtnRules.length).toBeGreaterThan(0);
+    for (const rule of gbtnRules) {
+      expect(rule.body, rule.selectors.join(', ')).not.toContain('!important');
+    }
+  });
+});

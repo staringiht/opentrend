@@ -1,8 +1,8 @@
 /**
- * 视图路由表：10 个视图的 id、标题、副标题与导航分组。
+ * 视图路由表：14 个视图的 id、标题、副标题与导航分组。
  *
  * 分组与顺序照搬 orig-B-topnav.html：
- *   主功能（首页/待办清单）→ 待办任务（日/周/月/年）→ 任务规划（项目/循环任务）→ 探索（日历/人生热力图）。
+ *   主功能（首页/待办清单）→ 待办任务（日/周/月/年）→ 任务规划（项目/循环任务）→ 探索（日历/脉络/人生热力图）。
  */
 
 import { t } from './i18n';
@@ -19,6 +19,7 @@ export type ViewId =
   | 'table'
   | 'gantt'
   | 'calendar'
+  | 'timeline'
   | 'life'
   | 'project'
   | 'recur';
@@ -138,6 +139,13 @@ export const VIEWS: readonly ViewDefinition[] = [
     group: 'explore',
   },
   {
+    id: 'timeline',
+    title: t('view.timeline.title'),
+    subtitle: t('view.timeline.subtitle'),
+    hint: t('view.timeline.hint'),
+    group: 'explore',
+  },
+  {
     id: 'life',
     title: t('view.life.title'),
     subtitle: t('view.life.subtitle'),
@@ -151,7 +159,7 @@ export const NAV_GROUPS: readonly NavGroupDefinition[] = [
   { id: 'main', title: t('nav.group.main'), views: ['home', 'dashboard', 'todo'] },
   { id: 'task', title: t('nav.group.task'), views: ['day', 'week', 'month', 'year', 'table'] },
   { id: 'plan', title: t('nav.group.plan'), views: ['project', 'recur', 'gantt'] },
-  { id: 'explore', title: t('nav.group.explore'), views: ['calendar', 'life'] },
+  { id: 'explore', title: t('nav.group.explore'), views: ['calendar', 'timeline', 'life'] },
 ] as const;
 
 /** 默认视图。 */

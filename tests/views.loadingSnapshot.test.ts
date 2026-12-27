@@ -13,7 +13,7 @@ import type { ViewId } from '../src/router';
 import { t } from '../src/i18n';
 
 const NOW = new Date(2026, 11, 15, 9, 30, 0);
-const VERSION = '0.7.4';
+const VERSION = '0.7.5';
 
 function makeTask(title: string, extra: Partial<Task> = {}): Task {
   return {
@@ -305,6 +305,26 @@ describe('视图同步快照首帧', () => {
     recur.created.release({ rules: [makeRule('后台规则')] });
     await flush();
     expect(recur.root.querySelector('.tend-rcard-name')?.textContent).toBe('后台规则');
+    cleanup();
+
+    const timeline = mount('timeline', {
+      tasks: [makeTask('快照任务')],
+      projects: [makeProject()],
+      goals: null,
+      notes: [makeNote('快照便签')],
+      rules: null,
+    });
+    expect(timeline.root.textContent).toContain('快照任务');
+    expect(timeline.root.textContent).toContain('快照便签');
+    expect(timeline.root.querySelector('.tend-view-loading')).toBeNull();
+    timeline.created.release({
+      tasks: [makeTask('后台任务')],
+      projects: [makeProject()],
+      notes: [makeNote('后台便签')],
+    });
+    await flush();
+    expect(timeline.root.textContent).toContain('后台任务');
+    expect(timeline.root.textContent).toContain('后台便签');
   });
 });
 
@@ -319,6 +339,7 @@ describe('视图冷启动加载态', () => {
     'year',
     'table',
     'calendar',
+    'timeline',
     'life',
     'project',
     'recur',

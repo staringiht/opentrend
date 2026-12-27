@@ -2,9 +2,9 @@
 /**
  * classic 配色皮肤（0.7）：
  * - 接到现有 palette 设置与顶栏 / 设置页切换，不另做开关；
- * - 名称只叫 classic，不出现 Operon；
+ * - 名称按语言本地化（经典等），不出现 Operon；
  * - 强调色蓝 #3f84a8，选中色蓝 #397ef4；
- * - 默认仍是官方 B，花青 / 青杉 / 黛紫保留；
+ * - 默认仍是暖纸，花青 / 青杉 / 黛紫保留；
  * - classic 首页仍用四象限强调色，不用粉色；左上角标志可仍是粉色。
  */
 import { readFileSync } from 'node:fs';
@@ -55,8 +55,8 @@ afterEach(() => {
 });
 
 describe('classic 配色：设置与界面名称', () => {
-  it('classic 接入现有 palette；默认仍是官方 B，原有配色都保留', () => {
-    expect(PALETTES).toEqual(['official', 'huaqing', 'qingshan', 'daizi', 'classic']);
+  it('classic 接入现有 palette；默认仍是暖纸，原有配色都保留', () => {
+    expect(PALETTES).toEqual(['official', 'huaqing', 'qingshan', 'daizi', 'classic', 'native']);
     expect(createDefaultSettings().palette).toBe('official');
     expect(normalizePalette('classic')).toBe('classic');
     expect(mergeSettings({ palette: 'classic' }).palette).toBe('classic');
@@ -65,10 +65,25 @@ describe('classic 配色：设置与界面名称', () => {
     );
   });
 
-  it('界面名称是 classic，不是 Operon；12 种语言都不出现 Operon', () => {
-    expect(paletteLabel('classic')).toBe('classic');
-    for (const lang of ['zh', 'zh-TW', 'en', 'tr', 'de', 'fr', 'es', 'ja', 'ru', 'it', 'pt-BR', 'ko'] as const) {
-      expect(t('palette.classic', undefined, lang)).toBe('classic');
+  it('界面名称是 经典 / Classic 等本地化名称，不是 Operon；12 种语言都不出现 Operon', () => {
+    expect(paletteLabel('classic')).toBe('经典');
+    const expected = {
+      zh: '经典',
+      'zh-TW': '經典',
+      en: 'Classic',
+      tr: 'Klasik',
+      de: 'Klassisch',
+      fr: 'Classique',
+      es: 'Clásico',
+      ja: 'クラシック',
+      ru: 'Классика',
+      it: 'Classico',
+      'pt-BR': 'Clássico',
+      ko: '클래식',
+    } as const;
+    for (const [lang, label] of Object.entries(expected)) {
+      expect(t('palette.classic', undefined, lang as keyof typeof expected)).toBe(label);
+      expect(t('palette.classic', undefined, lang as keyof typeof expected)).not.toMatch(/operon/i);
     }
     expect(zh['palette.classic']).not.toMatch(/operon/i);
     expect(en['palette.classic']).not.toMatch(/operon/i);
@@ -113,7 +128,7 @@ describe('classic 配色：设置与界面名称', () => {
     expect(shell.root.getAttribute('data-tend-palette')).toBe('classic');
     expect(container.querySelector('.tend-logo')).not.toBeNull();
 
-    // 通过既有设置订阅切回官方 B：属性被移除，没有额外独立开关。
+    // 通过既有设置订阅切回暖纸：属性被移除，没有额外独立开关。
     const next: TendSettings = { ...settings, palette: 'official' };
     (host as { settings: TendSettings }).settings = next;
     for (const listener of listeners) listener(next);
@@ -122,23 +137,23 @@ describe('classic 配色：设置与界面名称', () => {
 });
 
 describe('classic 配色：颜色与首页', () => {
-  it('classic 浅色 / 深色块强调色是蓝 #3f84a8，选中色是蓝 #397ef4', () => {
+  it('classic 浅色 / 深色符合 shadcn Zinc + 钢蓝 / 选中蓝', () => {
     const light = block('.tend-root[data-tend-palette="classic"]');
     const dark = block('.tend-root[data-tend-palette="classic"].tend-skin-dark');
-    expect(light).toContain('--tend-accent: #3f84a8;');
-    expect(dark).toContain('--tend-accent: #3f84a8;');
-    expect(light).toContain('--tend-select: #397ef4;');
-    expect(light).toContain('--tend-select-soft: #e8f1ff;');
+    expect(light).toContain('--tend-accent: #36789c;');
+    expect(dark).toContain('--tend-accent: #63a4c9;');
+    expect(light).toContain('--tend-select: #2563eb;');
+    expect(light).toContain('--tend-select-soft: #eff6ff;');
     expect(dark).toContain('--tend-select: #60a5fa;');
     // classic 不出现旧粉色 / 紫色。
     for (const old of ['#db2777', '#be185d', '#f472b6', '#f9a8d4', '#fce7f3', '#fdf2f8', '#fbcfe8', '#9d174d', '#7c5cbf', '#5a4580', '#8b5cf6', '#7c3aed']) {
       expect(light.toLowerCase()).not.toContain(old);
       expect(dark.toLowerCase()).not.toContain(old);
     }
-    expect(light).toContain('--tend-sticky-accent: #3f84a8;');
-    expect(dark).toContain('--tend-sticky-accent: #3f84a8;');
-    expect(light).toContain('--tend-life-4: #3f84a8;');
-    expect(dark).toContain('--tend-life-3: #3f84a8;');
+    expect(light).toContain('--tend-sticky-accent: #5e6b78;');
+    expect(dark).toContain('--tend-sticky-accent: #8c96a3;');
+    expect(light).toContain('--tend-life-4: #36789c;');
+    expect(dark).toContain('--tend-life-4: #63a4c9;');
   });
 
   it('classic 选中态覆盖用蓝色变量，不用粉色强调', () => {

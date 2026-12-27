@@ -151,7 +151,7 @@ describe('待办清单：切换条与记忆', () => {
       '本周',
     ]);
     // 主视图数量与路由表一致
-    expect(root.querySelectorAll('.tend-nav-item[data-tend-view]')).toHaveLength(13);
+    expect(root.querySelectorAll('.tend-nav-item[data-tend-view]')).toHaveLength(14);
   });
 
   it('切换后记住设置；再次打开待办回到上次列表', async () => {

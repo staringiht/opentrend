@@ -62,7 +62,7 @@ function flush(): Promise<void> {
 }
 
 describe('快捷命令：注册', () => {
-  it('既有五条名称不变，新增四条中文命令，且不注册默认快捷键', async () => {
+  it('既有命令名称不变，新增导出与导入命令，且不注册默认快捷键', async () => {
     plugin = new TendPlugin(new App() as never, {
       id: 'tend',
       name: 'Tend',
@@ -86,7 +86,10 @@ describe('快捷命令：注册', () => {
       '跳到今日',
       '新建便签',
       '在新任务里插入当前时间',
+      '导出与导入',
     ]);
+    const backup = commands.find((command) => command.id === 'open-export-import');
+    expect(backup?.name).toBe('导出与导入');
     expect(commands.every((command) => !('hotkeys' in command))).toBe(true);
   });
 

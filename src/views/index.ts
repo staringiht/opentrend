@@ -16,6 +16,7 @@ import { render as renderMonth } from './month';
 import { render as renderYear } from './year';
 import { render as renderTable } from './table';
 import { render as renderCalendar } from './calendar';
+import { render as renderTimeline } from './timeline';
 import { render as renderLife } from './life';
 import { render as renderProject } from './project';
 import { render as renderRecur } from './recur';
@@ -32,6 +33,7 @@ export const VIEW_RENDERERS: Readonly<Record<ViewId, ViewRenderer>> = {
   year: renderYear,
   table: renderTable,
   calendar: renderCalendar,
+  timeline: renderTimeline,
   life: renderLife,
   project: renderProject,
   recur: renderRecur,
