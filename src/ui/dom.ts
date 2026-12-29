@@ -166,21 +166,51 @@ export function createSpanIn(
 }
 
 /**
+ * 设置运行期动态 CSS 属性（含 `--*` 自定义属性），兼容 Obsidian 与 jsdom。
+ *
+ * 真实 Obsidian 的 `HTMLElement.setCssProps` 会逐项走 `style.setProperty`，
+ * 能正确写入自定义属性；`setCssStyles` 只是 `style[key] = value`，写不了
+ * `--*`。预览与 jsdom 没有 `setCssProps` 时同样退回标准 `setProperty`。
+ */
+export function applyCssProps(el: HTMLElement, props: Record<string, string>): void {
+  const target = el as HTMLElement & {
+    setCssProps?: (props: Record<string, string>) => void;
+  };
+  if (typeof target.setCssProps === 'function') {
+    target.setCssProps(props);
+    return;
+  }
+  for (const [name, value] of Object.entries(props)) {
+    el.style.setProperty(name, value);
+  }
+}
+
+/**
  * 给元素写运行期动态样式（如弹框像素坐标），兼容 Obsidian 与 jsdom。
  *
- * 静态样式一律写在 CSS 类里；这里只处理必须现算的内联值。真实 Obsidian 的
- * `HTMLElement.setCssStyles` 会走宿主推荐通道；预览与 jsdom 没有实现时退回
- * 标准 `CSSStyleDeclaration.setProperty`，两边最终 DOM 样式完全一致。
+ * 静态样式一律写在 CSS 类里；这里只处理必须现算的内联值。普通属性真实
+ * Obsidian 的 `HTMLElement.setCssStyles` 会走宿主推荐通道；自定义属性
+ * (`--*`) 走 `applyCssProps`，避免被 `setCssStyles` 丢值。预览与 jsdom
+ * 没有宿主方法时退回标准 `CSSStyleDeclaration.setProperty`。
  */
 export function applyCssStyles(el: HTMLElement, styles: Record<string, string>): void {
+  const customProps: Record<string, string> = {};
+  const regularStyles: Record<string, string> = {};
+  for (const [name, value] of Object.entries(styles)) {
+    if (name.startsWith('--')) customProps[name] = value;
+    else regularStyles[name] = value;
+  }
+  if (Object.keys(customProps).length > 0) applyCssProps(el, customProps);
+  if (Object.keys(regularStyles).length === 0) return;
+
   const target = el as HTMLElement & {
     setCssStyles?: (styles: Partial<CSSStyleDeclaration>) => void;
   };
   if (typeof target.setCssStyles === 'function') {
-    target.setCssStyles(styles);
+    target.setCssStyles(regularStyles);
     return;
   }
-  for (const [name, value] of Object.entries(styles)) {
+  for (const [name, value] of Object.entries(regularStyles)) {
     const cssName = name.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`);
     el.style.setProperty(cssName, value);
   }

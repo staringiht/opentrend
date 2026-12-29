@@ -8,7 +8,15 @@
  * 所有任务、便签、项目都走 `TendRepository` 真实数据，订阅 onChange 刷新；
  * 保留 0.6.13 的便签新建 / 编辑 / 删除 / 拖拽与 24 小时时间线能力。
  */
-import { setIcon, setIconText, createDivIn, createElIn, createSpanIn } from '../ui/dom';
+import {
+  applyCssProps,
+  applyCssStyles,
+  setIcon,
+  setIconText,
+  createDivIn,
+  createElIn,
+  createSpanIn,
+} from '../ui/dom';
 import { t } from '../i18n';
 import type { ViewRenderer } from './types';
 import { createLoadingState, peekNotes, peekProjects, peekTasks } from './loading';
@@ -24,6 +32,7 @@ import {
   formatChineseDate,
   formatMonthDay,
   formatNoteMeta,
+  formatShortDate,
   greetingText,
   hourLabels,
   minutesToPercent,
@@ -40,12 +49,16 @@ import {
   todayOf,
 } from '../model/home';
 import {
+  buildDailyHeatmap,
   buildDashboard,
+  computeHeatmapWeeks,
   daysBetween,
   shortMonthDay,
   weekdayFullKey,
   weekdayShortKey,
   type AttentionItem,
+  type DailyHeatmapData,
+  type DailyHeatmapDay,
   type DashboardData,
   type DashboardReason,
   type DashboardStatKey,
@@ -76,24 +89,34 @@ const TRASH_ICON =
   '<path d="M6.8 7.2l.8 11.2a1.6 1.6 0 0 0 1.6 1.5h5.6a1.6 1.6 0 0 0 1.6-1.5l.8-11.2"/>' +
   '<path d="M10.4 10.6v5.6M13.6 10.6v5.6"/></svg>';
 
-/** 首页四象限固定色（所有皮肤一致；classic 也不用粉色）。 */
-export const HOME_QUADRANT_COLORS: Record<Quadrant, string> = {
-  Q1: '#e41a1b',
-  Q2: '#3f84a8',
-  Q3: '#ff7124',
-  Q4: '#787878',
-};
-
 interface DashTipSpec {
   title?: string;
+  badges?: string[];
   meta?: string[];
   body?: string;
   list?: string[];
+  /** 传空字符串则不渲染列表小标题（热力图浮层用）。 */
+  listHead?: string;
   more?: string;
   empty?: string;
 }
 
 type DashTipSource = DashTipSpec | (() => DashTipSpec);
+
+const MONTH_KEYS = [
+  'date.month.jan',
+  'date.month.feb',
+  'date.month.mar',
+  'date.month.apr',
+  'date.month.may',
+  'date.month.jun',
+  'date.month.jul',
+  'date.month.aug',
+  'date.month.sep',
+  'date.month.oct',
+  'date.month.nov',
+  'date.month.dec',
+] as const;
 
 /** 渲染首页。 */
 export const render: ViewRenderer = (container, ctx) => {
@@ -113,6 +136,13 @@ export const render: ViewRenderer = (container, ctx) => {
 
   let latestData: DashboardData | null = null;
   let latestSummary = completionSummary([], ctx.clock.now());
+  let latestHeatmap: DailyHeatmapData | null = null;
+  let pinnedHeatmapDate: string | null = null;
+  let heatmapWeeks = computeHeatmapWeeks(0);
+  let heatmapPlotEl: HTMLElement | null = null;
+  let heatmapMonthRowEl: HTMLElement | null = null;
+  let heatmapGridEl: HTMLElement | null = null;
+  let activeTipAnchor: HTMLElement | null = null;
 
   const root = createDivIn(doc);
   root.className = 'tend-home home';
@@ -137,9 +167,24 @@ export const render: ViewRenderer = (container, ctx) => {
     return `${quadrant} · ${t(key)}`;
   };
 
+  function setHeatmapPinned(date: string | null): void {
+    pinnedHeatmapDate = date;
+    if (!heatmapGridEl) return;
+    for (const cell of heatmapGridEl.querySelectorAll<HTMLElement>(
+      '.tend-dash-hm-cell[data-date]',
+    )) {
+      const selected = cell.getAttribute('data-date') === date;
+      cell.classList.toggle('is-selected', selected);
+      cell.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    }
+  }
+
   function hideTip(): void {
     tooltip.hidden = true;
+    activeTipAnchor = null;
     tooltip.removeAttribute('data-tend-tooltip-for');
+    tooltip.classList.remove('is-pinned');
+    if (pinnedHeatmapDate) setHeatmapPinned(null);
   }
 
   function renderTip(spec: DashTipSpec): boolean {
@@ -148,6 +193,14 @@ export const render: ViewRenderer = (container, ctx) => {
       const title = createDivIn(doc);
       title.className = 'tend-dash-tip-title';
       title.textContent = spec.title;
+      if (spec.badges) {
+        for (const badgeText of spec.badges) {
+          const badge = createElIn(doc, 'small');
+          badge.className = 'tend-dash-tip-badge';
+          badge.textContent = badgeText;
+          title.appendChild(badge);
+        }
+      }
       tooltip.appendChild(title);
     }
     if (spec.meta) {
@@ -160,10 +213,12 @@ export const render: ViewRenderer = (container, ctx) => {
       }
     }
     if (spec.list && spec.list.length > 0) {
-      const head = createDivIn(doc);
-      head.className = 'tend-dash-tip-listhead';
-      head.textContent = t('home.dash.tip.tasks');
-      tooltip.appendChild(head);
+      if (spec.listHead !== '') {
+        const head = createDivIn(doc);
+        head.className = 'tend-dash-tip-listhead';
+        head.textContent = spec.listHead ?? t('home.dash.tip.tasks');
+        tooltip.appendChild(head);
+      }
       const list = createElIn(doc, 'ul');
       list.className = 'tend-dash-tip-list';
       for (const item of spec.list) {
@@ -195,36 +250,66 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   function positionTip(anchor: HTMLElement): void {
+    activeTipAnchor = anchor;
     const win = doc.defaultView;
     const vw = win?.innerWidth || 1024;
     const vh = win?.innerHeight || 768;
     const rect = anchor.getBoundingClientRect();
     const text = tooltip.textContent ?? '';
+    const gap = 8;
+    // `position: fixed` is resolved against the nearest containing block
+    // (e.g. `.tend-root { container-type: inline-size }` or a host transform),
+    // not necessarily the viewport. Probe the actual origin at (0, 0) and
+    // subtract it so the tooltip lands on viewport coordinates.
+    applyCssStyles(tooltip, { left: '0px', top: '0px' });
+    const origin = tooltip.getBoundingClientRect();
+    const originX = origin.left;
+    const originY = origin.top;
     const width = tooltip.offsetWidth || Math.min(320, Math.max(160, text.length * 12));
     const height = tooltip.offsetHeight || Math.min(220, 44 + text.length / 10);
-    const gap = 8;
     let left = rect.left + rect.width / 2 - width / 2;
     left = Math.max(8, Math.min(left, Math.max(8, vw - width - 8)));
-    let top = rect.top - height - gap;
-    let placement = 'top';
-    if (top < 8) {
-      top = rect.bottom + gap;
+    const aboveTop = rect.top - height - gap;
+    const belowTop = rect.bottom + gap;
+    const fitsAbove = aboveTop >= 8;
+    const fitsBelow = belowTop + height <= vh - 8;
+    let top: number;
+    let placement: string;
+    if (fitsAbove) {
+      top = aboveTop;
+      placement = 'top';
+    } else if (fitsBelow) {
+      top = belowTop;
       placement = 'bottom';
+    } else {
+      // Neither side fully fits in the viewport: keep the 8px gap and let
+      // the tooltip overflow the tighter edge instead of covering the anchor.
+      const spaceAbove = Math.max(0, rect.top - 8);
+      const spaceBelow = Math.max(0, vh - rect.bottom - 8);
+      if (spaceAbove >= spaceBelow) {
+        top = aboveTop;
+        placement = 'top';
+      } else {
+        top = belowTop;
+        placement = 'bottom';
+      }
     }
-    const maxTop = Math.max(8, vh - height - 8);
-    if (top > maxTop) top = maxTop;
-    tooltip.style.left = `${Math.round(left)}px`;
-    tooltip.style.top = `${Math.round(top)}px`;
+    applyCssStyles(tooltip, {
+      left: `${left - originX}px`,
+      top: `${top - originY}px`,
+    });
     tooltip.setAttribute('data-placement', placement);
   }
 
   function showTip(anchor: HTMLElement, source: DashTipSource): void {
+    if (pinnedHeatmapDate) setHeatmapPinned(null);
     const spec = typeof source === 'function' ? source() : source;
     if (!renderTip(spec)) {
       hideTip();
       return;
     }
     tooltip.hidden = false;
+    tooltip.classList.remove('is-pinned');
     positionTip(anchor);
     const id =
       anchor.getAttribute('data-tend-task') ??
@@ -458,6 +543,155 @@ export const render: ViewRenderer = (container, ctx) => {
   const motto = createElIn(doc, 'p');
   motto.className = 'home-motto tend-greet-motto';
 
+  // ---- 每日投入热力图：嵌在问候卡内，格言下方、完成度上方 ----
+  function heatmapTip(day: DailyHeatmapDay, pinned: boolean): DashTipSpec {
+    const badges: string[] = [];
+    if (day.isToday) badges.push(t('home.dash.hm.today'));
+    if (pinned) badges.push(t('home.dash.hm.pinned'));
+    const list = day.items.map((item) => {
+      const title =
+        item.title || (item.kind === 'task' ? t('todo.untitled') : t('note.unnamed'));
+      return item.kind === 'note' ? `${title}${t('home.dash.hm.noteSuffix')}` : title;
+    });
+    return {
+      title: `${day.date} · ${formatShortDate(day.date)}`,
+      badges,
+      meta: [
+        t('home.dash.hm.counts', {
+          done: day.completedCount,
+          notes: day.noteCount,
+        }),
+      ],
+      ...(list.length > 0
+        ? {
+            listHead: '',
+            list,
+            ...(day.totalItems > 3
+              ? { more: t('home.dash.hm.more', { count: day.totalItems - 3 }) }
+              : {}),
+          }
+        : { empty: t('home.dash.hm.empty') }),
+    };
+  }
+
+  function showHeatmapTip(cell: HTMLElement, date: string, pinned: boolean): void {
+    const day = latestHeatmap?.days.find((item) => item.date === date);
+    if (!day || day.isFuture) return;
+    if (!renderTip(heatmapTip(day, pinned))) {
+      hideTip();
+      return;
+    }
+    tooltip.hidden = false;
+    tooltip.classList.toggle('is-pinned', pinned);
+    positionTip(cell);
+    tooltip.setAttribute('data-tend-tooltip-for', date);
+  }
+
+  function restoreHeatmapTip(): void {
+    if (!pinnedHeatmapDate) {
+      hideTip();
+      return;
+    }
+    const cell = heatmapGridEl?.querySelector<HTMLElement>(
+      `.tend-dash-hm-cell[data-date="${pinnedHeatmapDate}"]`,
+    );
+    if (cell) showHeatmapTip(cell, pinnedHeatmapDate, true);
+    else {
+      setHeatmapPinned(null);
+      hideTip();
+    }
+  }
+
+  function bindHeatmapCell(cell: HTMLElement, day: DailyHeatmapDay): void {
+    const show = (): void => showHeatmapTip(cell, day.date, pinnedHeatmapDate === day.date);
+    const restore = (): void => restoreHeatmapTip();
+    cell.addEventListener('mouseenter', show);
+    cell.addEventListener('mouseover', show);
+    cell.addEventListener('mouseleave', restore);
+    cell.addEventListener('mouseout', (event) => {
+      const related = event.relatedTarget as Node | null;
+      if (related && cell.contains(related)) return;
+      restore();
+    });
+    cell.addEventListener('focus', show);
+    cell.addEventListener('focusin', show);
+    cell.addEventListener('blur', restore);
+    cell.addEventListener('focusout', restore);
+    cell.addEventListener('click', (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      if (pinnedHeatmapDate === day.date) {
+        setHeatmapPinned(null);
+        hideTip();
+        return;
+      }
+      setHeatmapPinned(day.date);
+      showHeatmapTip(cell, day.date, true);
+    });
+  }
+
+  const heatmapEmbed = createDivIn(doc);
+  heatmapEmbed.className = 'tend-dash-hm';
+  heatmapEmbed.setAttribute('aria-label', t('home.dash.hm.title'));
+
+  const heatmapHead = createDivIn(doc);
+  heatmapHead.className = 'tend-dash-hm-head';
+  const heatmapTitle = createElIn(doc, 'h3');
+  heatmapTitle.className = 'tend-dash-hm-title';
+  heatmapTitle.textContent = t('home.dash.hm.title');
+  const heatmapLegend = createDivIn(doc);
+  heatmapLegend.className = 'tend-dash-hm-legend';
+  heatmapLegend.setAttribute('aria-label', t('home.dash.hm.legendAria'));
+  const legendLess = createSpanIn(doc);
+  legendLess.textContent = t('home.dash.hm.legendLess');
+  heatmapLegend.appendChild(legendLess);
+  for (let level = 0; level <= 4; level++) {
+    const swatch = createElIn(doc, 'i');
+    swatch.className = `tend-dash-hm-lv${level}`;
+    heatmapLegend.appendChild(swatch);
+  }
+  const legendMore = createSpanIn(doc);
+  legendMore.textContent = t('home.dash.hm.legendMore');
+  heatmapLegend.appendChild(legendMore);
+  heatmapHead.append(heatmapTitle, heatmapLegend);
+
+  const heatmapPlot = createDivIn(doc);
+  heatmapPlot.className = 'tend-dash-hm-plot';
+  applyCssProps(heatmapPlot, { '--tend-hm-weeks': String(heatmapWeeks) });
+  heatmapPlotEl = heatmapPlot;
+
+  const heatmapMonths = createDivIn(doc);
+  heatmapMonths.className = 'tend-dash-hm-months';
+  const heatmapMonthGutter = createSpanIn(doc);
+  const heatmapMonthRow = createDivIn(doc);
+  heatmapMonthRow.className = 'tend-dash-hm-mrow';
+  heatmapMonthRowEl = heatmapMonthRow;
+  heatmapMonths.append(heatmapMonthGutter, heatmapMonthRow);
+
+  const heatmapBody = createDivIn(doc);
+  heatmapBody.className = 'tend-dash-hm-body';
+  const heatmapWeekdays = createDivIn(doc);
+  heatmapWeekdays.className = 'tend-dash-hm-wdays';
+  heatmapWeekdays.setAttribute('aria-hidden', 'true');
+  for (let row = 0; row < 7; row++) {
+    const weekday = createSpanIn(doc);
+    if (row === 1) weekday.textContent = t('date.weekday.tue.short');
+    else if (row === 3) weekday.textContent = t('date.weekday.thu.short');
+    else if (row === 5) weekday.textContent = t('date.weekday.sat.short');
+    heatmapWeekdays.appendChild(weekday);
+  }
+  const heatmapGrid = createDivIn(doc);
+  heatmapGrid.className = 'tend-dash-hm-grid';
+  heatmapGrid.setAttribute('role', 'grid');
+  heatmapGrid.setAttribute(
+    'aria-label',
+    t('home.dash.hm.gridAria', { weeks: heatmapWeeks }),
+  );
+  heatmapGridEl = heatmapGrid;
+  heatmapBody.append(heatmapWeekdays, heatmapGrid);
+  heatmapPlot.append(heatmapMonths, heatmapBody);
+  heatmapEmbed.append(heatmapHead, heatmapPlot);
+
   const progress = createDivIn(doc);
   progress.className = 'home-progress';
   const monthLabel = t('home.dash.monthDone');
@@ -480,7 +714,7 @@ export const render: ViewRenderer = (container, ctx) => {
   focusPanel.append(focusKicker, focusList);
   attachTip(focusPanel, () => focusPanelTip());
 
-  hello.append(greetDate, greetRow, motto, progress, focusPanel);
+  hello.append(greetDate, greetRow, motto, heatmapEmbed, progress, focusPanel);
 
   // ---- 今天要处理：六项统计 ----
   const side = createElIn(doc, 'section');
@@ -822,6 +1056,77 @@ export const render: ViewRenderer = (container, ctx) => {
     return '';
   };
 
+  function renderHeatmap(): void {
+    if (!heatmapGridEl || !heatmapPlotEl || !heatmapMonthRowEl) return;
+    const data = buildDailyHeatmap(
+      state.tasks,
+      state.notes,
+      ctx.clock.now(),
+      heatmapWeeks,
+    );
+    latestHeatmap = data;
+    heatmapWeeks = data.weeks;
+    if (pinnedHeatmapDate) {
+      const pinnedDay = data.days.find((day) => day.date === pinnedHeatmapDate);
+      if (!pinnedDay || pinnedDay.isFuture) pinnedHeatmapDate = null;
+    }
+    applyCssProps(heatmapPlotEl, { '--tend-hm-weeks': String(data.weeks) });
+    heatmapGridEl.setAttribute(
+      'aria-label',
+      t('home.dash.hm.gridAria', { weeks: data.weeks }),
+    );
+    heatmapMonthRowEl.textContent = '';
+    for (const month of data.months) {
+      const label = createSpanIn(doc);
+      label.textContent = month ? t(MONTH_KEYS[month - 1]) : '';
+      heatmapMonthRowEl.appendChild(label);
+    }
+    heatmapGridEl.textContent = '';
+    for (const day of data.days) {
+      const cell = createElIn(doc, 'button');
+      cell.type = 'button';
+      cell.className = 'tend-dash-hm-cell';
+      if (day.isFuture) {
+        cell.classList.add('is-future');
+        cell.tabIndex = -1;
+        cell.setAttribute('aria-hidden', 'true');
+        cell.disabled = true;
+      } else {
+        cell.classList.add(`tend-dash-hm-lv${day.level}`);
+        cell.setAttribute('data-date', day.date);
+        cell.setAttribute(
+          'aria-label',
+          t('home.dash.hm.cellAria', {
+            date: `${day.date} ${formatShortDate(day.date)}`,
+            done: day.completedCount,
+            notes: day.noteCount,
+          }),
+        );
+        if (day.isToday) cell.classList.add('is-today');
+        const selected = pinnedHeatmapDate === day.date;
+        if (selected) cell.classList.add('is-selected');
+        cell.setAttribute('aria-pressed', selected ? 'true' : 'false');
+        bindHeatmapCell(cell, day);
+      }
+      heatmapGridEl.appendChild(cell);
+    }
+  }
+
+  function measureHeatmapWidth(): number {
+    if (!heatmapGridEl || !heatmapPlotEl) return 0;
+    const gridWidth = heatmapGridEl.getBoundingClientRect().width;
+    if (gridWidth > 0) return gridWidth;
+    return heatmapPlotEl.getBoundingClientRect().width;
+  }
+
+  function syncHeatmapWeeks(): void {
+    const next = computeHeatmapWeeks(measureHeatmapWidth());
+    if (next === heatmapWeeks) return;
+    heatmapWeeks = next;
+    renderHeatmap();
+    restoreHeatmapTip();
+  }
+
   const renderDashboard = (): void => {
     const now = ctx.clock.now();
     const today = todayOf(now);
@@ -847,6 +1152,7 @@ export const render: ViewRenderer = (container, ctx) => {
     paintTodayList(data.todayList, data.today);
     paintAttention(data.attention);
     paintCharts(data);
+    renderHeatmap();
   };
 
   function paintFocus(items: FocusItem[]): void {
@@ -1077,7 +1383,6 @@ export const render: ViewRenderer = (container, ctx) => {
       for (const quadrant of day.quadrants) {
         const dot = createElIn(doc, 'i');
         dot.className = quadrant.toLowerCase();
-        dot.style.background = HOME_QUADRANT_COLORS[quadrant];
         dots.appendChild(dot);
       }
       cell.append(d, n, c, dots);
@@ -1092,7 +1397,6 @@ export const render: ViewRenderer = (container, ctx) => {
     maxProject: number,
     index: number,
   ): HTMLElement {
-    const colors = ['#e41a1b', '#3f84a8', '#ff7124', '#787878'];
     const wrap = createDivIn(doc);
     wrap.className = 'prow';
     wrap.setAttribute('data-project-id', row.projectId);
@@ -1102,9 +1406,8 @@ export const render: ViewRenderer = (container, ctx) => {
     const track = createDivIn(doc);
     track.className = 'ptrack';
     const fill = createDivIn(doc);
-    fill.className = 'pfill';
+    fill.className = `pfill pfill-${(index % 4) + 1}`;
     fill.style.width = `${Math.round((row.count / maxProject) * 100)}%`;
-    fill.style.background = colors[index % colors.length];
     track.appendChild(fill);
     const count = createSpanIn(doc);
     count.className = 'prow-count';
@@ -1535,6 +1838,52 @@ export const render: ViewRenderer = (container, ctx) => {
     }
   }
 
+  // ---- 热力图：响应式周数与浮层外部关闭 ----
+
+  const ResizeObserverCtor =
+    typeof ResizeObserver !== 'undefined'
+      ? ResizeObserver
+      : doc.defaultView?.ResizeObserver;
+  let heatmapResizeObserver: ResizeObserver | null = null;
+  if (ResizeObserverCtor && heatmapPlot) {
+    heatmapResizeObserver = new ResizeObserverCtor(() => {
+      if (!state.disposed) syncHeatmapWeeks();
+    });
+    heatmapResizeObserver.observe(heatmapPlot);
+  }
+
+  const onDocumentClick = (event: MouseEvent): void => {
+    if (!pinnedHeatmapDate) return;
+    const target = event.target as Element | null;
+    if (
+      target &&
+      typeof target.closest === 'function' &&
+      (target.closest('.tend-dash-hm-cell') || target.closest('.tend-dash-tooltip'))
+    ) {
+      return;
+    }
+    setHeatmapPinned(null);
+    hideTip();
+  };
+
+  const onDocumentKeydown = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape' && pinnedHeatmapDate) {
+      setHeatmapPinned(null);
+      hideTip();
+    }
+  };
+
+  const onViewportChange = (): void => {
+    if (!tooltip.hidden && activeTipAnchor && activeTipAnchor.isConnected) {
+      positionTip(activeTipAnchor);
+    }
+  };
+
+  doc.addEventListener('click', onDocumentClick);
+  doc.addEventListener('keydown', onDocumentKeydown);
+  doc.addEventListener('scroll', onViewportChange, true);
+  doc.defaultView?.addEventListener('resize', onViewportChange);
+
   // ---- 订阅 ----
 
   // 索引在一次写回 / 重建时会按任务逐条广播；合并同一轮同步变更，避免首页
@@ -1578,6 +1927,11 @@ export const render: ViewRenderer = (container, ctx) => {
 
   ctx.onDispose(() => {
     state.disposed = true;
+    heatmapResizeObserver?.disconnect();
+    doc.removeEventListener('click', onDocumentClick);
+    doc.removeEventListener('keydown', onDocumentKeydown);
+    doc.removeEventListener('scroll', onViewportChange, true);
+    doc.defaultView?.removeEventListener('resize', onViewportChange);
     unsubscribeRepository();
     unsubscribeClock();
     unsubscribeSettings();
@@ -1638,8 +1992,7 @@ function setProgress(box: ProgressBox, done: number, total: number): void {
   box.total.textContent = String(total);
   const percent = total > 0 ? Math.round((done / total) * 100) : 0;
   box.ringLabel.textContent = `${percent}%`;
-  const color = box.box.getAttribute('data-metric') === 'month' ? '#3f84a8' : '#ff7124';
-  box.ring.style.background = `conic-gradient(${color} 0 ${percent}%, #ececec ${percent}% 100%)`;
+  box.ring.style.setProperty('--ring-p', `${percent}%`);
   box.box.setAttribute('data-percent', String(percent));
 }
 

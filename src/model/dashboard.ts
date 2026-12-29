@@ -14,8 +14,227 @@ import type { Note, Project, Quadrant, Task } from './types';
 import { QUADRANTS } from './types';
 import { addDays, parseDate, todayLocal, weekdayOf } from '../storage/date';
 import { startOfIsoWeek } from './week';
-import { notesForDate } from './home';
+import { noteTitle, notesForDate, todayOf } from './home';
 import type { MessageKey } from '../i18n';
+
+export const DAILY_HEATMAP_MIN_WEEKS = 16;
+export const DAILY_HEATMAP_MAX_WEEKS = 52;
+export const DAILY_HEATMAP_CELL_PX = 13;
+export const DAILY_HEATMAP_GAP_PX = 3;
+
+export type DailyInvestmentLevel = 0 | 1 | 2 | 3 | 4;
+
+export interface DailyHeatmapItem {
+  title: string;
+  kind: 'task' | 'note';
+}
+
+export interface DailyHeatmapDay {
+  date: string;
+  col: number;
+  row: number;
+  isFuture: boolean;
+  isToday: boolean;
+  completedCount: number;
+  noteCount: number;
+  score: number;
+  level: DailyInvestmentLevel;
+  /** 当天最多 3 条任务 / 便签，任务在前。 */
+  items: DailyHeatmapItem[];
+  /** 当天任务 + 便签总数，用于「还有 N 条」。 */
+  totalItems: number;
+}
+
+export interface DailyHeatmapMonthColumn {
+  col: number;
+  month: number | null;
+}
+
+export interface DailyHeatmapData {
+  today: string;
+  weeks: number;
+  startDate: string;
+  endDate: string;
+  days: DailyHeatmapDay[];
+  /** 每列一个月份（1–12）或 null（该列不显示月份）。 */
+  months: Array<number | null>;
+  /** `months` 的别名，便于视图语义化读取。 */
+  monthLabels: Array<number | null>;
+}
+
+/** 每日投入分：完成任务数 + 便签数（每天最多折算 2 条 = 1 项任务）。 */
+export function dailyInvestmentScore(completedCount: number, noteCount: number): number {
+  return completedCount + Math.min(Math.max(0, noteCount), 2) * 0.5;
+}
+
+/** 每日投入等级：0 = 无，1 = ≤1，2 = ≤3，3 = ≤5，4 = >5。 */
+export function dailyInvestmentLevel(score: number): DailyInvestmentLevel {
+  if (score <= 0) return 0;
+  if (score <= 1) return 1;
+  if (score <= 3) return 2;
+  if (score <= 5) return 3;
+  return 4;
+}
+
+/** 按可用宽度算展示周数：13px 格子 + 至少 3px 列间距，夹在 16–52 周。 */
+export function computeHeatmapWeeks(
+  availableWidth: number,
+  cellPx: number = DAILY_HEATMAP_CELL_PX,
+  minGapPx: number = DAILY_HEATMAP_GAP_PX,
+  minWeeks: number = DAILY_HEATMAP_MIN_WEEKS,
+  maxWeeks: number = DAILY_HEATMAP_MAX_WEEKS,
+): number {
+  if (!Number.isFinite(availableWidth) || availableWidth <= 0) return minWeeks;
+  const step = Math.max(1, cellPx + minGapPx);
+  const raw = Math.floor((availableWidth + minGapPx + 0.01) / step);
+  if (!Number.isFinite(raw)) return minWeeks;
+  return Math.max(minWeeks, Math.min(maxWeeks, raw));
+}
+
+/**
+ * 月份刻度防重叠：相邻可见月份标签至少隔 2 列。
+ * 若首列（col 0）与第二列月份挨得太近（< 3 列），按设计稿优先保留第二列、清空首列。
+ */
+export function computeHeatmapMonthLabels(
+  columns: readonly DailyHeatmapMonthColumn[],
+): Array<number | null> {
+  const labels: Array<number | null> = columns.map((column) => column.month);
+  let lastCol = -Infinity;
+  let firstVisible: number | null = null;
+  for (let i = 0; i < columns.length; i++) {
+    const column = columns[i];
+    if (column.month === null) {
+      labels[i] = null;
+      continue;
+    }
+    if (column.col - lastCol < 2) {
+      if (
+        firstVisible !== null &&
+        columns[firstVisible]?.col === 0 &&
+        lastCol === 0 &&
+        column.col < 3
+      ) {
+        labels[firstVisible] = null;
+        firstVisible = i;
+        lastCol = column.col;
+      } else {
+        labels[i] = null;
+      }
+    } else {
+      if (firstVisible === null) firstVisible = i;
+      lastCol = column.col;
+    }
+  }
+  return labels;
+}
+
+const HEATMAP_DATE_PREFIX = /^\d{4}-\d{2}-\d{2}/;
+
+function validPrefixDate(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  if (!HEATMAP_DATE_PREFIX.test(value)) return undefined;
+  const date = value.slice(0, 10);
+  return parseDate(date) ? date : undefined;
+}
+
+function clampHeatmapWeeks(weeks: number): number {
+  if (!Number.isFinite(weeks)) return DAILY_HEATMAP_MIN_WEEKS;
+  const rounded = Math.floor(weeks);
+  return Math.max(
+    DAILY_HEATMAP_MIN_WEEKS,
+    Math.min(DAILY_HEATMAP_MAX_WEEKS, rounded),
+  );
+}
+
+/** 构建每日投入热力图：覆盖 `weeks` 列 × 7 行（周一..周日），最后一列包含今天所在周。 */
+export function buildDailyHeatmap(
+  tasks: readonly Task[],
+  notes: readonly Note[],
+  now: Date,
+  weeks: number,
+): DailyHeatmapData {
+  const today = todayOf(now);
+  const clampedWeeks = clampHeatmapWeeks(weeks);
+  const startDate = addDays(
+    startOfIsoWeek(today),
+    -7 * (clampedWeeks - 1),
+  );
+  const endDate = addDays(startDate, clampedWeeks * 7 - 1);
+
+  const tasksByDate = new Map<string, Task[]>();
+  for (const task of tasks) {
+    const explicitlyCompleted =
+      (task as Task & { completed?: boolean }).completed === true;
+    if (task.status !== 'done' && !explicitlyCompleted) continue;
+    const date = validPrefixDate(task.completedAt);
+    if (!date) continue;
+    const bucket = tasksByDate.get(date);
+    if (bucket) bucket.push(task);
+    else tasksByDate.set(date, [task]);
+  }
+
+  const notesByDate = new Map<string, Note[]>();
+  for (const note of notes) {
+    if (!parseDate(note.date)) continue;
+    const bucket = notesByDate.get(note.date);
+    if (bucket) bucket.push(note);
+    else notesByDate.set(note.date, [note]);
+  }
+
+  const days: DailyHeatmapDay[] = [];
+  const monthColumns: DailyHeatmapMonthColumn[] = [];
+
+  for (let col = 0; col < clampedWeeks; col++) {
+    let monthCandidate: number | null = null;
+    for (let row = 0; row < 7; row++) {
+      const date = addDays(startDate, col * 7 + row);
+      const parts = parseDate(date);
+      if (parts) {
+        if (parts.day === 1 || (col === 0 && row === 0)) {
+          let month = parts.month;
+          if (col === 0 && row === 0 && parts.day > 24) month = 0;
+          if (month) monthCandidate = month;
+        }
+      }
+      const dayTasks = tasksByDate.get(date) ?? [];
+      const dayNotes = notesByDate.get(date) ?? [];
+      const completedCount = dayTasks.length;
+      const noteCount = dayNotes.length;
+      const score = dailyInvestmentScore(completedCount, noteCount);
+      const level = dailyInvestmentLevel(score);
+      const allItems: DailyHeatmapItem[] = [
+        ...dayTasks.map((task) => ({ title: task.title, kind: 'task' as const })),
+        ...dayNotes.map((note) => ({ title: noteTitle(note.content), kind: 'note' as const })),
+      ];
+      const items = allItems.slice(0, 3);
+      days.push({
+        date,
+        col,
+        row,
+        isFuture: date > today,
+        isToday: date === today,
+        completedCount,
+        noteCount,
+        score,
+        level,
+        items,
+        totalItems: allItems.length,
+      });
+    }
+    monthColumns.push({ col, month: monthCandidate });
+  }
+
+  const months = computeHeatmapMonthLabels(monthColumns);
+  return {
+    today,
+    weeks: clampedWeeks,
+    startDate,
+    endDate,
+    days,
+    months,
+    monthLabels: months,
+  };
+}
 
 export type DashboardReason = 'overdue' | 'due-today' | 'planned-today' | 'inbox';
 

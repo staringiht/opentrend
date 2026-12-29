@@ -167,17 +167,24 @@ describe('classic 配色：颜色与首页', () => {
     expect(rule).not.toContain('var(--tend-accent)');
   });
 
-  it('classic 首页仍用四象限强调色，不使用粉色强调', () => {
+  it('classic 首页图表与四象限色彩统一走主题语义变量，不再硬编码颜色', () => {
     const start = styles.indexOf('/* ---------- 首页 Dashboard 重设计');
     const end = styles.indexOf('/* ---------- 任务表（0.7）');
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     const homeCss = styles.slice(start, end);
-    expect(homeCss).not.toContain('var(--tend-accent)');
-    expect(homeCss).toContain('--home-q1: #e41a1b;');
-    expect(homeCss).toContain('--home-q2: #3f84a8;');
-    expect(homeCss).toContain('--home-q3: #ff7124;');
-    expect(homeCss).toContain('--home-q4: #787878;');
+    // 0.7.7 每日投入热力图的标题竖条 / 今天 / 选中描边按设计跟随皮肤强调色
+    // （classic 下是钢蓝 #36789c，不是旧粉色）；其余首页图表与四象限走语义变量。
+    const heatmapStart = homeCss.indexOf('/* 每日投入热力图');
+    expect(heatmapStart).toBeGreaterThan(-1);
+    expect(homeCss.slice(0, heatmapStart)).not.toContain('var(--tend-accent)');
+    expect(homeCss.slice(heatmapStart)).toContain('var(--tend-accent)');
+    expect(homeCss).not.toContain('#db2777');
+    expect(homeCss).not.toMatch(/#[0-9a-fA-F]{3,8}/);
+    expect(homeCss).toContain('var(--tend-chart-month)');
+    expect(homeCss).toContain('var(--tend-chart-year)');
+    expect(homeCss).toContain('var(--tend-dash-q1)');
+    expect(homeCss).toContain('var(--tend-dash-q4)');
   });
 
   it('classic 左上角品牌标志跟随强调色（由 --tend-accent 提供）', () => {

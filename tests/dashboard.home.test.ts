@@ -276,7 +276,9 @@ describe('Dashboard · 视图区块', () => {
     expect(projectRows).toHaveLength(1);
     expect(projectRows[0].querySelector('.prow-name')?.textContent).toBe('发布计划');
     expect(projectRows[0].querySelector('.prow-count')?.textContent).toBe('2');
-    expect(projectRows[0].querySelector<HTMLElement>('.pfill')?.style.width).toBe('100%');
+    const fill = projectRows[0].querySelector<HTMLElement>('.pfill');
+    expect(fill?.style.width).toBe('100%');
+    expect(fill?.classList.contains('pfill-1')).toBe(true);
 
     const days = [...root.querySelectorAll<HTMLElement>('.week .week-day')];
     expect(days).toHaveLength(7);

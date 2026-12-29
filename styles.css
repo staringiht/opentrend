@@ -10,6 +10,21 @@
 
 /* ---------- 浅色（默认：官方暖纸 · shadcn Stone 75°） ---------- */
 .tend-root {
+  --tend-chart-month: var(--tend-rdx-q2-11);
+  --tend-chart-year: var(--tend-rdx-q3-11);
+  --tend-chart-track: var(--tend-line);
+  --tend-chart-1: var(--tend-rdx-q1-11);
+  --tend-chart-2: var(--tend-rdx-q2-11);
+  --tend-chart-3: var(--tend-rdx-q3-11);
+  --tend-chart-4: var(--tend-rdx-q4-11);
+  --tend-dash-q1: var(--tend-rdx-q1-11);
+  --tend-dash-q2: var(--tend-rdx-q2-11);
+  --tend-dash-q3: var(--tend-rdx-q3-11);
+  --tend-dash-q4: var(--tend-rdx-q4-11);
+  --tend-select: var(--tend-accent);
+  --tend-select-ink: var(--tend-accent-ink);
+  --tend-select-soft: var(--tend-accent-soft);
+  --tend-select-line: var(--tend-accent-line);
   --tend-bg: #faf9f6;
   --tend-paper: #faf9f6;
   --tend-panel: #ffffff;
@@ -96,6 +111,21 @@
 
 /* ---------- 深色（官方暖纸 · shadcn Stone Dark + 半透明细边） ---------- */
 .tend-root.tend-skin-dark {
+  --tend-chart-month: var(--tend-rdx-q2-11);
+  --tend-chart-year: var(--tend-rdx-q3-11);
+  --tend-chart-track: var(--tend-line);
+  --tend-chart-1: var(--tend-rdx-q1-11);
+  --tend-chart-2: var(--tend-rdx-q2-11);
+  --tend-chart-3: var(--tend-rdx-q3-11);
+  --tend-chart-4: var(--tend-rdx-q4-11);
+  --tend-dash-q1: var(--tend-rdx-q1-11);
+  --tend-dash-q2: var(--tend-rdx-q2-11);
+  --tend-dash-q3: var(--tend-rdx-q3-11);
+  --tend-dash-q4: var(--tend-rdx-q4-11);
+  --tend-select: var(--tend-accent);
+  --tend-select-ink: var(--tend-accent-ink);
+  --tend-select-soft: var(--tend-accent-soft);
+  --tend-select-line: var(--tend-accent-line);
   --tend-bg: #181715;
   --tend-paper: #181715;
   --tend-panel: #201e1c;
@@ -7852,6 +7882,21 @@
 
 /* 花青（huaqing）：shadcn Slate-Porcelain 235° + 矿蓝强调 + Cool Mineral 界面语义 */
 .tend-root[data-tend-palette="huaqing"] {
+  --tend-chart-month: var(--tend-rdx-q2-11);
+  --tend-chart-year: var(--tend-rdx-q3-11);
+  --tend-chart-track: var(--tend-line);
+  --tend-chart-1: var(--tend-rdx-q1-11);
+  --tend-chart-2: var(--tend-rdx-q2-11);
+  --tend-chart-3: var(--tend-rdx-q3-11);
+  --tend-chart-4: var(--tend-rdx-q4-11);
+  --tend-dash-q1: var(--tend-rdx-q1-11);
+  --tend-dash-q2: var(--tend-rdx-q2-11);
+  --tend-dash-q3: var(--tend-rdx-q3-11);
+  --tend-dash-q4: var(--tend-rdx-q4-11);
+  --tend-select: var(--tend-accent);
+  --tend-select-ink: var(--tend-accent-ink);
+  --tend-select-soft: var(--tend-accent-soft);
+  --tend-select-line: var(--tend-accent-line);
   --tend-bg: #f7f9fc;
   --tend-paper: #f7f9fc;
   --tend-panel: #ffffff;
@@ -7950,6 +7995,21 @@
 }
 
 .tend-root[data-tend-palette="huaqing"].tend-skin-dark {
+  --tend-chart-month: var(--tend-rdx-q2-11);
+  --tend-chart-year: var(--tend-rdx-q3-11);
+  --tend-chart-track: var(--tend-line);
+  --tend-chart-1: var(--tend-rdx-q1-11);
+  --tend-chart-2: var(--tend-rdx-q2-11);
+  --tend-chart-3: var(--tend-rdx-q3-11);
+  --tend-chart-4: var(--tend-rdx-q4-11);
+  --tend-dash-q1: var(--tend-rdx-q1-11);
+  --tend-dash-q2: var(--tend-rdx-q2-11);
+  --tend-dash-q3: var(--tend-rdx-q3-11);
+  --tend-dash-q4: var(--tend-rdx-q4-11);
+  --tend-select: var(--tend-accent);
+  --tend-select-ink: var(--tend-accent-ink);
+  --tend-select-soft: var(--tend-accent-soft);
+  --tend-select-line: var(--tend-accent-line);
   --tend-bg: #13171d;
   --tend-paper: #13171d;
   --tend-panel: #1a2028;
@@ -8049,6 +8109,21 @@
 
 /* 青杉（qingshan）：shadcn Jade-Mist 165° + 松石青绿 + Botanical Calm 界面语义 */
 .tend-root[data-tend-palette="qingshan"] {
+  --tend-chart-month: var(--tend-rdx-q2-11);
+  --tend-chart-year: var(--tend-rdx-q3-11);
+  --tend-chart-track: var(--tend-line);
+  --tend-chart-1: var(--tend-rdx-q1-11);
+  --tend-chart-2: var(--tend-rdx-q2-11);
+  --tend-chart-3: var(--tend-rdx-q3-11);
+  --tend-chart-4: var(--tend-rdx-q4-11);
+  --tend-dash-q1: var(--tend-rdx-q1-11);
+  --tend-dash-q2: var(--tend-rdx-q2-11);
+  --tend-dash-q3: var(--tend-rdx-q3-11);
+  --tend-dash-q4: var(--tend-rdx-q4-11);
+  --tend-select: var(--tend-accent);
+  --tend-select-ink: var(--tend-accent-ink);
+  --tend-select-soft: var(--tend-accent-soft);
+  --tend-select-line: var(--tend-accent-line);
   --tend-bg: #f6faf8;
   --tend-paper: #f6faf8;
   --tend-panel: #ffffff;
@@ -8147,6 +8222,21 @@
 }
 
 .tend-root[data-tend-palette="qingshan"].tend-skin-dark {
+  --tend-chart-month: var(--tend-rdx-q2-11);
+  --tend-chart-year: var(--tend-rdx-q3-11);
+  --tend-chart-track: var(--tend-line);
+  --tend-chart-1: var(--tend-rdx-q1-11);
+  --tend-chart-2: var(--tend-rdx-q2-11);
+  --tend-chart-3: var(--tend-rdx-q3-11);
+  --tend-chart-4: var(--tend-rdx-q4-11);
+  --tend-dash-q1: var(--tend-rdx-q1-11);
+  --tend-dash-q2: var(--tend-rdx-q2-11);
+  --tend-dash-q3: var(--tend-rdx-q3-11);
+  --tend-dash-q4: var(--tend-rdx-q4-11);
+  --tend-select: var(--tend-accent);
+  --tend-select-ink: var(--tend-accent-ink);
+  --tend-select-soft: var(--tend-accent-soft);
+  --tend-select-line: var(--tend-accent-line);
   --tend-bg: #121815;
   --tend-paper: #121815;
   --tend-panel: #18201c;
@@ -8246,6 +8336,21 @@
 
 /* 黛紫（daizi）：shadcn Iris-Zinc 290° + 烟紫强调 + Studio Plum 界面语义 */
 .tend-root[data-tend-palette="daizi"] {
+  --tend-chart-month: var(--tend-rdx-q2-11);
+  --tend-chart-year: var(--tend-rdx-q3-11);
+  --tend-chart-track: var(--tend-line);
+  --tend-chart-1: var(--tend-rdx-q1-11);
+  --tend-chart-2: var(--tend-rdx-q2-11);
+  --tend-chart-3: var(--tend-rdx-q3-11);
+  --tend-chart-4: var(--tend-rdx-q4-11);
+  --tend-dash-q1: var(--tend-rdx-q1-11);
+  --tend-dash-q2: var(--tend-rdx-q2-11);
+  --tend-dash-q3: var(--tend-rdx-q3-11);
+  --tend-dash-q4: var(--tend-rdx-q4-11);
+  --tend-select: var(--tend-accent);
+  --tend-select-ink: var(--tend-accent-ink);
+  --tend-select-soft: var(--tend-accent-soft);
+  --tend-select-line: var(--tend-accent-line);
   --tend-bg: #f8f7fb;
   --tend-paper: #f8f7fb;
   --tend-panel: #ffffff;
@@ -8344,6 +8449,21 @@
 }
 
 .tend-root[data-tend-palette="daizi"].tend-skin-dark {
+  --tend-chart-month: var(--tend-rdx-q2-11);
+  --tend-chart-year: var(--tend-rdx-q3-11);
+  --tend-chart-track: var(--tend-line);
+  --tend-chart-1: var(--tend-rdx-q1-11);
+  --tend-chart-2: var(--tend-rdx-q2-11);
+  --tend-chart-3: var(--tend-rdx-q3-11);
+  --tend-chart-4: var(--tend-rdx-q4-11);
+  --tend-dash-q1: var(--tend-rdx-q1-11);
+  --tend-dash-q2: var(--tend-rdx-q2-11);
+  --tend-dash-q3: var(--tend-rdx-q3-11);
+  --tend-dash-q4: var(--tend-rdx-q4-11);
+  --tend-select: var(--tend-accent);
+  --tend-select-ink: var(--tend-accent-ink);
+  --tend-select-soft: var(--tend-accent-soft);
+  --tend-select-line: var(--tend-accent-line);
   --tend-bg: #16141c;
   --tend-paper: #16141c;
   --tend-panel: #1e1b26;
@@ -9699,8 +9819,8 @@
 }
 
 /* ---------- 首页 Dashboard 重设计（0.7） ----------
- * 首页强调色固定使用四象限色（Q1 红 / Q2 蓝 / Q3 橙 / Q4 灰），
- * 不跟随皮肤的主强调色；classic 皮肤下也不使用粉色。
+ * 图表与四象限视觉统一从 --tend-chart-* / --tend-dash-q* 语义变量取色，
+ * 随 6 套皮肤与浅 / 深色模式联动。
  */
 .tend-root .tend-home.home {
   display: block;
@@ -9708,10 +9828,6 @@
   min-height: 0;
   overflow: auto;
   color: var(--tend-ink);
-  --home-q1: #e41a1b;
-  --home-q2: #3f84a8;
-  --home-q3: #ff7124;
-  --home-q4: #787878;
 }
 
 .tend-root .home-hero {
@@ -9731,7 +9847,7 @@
 }
 
 .tend-root .home .home-hello {
-  padding: 20px 22px 18px;
+  padding: 18px 22px 16px;
   display: flex;
   flex-direction: column;
   min-height: 220px;
@@ -9749,12 +9865,12 @@
   font-family: var(--tend-serif);
   font-size: 30px;
   font-weight: 600;
-  margin: 4px 0 2px;
+  margin: 2px 0 2px;
   letter-spacing: -0.02em;
 }
 
 .tend-root .home .home-motto {
-  margin: 8px 0 16px;
+  margin: 8px 0 12px;
   color: var(--tend-ink-3);
   font-size: 13px;
 }
@@ -9783,8 +9899,16 @@
   display: grid;
   place-items: center;
   position: relative;
-  background: conic-gradient(#3f84a8 0 0%, #ececec 0 100%);
+  --ring-p: 0%;
+  --ring-color: var(--tend-chart-month);
+  background: conic-gradient(
+    var(--ring-color) 0 var(--ring-p),
+    var(--tend-chart-track) var(--ring-p) 100%
+  );
 }
+
+.tend-root .home .hp[data-metric="month"] .ring { --ring-color: var(--tend-chart-month); }
+.tend-root .home .hp[data-metric="year"] .ring { --ring-color: var(--tend-chart-year); }
 
 .tend-root .home .ring::after {
   content: "";
@@ -9824,7 +9948,7 @@
 .tend-root .home .home-focus {
   margin-top: auto;
   border-top: 1px solid var(--tend-line-soft);
-  padding-top: 12px;
+  padding-top: 10px;
 }
 
 .tend-root .home .home-focus-k {
@@ -9838,7 +9962,7 @@
   grid-template-columns: auto 1fr auto;
   gap: 8px;
   align-items: center;
-  padding: 6px 0;
+  padding: 5px 0;
   font-size: 13px;
 }
 
@@ -9846,6 +9970,214 @@
   font-style: normal;
   color: var(--tend-ink-3);
   font-size: 12px;
+}
+
+/* 每日投入热力图（紧凑嵌在问候卡内） */
+.tend-root .tend-dash-hm {
+  align-self: stretch;
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+  margin: 0 0 12px;
+  padding: 8px 12px 9px;
+  border-radius: 12px;
+  background: var(--tend-panel2);
+  border: 1px solid var(--tend-line-soft);
+  position: relative;
+}
+
+.tend-root .tend-dash-hm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 16px;
+  margin-bottom: 4px;
+}
+
+.tend-root .tend-dash-hm-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--tend-ink-2);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tend-root .tend-dash-hm-title::before {
+  content: "";
+  width: 3px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--tend-accent);
+  display: inline-block;
+}
+
+.tend-root .tend-dash-hm-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-dash-hm-legend span {
+  margin: 0 2px;
+}
+
+.tend-root .tend-dash-hm-legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2.5px;
+  display: inline-block;
+  box-shadow: none;
+  border: 1px solid var(--tend-line-soft);
+}
+
+.tend-root .tend-dash-hm-lv0 {
+  background: var(--tend-life-0);
+}
+
+.tend-root .tend-dash-hm-lv1 {
+  background: var(--tend-life-1);
+}
+
+.tend-root .tend-dash-hm-lv2 {
+  background: var(--tend-life-2);
+}
+
+.tend-root .tend-dash-hm-lv3 {
+  background: var(--tend-life-3);
+}
+
+.tend-root .tend-dash-hm-lv4 {
+  background: var(--tend-life-4);
+}
+
+.tend-root .tend-dash-hm-plot {
+  --tend-hm-cell: 13px;
+  --tend-hm-gap: 3px;
+  --tend-hm-wd: 14px;
+  position: relative;
+}
+
+.tend-root .tend-dash-hm-months > .tend-dash-hm-mrow,
+.tend-root .tend-dash-hm-body > .tend-dash-hm-grid {
+  width: 100%;
+}
+
+.tend-root .tend-dash-hm-months,
+.tend-root .tend-dash-hm-body {
+  display: grid;
+  grid-template-columns: var(--tend-hm-wd) minmax(0, 1fr);
+  column-gap: 6px;
+}
+
+.tend-root .tend-dash-hm-months {
+  height: 13px;
+  margin-bottom: 2px;
+}
+
+.tend-root .tend-dash-hm-mrow {
+  display: grid;
+  grid-template-columns: repeat(var(--tend-hm-weeks, 26), 13px);
+  grid-template-rows: 13px;
+  column-gap: var(--tend-hm-gap);
+  justify-content: space-between;
+  min-width: 0;
+  height: 13px;
+  overflow: visible;
+}
+
+.tend-root .tend-dash-hm-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--tend-hm-weeks, 26), var(--tend-hm-cell));
+  column-gap: var(--tend-hm-gap);
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.tend-root .tend-dash-hm-mrow span {
+  grid-row: 1;
+  font-size: 10px;
+  color: var(--tend-faint);
+  white-space: nowrap;
+  line-height: 13px;
+  position: relative;
+}
+
+.tend-root .tend-dash-hm-wdays {
+  display: grid;
+  grid-template-rows: repeat(7, var(--tend-hm-cell));
+  row-gap: var(--tend-hm-gap);
+}
+
+.tend-root .tend-dash-hm-wdays span {
+  font-size: 10px;
+  color: var(--tend-faint);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 1px;
+  white-space: nowrap;
+}
+
+.tend-root .tend-dash-hm-grid {
+  row-gap: var(--tend-hm-gap);
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, var(--tend-hm-cell));
+}
+
+.tend-root .tend-dash-hm-cell {
+  width: 13px;
+  height: 13px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--tend-line-soft);
+  border-radius: 3px;
+  box-shadow: none;
+  box-sizing: border-box;
+  appearance: none;
+  cursor: pointer;
+  position: relative;
+  transition: transform 0.1s ease;
+  line-height: 0;
+  font-size: 0;
+}
+
+.tend-root .tend-dash-hm-cell:hover {
+  transform: scale(1.18);
+  z-index: 2;
+}
+
+.tend-root .tend-dash-hm-cell:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-dash-hm-cell.is-future {
+  background: transparent;
+  border: 1px solid var(--tend-line);
+  opacity: 0.7;
+  cursor: default;
+}
+
+.tend-root .tend-dash-hm-cell.is-future:hover {
+  transform: none;
+}
+
+.tend-root .tend-dash-hm-cell.is-today {
+  outline: 1.5px solid var(--tend-accent);
+  outline-offset: 1px;
+}
+
+.tend-root .tend-dash-hm-cell.is-selected {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+  z-index: 3;
 }
 
 .tend-root .home .home-side {
@@ -9891,10 +10223,10 @@
   color: var(--tend-ink);
 }
 
-.tend-root .home .pulse .q1 .v { color: var(--home-q1); }
-.tend-root .home .pulse .q2 .v { color: var(--home-q2); }
-.tend-root .home .pulse .q3 .v { color: var(--home-q3); }
-.tend-root .home .pulse .q4 .v { color: var(--home-q4); }
+.tend-root .home .pulse .q1 .v { color: var(--tend-dash-q1); }
+.tend-root .home .pulse .q2 .v { color: var(--tend-dash-q2); }
+.tend-root .home .pulse .q3 .v { color: var(--tend-dash-q3); }
+.tend-root .home .pulse .q4 .v { color: var(--tend-dash-q4); }
 
 .tend-root .home .pulse .s {
   font-size: 11px;
@@ -9916,10 +10248,10 @@
   min-height: 156px;
 }
 
-.tend-root .home .hq.q1 { --qc: var(--home-q1); }
-.tend-root .home .hq.q2 { --qc: var(--home-q2); }
-.tend-root .home .hq.q3 { --qc: var(--home-q3); }
-.tend-root .home .hq.q4 { --qc: var(--home-q4); }
+.tend-root .home .hq.q1 { --qc: var(--tend-dash-q1); }
+.tend-root .home .hq.q2 { --qc: var(--tend-dash-q2); }
+.tend-root .home .hq.q3 { --qc: var(--tend-dash-q3); }
+.tend-root .home .hq.q4 { --qc: var(--tend-dash-q4); }
 
 .tend-root .home .hq-top {
   display: flex;
@@ -10040,10 +10372,22 @@
   white-space: nowrap;
 }
 
-.tend-root .home .qtag.q1 { color: #e41a1b; background: #fdecec; }
-.tend-root .home .qtag.q2 { color: #3f84a8; background: #eaf3f7; }
-.tend-root .home .qtag.q3 { color: #d85a12; background: #fff1e8; }
-.tend-root .home .qtag.q4 { color: #787878; background: #f3f3f3; }
+.tend-root .home .qtag.q1 {
+  color: var(--tend-dash-q1);
+  background: color-mix(in srgb, var(--tend-dash-q1) 14%, var(--tend-panel));
+}
+.tend-root .home .qtag.q2 {
+  color: var(--tend-dash-q2);
+  background: color-mix(in srgb, var(--tend-dash-q2) 14%, var(--tend-panel));
+}
+.tend-root .home .qtag.q3 {
+  color: var(--tend-dash-q3);
+  background: color-mix(in srgb, var(--tend-dash-q3) 14%, var(--tend-panel));
+}
+.tend-root .home .qtag.q4 {
+  color: var(--tend-dash-q4);
+  background: color-mix(in srgb, var(--tend-dash-q4) 14%, var(--tend-panel));
+}
 
 .tend-root .home .att {
   list-style: none;
@@ -10066,13 +10410,13 @@
   border-radius: 50%;
   margin-top: 5px;
   flex: none;
-  background: var(--home-q4);
+  background: var(--tend-dash-q4);
 }
 
-.tend-root .home .att i.q1 { background: var(--home-q1); }
-.tend-root .home .att i.q2 { background: var(--home-q2); }
-.tend-root .home .att i.q3 { background: var(--home-q3); }
-.tend-root .home .att i.q4 { background: var(--home-q4); }
+.tend-root .home .att i.q1 { background: var(--tend-dash-q1); }
+.tend-root .home .att i.q2 { background: var(--tend-dash-q2); }
+.tend-root .home .att i.q3 { background: var(--tend-dash-q3); }
+.tend-root .home .att i.q4 { background: var(--tend-dash-q4); }
 
 .tend-root .home .att b {
   font-size: 12.5px;
@@ -10193,13 +10537,13 @@
   width: 100%;
   border-radius: 4px 4px 2px 2px;
   min-height: 6px;
-  background: #e41a1b;
+  background: var(--tend-chart-1);
 }
 
-.tend-root .home .chart-col:nth-child(4n+1) i { background: #e41a1b; }
-.tend-root .home .chart-col:nth-child(4n+2) i { background: #3f84a8; }
-.tend-root .home .chart-col:nth-child(4n+3) i { background: #ff7124; }
-.tend-root .home .chart-col:nth-child(4n+4) i { background: #787878; }
+.tend-root .home .chart-col:nth-child(4n+1) i { background: var(--tend-chart-1); }
+.tend-root .home .chart-col:nth-child(4n+2) i { background: var(--tend-chart-2); }
+.tend-root .home .chart-col:nth-child(4n+3) i { background: var(--tend-chart-3); }
+.tend-root .home .chart-col:nth-child(4n+4) i { background: var(--tend-chart-4); }
 
 .tend-root .home .chart-x {
   display: grid;
@@ -10231,7 +10575,7 @@
 
 .tend-root .home .ptrack {
   height: 8px;
-  background: var(--tend-panel2);
+  background: var(--tend-chart-track);
   border-radius: 99px;
   overflow: hidden;
 }
@@ -10239,8 +10583,13 @@
 .tend-root .home .pfill {
   height: 100%;
   border-radius: 99px;
-  background: #e41a1b;
+  background: var(--tend-chart-1);
 }
+
+.tend-root .home .pfill.pfill-1 { background: var(--tend-chart-1); }
+.tend-root .home .pfill.pfill-2 { background: var(--tend-chart-2); }
+.tend-root .home .pfill.pfill-3 { background: var(--tend-chart-3); }
+.tend-root .home .pfill.pfill-4 { background: var(--tend-chart-4); }
 
 .tend-root .home .prow-count {
   font-variant-numeric: tabular-nums;
@@ -10281,12 +10630,12 @@
 }
 
 .tend-root .home .week .week-day.today {
-  background: var(--tend-select-soft, #e8f1ff);
-  border-color: var(--tend-select-line, #93c5fd);
+  background: var(--tend-select-soft);
+  border-color: var(--tend-select-line);
 }
 
 .tend-root .home .week .week-day.today .n {
-  color: var(--tend-select-ink, #1d4ed8);
+  color: var(--tend-select-ink);
 }
 
 .tend-root .home .dots {
@@ -10302,7 +10651,13 @@
   height: 5px;
   border-radius: 50%;
   display: block;
+  background: var(--tend-dash-q4);
 }
+
+.tend-root .home .dots i.q1 { background: var(--tend-dash-q1); }
+.tend-root .home .dots i.q2 { background: var(--tend-dash-q2); }
+.tend-root .home .dots i.q3 { background: var(--tend-dash-q3); }
+.tend-root .home .dots i.q4 { background: var(--tend-dash-q4); }
 
 @container tend (max-width: 900px) {
   .tend-root .home-hero,
@@ -10318,6 +10673,7 @@
 .tend-root .tend-dash-tooltip {
   position: fixed;
   z-index: 120;
+  width: max-content;
   max-width: 320px;
   padding: 10px 12px;
   border-radius: 10px;
@@ -10337,9 +10693,21 @@
   display: none;
 }
 
+.tend-root .tend-dash-tooltip.is-pinned {
+  pointer-events: auto;
+  border-color: var(--tend-accent-line);
+}
+
 .tend-root .tend-dash-tip-title {
   font-weight: 650;
   color: var(--tend-ink);
+}
+
+.tend-root .tend-dash-tip-badge {
+  font-weight: 500;
+  color: var(--tend-accent-ink);
+  margin-left: 6px;
+  font-size: 10.5px;
 }
 
 .tend-root .tend-dash-tip-line,
@@ -11714,6 +12082,17 @@
 
 /* classic（0.7）：白底灰线 + 蓝色强调 #3f84a8 + 蓝色选中 #397ef4；不出现 Operon 名称 */
 .tend-root[data-tend-palette="classic"] {
+  --tend-chart-month: var(--tend-rdx-q2-11);
+  --tend-chart-year: var(--tend-rdx-q3-11);
+  --tend-chart-track: var(--tend-line);
+  --tend-chart-1: var(--tend-rdx-q1-11);
+  --tend-chart-2: var(--tend-rdx-q2-11);
+  --tend-chart-3: var(--tend-rdx-q3-11);
+  --tend-chart-4: var(--tend-rdx-q4-11);
+  --tend-dash-q1: var(--tend-rdx-q1-11);
+  --tend-dash-q2: var(--tend-rdx-q2-11);
+  --tend-dash-q3: var(--tend-rdx-q3-11);
+  --tend-dash-q4: var(--tend-rdx-q4-11);
   --tend-bg: #f9fafb;
   --tend-paper: #f9fafb;
   --tend-panel: #ffffff;
@@ -11816,6 +12195,17 @@
 }
 
 .tend-root[data-tend-palette="classic"].tend-skin-dark {
+  --tend-chart-month: var(--tend-rdx-q2-11);
+  --tend-chart-year: var(--tend-rdx-q3-11);
+  --tend-chart-track: var(--tend-line);
+  --tend-chart-1: var(--tend-rdx-q1-11);
+  --tend-chart-2: var(--tend-rdx-q2-11);
+  --tend-chart-3: var(--tend-rdx-q3-11);
+  --tend-chart-4: var(--tend-rdx-q4-11);
+  --tend-dash-q1: var(--tend-rdx-q1-11);
+  --tend-dash-q2: var(--tend-rdx-q2-11);
+  --tend-dash-q3: var(--tend-rdx-q3-11);
+  --tend-dash-q4: var(--tend-rdx-q4-11);
   --tend-bg: #141517;
   --tend-paper: #141517;
   --tend-panel: #1c1e21;
@@ -11919,6 +12309,21 @@
 
 /* 跟随 Obsidian 原生主题（native）：映射到 Obsidian CSS 变量，主色回退 shadcn Blue */
 .tend-root[data-tend-palette="native"] {
+  --tend-chart-month: var(--interactive-accent, #2563eb);
+  --tend-chart-year: color-mix(in srgb, var(--interactive-accent, #2563eb) 32%, #ffb224);
+  --tend-chart-track: var(--tend-line);
+  --tend-chart-1: color-mix(in srgb, var(--interactive-accent, #2563eb) 32%, #e5484d);
+  --tend-chart-2: var(--interactive-accent, #2563eb);
+  --tend-chart-3: color-mix(in srgb, var(--interactive-accent, #2563eb) 32%, #ffb224);
+  --tend-chart-4: color-mix(in srgb, var(--interactive-accent, #2563eb) 32%, #8b8d98);
+  --tend-dash-q1: color-mix(in srgb, var(--interactive-accent, #2563eb) 32%, #e5484d);
+  --tend-dash-q2: var(--interactive-accent, #2563eb);
+  --tend-dash-q3: color-mix(in srgb, var(--interactive-accent, #2563eb) 32%, #ffb224);
+  --tend-dash-q4: color-mix(in srgb, var(--interactive-accent, #2563eb) 32%, #8b8d98);
+  --tend-select: var(--interactive-accent, #2563eb);
+  --tend-select-ink: var(--text-accent, #1d4ed8);
+  --tend-select-soft: color-mix(in srgb, var(--interactive-accent, #2563eb) 12%, transparent);
+  --tend-select-line: color-mix(in srgb, var(--interactive-accent, #2563eb) 32%, transparent);
   --tend-bg: var(--background-primary, #ffffff);
   --tend-paper: var(--background-primary, #ffffff);
   --tend-panel: var(--background-secondary, #f7f7f8);
@@ -12017,6 +12422,21 @@
 }
 
 .tend-root[data-tend-palette="native"].tend-skin-dark {
+  --tend-chart-month: var(--interactive-accent, #60a5fa);
+  --tend-chart-year: color-mix(in srgb, var(--interactive-accent, #60a5fa) 32%, #ffb224);
+  --tend-chart-track: var(--tend-line);
+  --tend-chart-1: color-mix(in srgb, var(--interactive-accent, #60a5fa) 32%, #ff9592);
+  --tend-chart-2: var(--interactive-accent, #60a5fa);
+  --tend-chart-3: color-mix(in srgb, var(--interactive-accent, #60a5fa) 32%, #ffb224);
+  --tend-chart-4: color-mix(in srgb, var(--interactive-accent, #60a5fa) 32%, #b0b4ba);
+  --tend-dash-q1: color-mix(in srgb, var(--interactive-accent, #60a5fa) 32%, #ff9592);
+  --tend-dash-q2: var(--interactive-accent, #60a5fa);
+  --tend-dash-q3: color-mix(in srgb, var(--interactive-accent, #60a5fa) 32%, #ffb224);
+  --tend-dash-q4: color-mix(in srgb, var(--interactive-accent, #60a5fa) 32%, #b0b4ba);
+  --tend-select: var(--interactive-accent, #60a5fa);
+  --tend-select-ink: var(--text-accent, #93c5fd);
+  --tend-select-soft: color-mix(in srgb, var(--interactive-accent, #60a5fa) 18%, transparent);
+  --tend-select-line: color-mix(in srgb, var(--interactive-accent, #60a5fa) 38%, transparent);
   --tend-bg: var(--background-primary, #141517);
   --tend-paper: var(--background-primary, #141517);
   --tend-panel: var(--background-secondary, #1c1e21);
@@ -14058,12 +14478,6 @@
 }
 
 /* 语义色统一路由（自动跟随当前皮肤的 --tend-rdx-* 配色） */
-.tend-root .home {
-  --home-q1: var(--tend-rdx-q1-11);
-  --home-q2: var(--tend-rdx-q2-11);
-  --home-q3: var(--tend-rdx-q3-11);
-  --home-q4: var(--tend-rdx-q4-11);
-}
 .tend-root .tend-table-view .ot-chip .pdot.q1 { background: var(--tend-rdx-q1-9); }
 .tend-root .tend-table-view .ot-chip .pdot.q2 { background: var(--tend-rdx-q2-9); }
 .tend-root .tend-table-view .ot-chip .pdot.q3 { background: var(--tend-rdx-q3-9); }

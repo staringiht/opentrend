@@ -21,6 +21,7 @@ export interface ReleaseNotesGroupSpec {
 
 /** 版本分组（从新到旧）与每组条目数。 */
 export const RELEASE_NOTES_GROUPS: readonly ReleaseNotesGroupSpec[] = [
+  { version: '0.7.7', count: 2 },
   { version: '0.7.6', count: 2 },
   { version: '0.7.5', count: 6 },
   { version: '0.7.4', count: 3 },
@@ -45,6 +46,8 @@ export const RELEASE_NOTES_ITEM_COUNT = RELEASE_NOTES_GROUPS.reduce(
 /** 12 种语言的更新日志条目，顺序与 `RELEASE_NOTES_GROUPS` 完全对应。 */
 export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
   zh: [
+    "新增首页 Dashboard「每日投入热力图」：嵌在问候卡格言下方，按完成日与便签日期统计近 16–52 周每日投入节律，支持悬停查看明细、点击固定浮层与响应式周数",
+    "Dashboard 图表与可视化配色全面联动当前主题与浅/深色模式",
     '首页 / 小便签新增左侧「全部便签」历史列表：按日期倒序分组，支持实时搜索（标题与正文摘要高亮匹配）及「全部 / 今天 / 更早」组合筛选',
     '左右双向联动与快捷切日：点击历史便签自动切到该日期并平滑居中脉冲定位；时间线支持 ‹ 日期 › 逐日切换、「回到今天」与历史/未来标签，非今日日期隐藏当前时间红线',
     '新增「脉络 / Timeline」多轨道时间轴视图：按项目、标签、任务类型与四象限分轨，聚合已完成、计划中、里程碑与便签，支持跨轨连线、单轨聚焦、同日折叠 +N 与可折叠的近 60 天推进节奏',
@@ -80,6 +83,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     '首个完整工作台版本：首页便签与 24 小时时间线、四象限待办、日/周/月/年规划、项目与目标、循环任务、日历与人生热力图，全量纯 Markdown 安全写回',
   ],
   'zh-TW': [
+    "新增首頁 Dashboard「每日投入熱力圖」：嵌在問候卡格言下方，依完成日與便箋日期統計近 16–52 週每日投入節律，支援滑鼠移入查看明細、點擊固定浮層與響應式週數",
+    "Dashboard 圖表與視覺化配色全面連動目前主題與淺／深色模式",
     '首頁 / 小便箋新增左側「全部便箋」歷史列表：依日期倒序分組，支援即時搜尋（標題與正文摘要高亮符合）及「全部 / 今天 / 更早」組合篩選',
     '左右雙向連動與快捷切日：點擊歷史便箋自動切到該日期並平滑置中脈衝定位；時間軸支援 ‹ 日期 › 逐日切換、「回到今天」與歷史／未來標籤，非今日日期隱藏目前時間紅線',
     '新增「脈絡 / Timeline」多軌道時間軸檢視：按專案、標籤、任務類型與四象限分軌，彙整已完成、計畫中、里程碑與便箋，支援跨軌連線、單軌聚焦、同日折疊 +N 與可折疊的近 60 天推進節奏',
@@ -115,6 +120,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     '首個完整工作台版本：首頁便箋與 24 小時時間軸、四象限待辦、日／週／月／年規劃、專案與目標、循環任務、日曆與人生熱力圖，全量純 Markdown 安全寫回',
   ],
   en: [
+    "Added a “Daily investment heatmap” to the Dashboard: embedded beneath the greeting motto, it charts 16–52 weeks of daily activity from completion dates and notes, with hover details, click-to-pin tooltip, and responsive week counts",
+    "Dashboard charts and visuals now fully follow the active theme and light/dark mode",
     "Home / notes now has an \"All notes\" history list on the left, grouped by date in descending order with live search (highlighted title and body matches) and combinable All / Today / Earlier filters",
     "Two-way linking and quick day switching: clicking a historical note jumps to its date with smooth centering and a pulse highlight; the timeline supports ‹ date › stepping, Back to today, Past/Future tags, and hides the current-time line on other dates",
     "New Timeline view: a multi-track timeline grouped by project, tag, task type, or quadrant, combining done tasks, planned tasks, milestones, and notes with cross-track links, single-track focus, same-day +N folding, and a collapsible 60-day momentum chart",
@@ -150,6 +157,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "First complete workspace release: home notes with a 24-hour timeline, four-quadrant to-dos, day/week/month/year planning, projects and goals, recurring tasks, calendar and life grid, all safely written back as plain Markdown",
   ],
   tr: [
+    "Dashboard’a “Günlük emek ısı haritası” eklendi: selamlama sözünün altına yerleşir, tamamlanma tarihleri ve notlardan son 16–52 haftanın günlük etkinliğini gösterir; üzerine gelince ayrıntı, tıklayınca sabitlenen ipucu ve duyarlı hafta sayısı sunar",
+    "Dashboard grafikleri ve görselleri artık etkin temayı ve açık/koyu modu tamamen takip ediyor",
     "Ana sayfa / notlar artık solda tarihe göre yeniden eskiye gruplanan bir \"Tüm notlar\" geçmiş listesi gösteriyor; canlı arama (başlık ve içerik eşleşmeleri vurgulanır) ve Tümü / Bugün / Daha önce filtreleri birlikte kullanılabilir",
     "Çift yönlü bağlantı ve hızlı gün değiştirme: geçmiş bir nota tıklamak tarihine geçer, yumuşak ortalar ve nabız vurgusu verir; zaman çizelgesi ‹ tarih › adımlama, Bugüne dön ve Geçmiş/Gelecek etiketlerini destekler, diğer tarihlerde güncel saat çizgisini gizler",
     "Yeni Zaman Çizelgesi görünümü: proje, etiket, görev türü veya dört bölgeye göre çoklu izli zaman çizelgesi; tamamlanan görevler, planlanan görevler, dönüm noktaları ve notları izler arası bağlantılar, tek iz odağı, aynı gün +N katlama ve açılır-kapanır 60 günlük tempo grafiğiyle birleştirir",
@@ -185,6 +194,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "İlk eksiksiz çalışma alanı sürümü: ana sayfa notları ve 24 saatlik zaman çizelgesi, dört kadranlı yapılacaklar, gün/hafta/ay/yıl planlama, projeler ve hedefler, yinelenen görevler, takvim ve yaşam ısı haritası; tümü düz Markdown olarak güvenle geri yazılır",
   ],
   de: [
+    "Neue „Tägliche Einsatz-Heatmap“ im Dashboard: unter dem Begrüßungsspruch eingebettet, zeigt sie 16–52 Wochen täglicher Aktivität aus Abschlussdaten und Notizen – mit Hover-Details, angeheftetem Tooltip per Klick und responsiver Wochenanzahl",
+    "Dashboard-Diagramme und Visualisierungen folgen jetzt vollständig dem aktiven Thema sowie dem hellen/dunklen Modus",
     "Startseite / Notizen haben links jetzt eine Verlaufsliste „Alle Notizen“, nach Datum absteigend gruppiert, mit Live-Suche (hervorgehobene Treffer in Titel und Inhalt) und kombinierbaren Filtern Alle / Heute / Früher",
     "Gegenseitige Verknüpfung und schneller Tageswechsel: Ein Klick auf eine frühere Notiz springt zu ihrem Datum, zentriert sie weich und hebt sie per Puls hervor; die Zeitleiste bietet ‹ Datum ›-Schritt, „Zurück zu heute“ sowie Vergangen/Zukunft-Marken und blendet die aktuelle Zeitlinie an anderen Tagen aus",
     "Neue Timeline-Ansicht: eine Mehrspur-Zeitleiste nach Projekt, Tag, Aufgabentyp oder Quadrant, die erledigte und geplante Aufgaben, Meilensteine und Notizen mit spurgreifenden Verbindungen, Einzelspur-Fokus, +N-Faltung pro Tag und einem einklappbaren 60-Tage-Rhythmusdiagramm kombiniert",
@@ -220,6 +231,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Erste vollständige Arbeitsbereich-Version: Startseitennotizen mit 24-Stunden-Zeitleiste, Vier-Quadranten-Aufgaben, Tages-/Wochen-/Monats-/Jahresplanung, Projekte und Ziele, wiederkehrende Aufgaben, Kalender und Lebensraster – alles sicher als reines Markdown zurückgeschrieben",
   ],
   fr: [
+    "Ajout d’une « Carte de chaleur de l’investissement quotidien » au tableau de bord : intégrée sous la devise d’accueil, elle retrace 16 à 52 semaines d’activité quotidienne à partir des dates d’achèvement et des notes, avec détails au survol, infobulle épinglable au clic et nombre de semaines réactif",
+    "Les graphiques et visualisations du tableau de bord suivent désormais entièrement le thème actif et le mode clair/sombre",
     "Accueil / notes dispose désormais à gauche d’une liste « Toutes les notes » groupée par date décroissante, avec recherche en direct (titres et corps surlignés) et filtres combinables Toutes / Aujourd’hui / Plus tôt",
     "Liaison bidirectionnelle et changement de jour rapide : cliquer sur une note passée passe à sa date, la centre en douceur et la met en surbrillance par une pulsation ; la chronologie propose ‹ date ›, « Revenir à aujourd’hui », des étiquettes Passé/Futur et masque la ligne d’heure actuelle les autres jours",
     "Nouvelle vue Timeline : une chronologie multi-pistes par projet, étiquette, type de tâche ou quadrant, réunissant tâches terminées, tâches prévues, jalons et notes avec liaisons entre pistes, focus sur une piste, regroupement +N par jour et graphique de rythme sur 60 jours repliable",
@@ -255,6 +268,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Première version complète de l'espace de travail : notes d'accueil et chronologie sur 24 heures, tâches en quatre quadrants, planification jour/semaine/mois/année, projets et objectifs, tâches récurrentes, calendrier et grille de vie, le tout réenregistré en toute sécurité en Markdown brut",
   ],
   es: [
+    "Añadido el «Mapa de calor de inversión diaria» al panel de inicio: integrado bajo el lema de bienvenida, muestra 16–52 semanas de actividad diaria según fechas de finalización y notas, con detalles al pasar el cursor, información fijada al hacer clic y semanas adaptables",
+    "Los gráficos y visualizaciones del panel ahora siguen por completo el tema activo y el modo claro/oscuro",
     "Inicio / notas añade a la izquierda una lista « Todas las notas » agrupada por fecha descendente, con búsqueda en vivo (título y cuerpo resaltados) y filtros combinables Todas / Hoy / Anteriores",
     "Vínculo bidireccional y cambio rápido de día: al hacer clic en una nota pasada se cambia a su fecha, se centra con suavidad y se resalta con un pulso; la línea de tiempo admite ‹ fecha ›, «Volver a hoy», etiquetas Pasado/Futuro y oculta la línea de hora actual en otras fechas",
     "Nueva vista Cronología: una línea de tiempo multipista agrupada por proyecto, etiqueta, tipo de tarea o cuadrante, que reúne tareas completadas, planificadas, hitos y notas con enlaces entre pistas, enfoque de una pista, plegado +N del mismo día y un gráfico de ritmo de 60 días plegable",
@@ -290,6 +305,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Primera versión completa del espacio de trabajo: notas de inicio con línea de tiempo de 24 horas, tareas en cuatro cuadrantes, planificación diaria/semanal/mensual/anual, proyectos y objetivos, tareas recurrentes, calendario y cuadrícula de vida, todo reescrito de forma segura en Markdown puro",
   ],
   ja: [
+    "Dashboard に「毎日の取り組みヒートマップ」を追加：挨拶文の下に組み込み、完了日とメモの日付から直近 16–52 週間の毎日の取り組みを表示し、ホバーで詳細、クリックで固定表示、週数はレスポンシブに対応",
+    "Dashboard のグラフとビジュアル表示が、現在のテーマとライト／ダークモードに完全に連動するようになりました",
     "ホーム / メモの左側に「すべてのメモ」履歴リストを追加：日付の新しい順にグループ化し、リアルタイム検索（タイトルと本文の一致をハイライト）と「すべて / 今日 / 以前」の組み合わせフィルタに対応",
     "左右双方向の連携とクイック日付切替：履歴メモをクリックするとその日付へ切り替わり、スムーズに中央へスクロールしてパルス表示；タイムラインは ‹ 日付 › の前後移動、「今日に戻る」、過去／未来ラベルに対応し、今日以外では現在時刻の赤線を非表示",
     "新しい「タイムライン」ビュー：プロジェクト・タグ・タスク種別・四象限で分けたマルチトラック年表。完了・予定・マイルストーン・メモを集約し、トラック間の連線、単一トラックのフォーカス、同日 +N の折りたたみ、折りたためる直近 60 日の進み具合グラフに対応",
@@ -325,6 +342,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "初の完全なワークスペース版：ホームメモと 24 時間タイムライン、四象限タスク、日／週／月／年計画、プロジェクトと目標、繰り返しタスク、カレンダー、人生ヒートマップ、すべて純粋な Markdown として安全に書き戻し",
   ],
   ru: [
+    "В Dashboard добавлена «Тепловая карта ежедневных усилий»: под приветственным девизом она показывает 16–52 недели ежедневной активности по датам завершения задач и заметкам, с подробностями при наведении, закрепляемым по клику тултипом и адаптивным числом недель",
+    "Графики и визуальные элементы Dashboard теперь полностью следуют активной теме и светлому/тёмному режиму",
     "Главная / заметки: слева добавлен список «Все заметки» с группировкой по дате в обратном порядке, живым поиском (с подсветкой совпадений в заголовке и тексте) и комбинируемыми фильтрами Все / Сегодня / Раньше",
     "Двусторонняя связь и быстрый выбор дня: клик по прошлой заметке переходит к её дате, плавно центрирует и подсвечивает пульсацией; шкала времени поддерживает шаг ‹ дата ›, «Вернуться к сегодня», метки Прошлое/Будущее и скрывает линию текущего времени в другие дни",
     "Новый вид «Таймлайн»: многодорожечная шкала с группировкой по проекту, тегу, типу задачи или квадранту, объединяющая выполненные и запланированные задачи, вехи и заметки со связями между дорожками, фокусом на одной дорожке, +N-сворачиванием за день и складной диаграммой ритма за 60 дней",
@@ -360,6 +379,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Первая полноценная версия рабочего пространства: заметки на главной с 24-часовой шкалой, задачи по четырём квадрантам, планирование на день/неделю/месяц/год, проекты и цели, повторяющиеся задачи, календарь и тепловая карта жизни — всё безопасно записывается обратно в чистый Markdown",
   ],
   it: [
+    "Aggiunta la «Mappa di calore dell’impegno quotidiano» al Dashboard: integrata sotto il motto di benvenuto, mostra 16–52 settimane di attività giornaliera da date di completamento e note, con dettagli al passaggio del mouse, suggerimento fissabile al clic e settimane adattive",
+    "Grafici e visualizzazioni della Dashboard ora seguono completamente il tema attivo e la modalità chiara/scura",
     "Home / note ora include a sinistra l’elenco « Tutte le note » raggruppato per data decrescente, con ricerca in tempo reale (titolo e corpo evidenziati) e filtri combinabili Tutte / Oggi / Precedenti",
     "Collegamento bidirezionale e cambio giorno rapido: facendo clic su una nota passata si passa alla sua data, la si centra con fluidità e la si evidenzia con un impulso; la timeline supporta ‹ data ›, «Torna a oggi», etichette Passato/Futuro e nasconde la linea dell’ora attuale negli altri giorni",
     "Nuova vista Cronologia: una linea del tempo multi-traccia raggruppata per progetto, etichetta, tipo di attività o quadrante, che riunisce attività completate, pianificate, pietre miliari e note con collegamenti tra tracce, focus su una traccia, raggruppamento +N nello stesso giorno e grafico del ritmo degli ultimi 60 giorni richiudibile",
@@ -395,6 +416,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Prima versione completa dell'area di lavoro: note della home con timeline di 24 ore, attività in quattro quadranti, pianificazione giorno/settimana/mese/anno, progetti e obiettivi, attività ricorrenti, calendario e griglia della vita, tutto riscritto in modo sicuro come puro Markdown",
   ],
   'pt-BR': [
+    "Adicionado o “Mapa de calor de investimento diário” ao Dashboard: integrado abaixo do lema de boas-vindas, mostra 16–52 semanas de atividade diária por datas de conclusão e notas, com detalhes ao passar o mouse, dica fixada ao clicar e semanas responsivas",
+    "Gráficos e visualizações do Dashboard agora seguem totalmente o tema ativo e o modo claro/escuro",
     "Início / notas agora tem à esquerda a lista « Todas as notas », agrupada por data em ordem decrescente, com busca ao vivo (título e corpo destacados) e filtros combináveis Todas / Hoje / Anteriores",
     "Integração bidirecional e troca rápida de dia: clicar em uma nota antiga muda para a data dela, centraliza suavemente e destaca com pulso; a linha do tempo oferece ‹ data ›, «Voltar para hoje», etiquetas Passado/Futuro e oculta a linha de hora atual em outras datas",
     "Nova visualização Linha do tempo: uma linha do tempo multitrilha agrupada por projeto, tag, tipo de tarefa ou quadrante, reunindo tarefas concluídas, planejadas, marcos e notas com ligações entre trilhas, foco em uma trilha, dobra +N no mesmo dia e gráfico de ritmo dos últimos 60 dias recolhível",
@@ -430,6 +453,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Primeira versão completa do espaço de trabalho: notas iniciais com linha do tempo de 24 horas, tarefas em quatro quadrantes, planejamento diário/semanal/mensal/anual, projetos e metas, tarefas recorrentes, calendário e grade da vida, tudo reescrito com segurança em Markdown puro",
   ],
   ko: [
+    "Dashboard에 “일일 투입 히트맵”을 추가했습니다. 인사말 아래에 배치되어 완료 날짜와 메모 날짜로 최근 16–52주의 일일 활동을 보여 주며, 마우스를 올리면 세부 정보, 클릭하면 고정 팁, 화면 크기에 맞춘 주 수를 제공합니다",
+    "Dashboard 차트와 시각 요소가 현재 테마와 라이트/다크 모드에 완전히 연동됩니다",
     "홈 / 메모 왼쪽에 「모든 메모」 기록 목록을 추가했습니다. 날짜 내림차순으로 묶고 실시간 검색(제목과 본문 일치 강조) 및 「전체 / 오늘 / 이전」 조합 필터를 지원합니다",
     "양방향 연동과 빠른 날짜 전환: 지난 메모를 클릭하면 해당 날짜로 전환되어 부드럽게 중앙에 스크롤되고 펄스로 강조됩니다. 타임라인은 ‹ 날짜 › 이동, 「오늘로 돌아가기」, 과거/미래 태그를 지원하며 오늘이 아닌 날에는 현재 시간 빨간 선을 숨깁니다",
     "새 타임라인 보기: 프로젝트, 태그, 작업 유형, 사분면별 멀티 트랙 타임라인으로 완료·예정 작업, 마일스톤, 메모를 모아 트랙 간 연결선, 단일 트랙 집중, 같은 날 +N 접기, 접이식 최근 60일 진행 흐름 차트를 지원",
