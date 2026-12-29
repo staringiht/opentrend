@@ -17,6 +17,8 @@ import { mountTendShell, type TendShell } from '../src/shell';
 import { createDefaultSettings, type TendSettings } from '../src/settings';
 import type { TendPluginHost } from '../src/host';
 import type { ViewId } from '../src/router';
+import { clearJumpIntents, requestHomeNoteJump, takeHomeNoteJump } from '../src/model/jumpIntent';
+import { DAY_HEIGHT, HOUR_HEIGHT } from '../src/model/home';
 
 const NOW = new Date(2026, 2, 4, 9, 30, 0);
 
@@ -132,7 +134,34 @@ function setInput(input: HTMLInputElement | HTMLTextAreaElement, value: string):
   input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+function noteFile(date: string, start: string, content: string): string {
+  return `---\ntend: note\ndate: ${date}\nstart: ${start}\nduration: 30\ncolor: sand\n---\n\n${content}\n`;
+}
+
+function noteTitles(root: HTMLElement): string[] {
+  return [...root.querySelectorAll<HTMLElement>('.tend-note-item .tend-note-t')].map(
+    (element) => element.textContent ?? '',
+  );
+}
+
+function findNoteItem(root: HTMLElement, title: string): HTMLElement | null {
+  return (
+    [...root.querySelectorAll<HTMLElement>('.tend-note-item')].find(
+      (item) => item.querySelector('.tend-note-t')?.textContent === title,
+    ) ?? null
+  );
+}
+
+function findSticky(root: HTMLElement, title: string): HTMLElement | null {
+  return (
+    [...root.querySelectorAll<HTMLElement>('.tend-sticky')].find(
+      (card) => card.querySelector('.tend-sticky-title')?.textContent === title,
+    ) ?? null
+  );
+}
+
 afterEach(() => {
+  clearJumpIntents();
   shell?.destroy();
   shell = null;
   container?.remove();
@@ -152,12 +181,14 @@ describe('首页 · 问候卡（F-13–F-17）', () => {
     expect(root.querySelector('.tend-greet-text')?.textContent).toBe('上午好，小满');
   });
 
-  it('实时日期来自时钟；时间线标题行右侧不再放日期', async () => {
+  it('实时日期来自时钟；时间线标题行提供日期切换且今天不显示历史/未来标签', async () => {
     const { root } = await mountHome();
     expect(root.querySelector('.tend-greet-date')?.textContent).toBe('2026年3月4日 周三');
-    // 日期只留在日列底部，标题行右上是空的（原型口径）。
+    // 标题行右侧是快捷切日控件，当前显示今天。
     expect(root.querySelector('.tend-tl-date')).toBeNull();
-    expect(root.querySelector('.tend-tl-head')?.textContent).not.toContain('3月4日');
+    expect(root.querySelector('.tend-daynav-label')?.textContent).toBe('3月4日 周三');
+    expect(root.querySelector<HTMLElement>('.tend-tl-tag')?.hidden).toBe(true);
+    expect(root.querySelector<HTMLElement>('.tend-back-today')?.hidden).toBe(true);
     expect(root.querySelector('.tend-daylbl')?.textContent).toBe('3月4日 周三');
   });
 
@@ -230,7 +261,7 @@ describe('首页 · 便签时间轴（F-18–F-21）', () => {
 });
 
 describe('首页 · 新建 / 编辑 / 删除便签（F-21 / F-22）', () => {
-  function dblclickAt(grid: HTMLElement, clientY: number, height = 528): void {
+  function dblclickAt(grid: HTMLElement, clientY: number, height = 864): void {
     vi.spyOn(grid, 'getBoundingClientRect').mockReturnValue({
       top: 0,
       bottom: height,
@@ -248,7 +279,7 @@ describe('首页 · 新建 / 编辑 / 删除便签（F-21 / F-22）', () => {
   it('双击空白处新建便签：时间吸附 15 分钟并落到 Tend/便签/', async () => {
     const { root, repo } = await mountHome();
     const grid = root.querySelector<HTMLElement>('[data-tend-grid]')!;
-    dblclickAt(grid, (600 / 1440) * 528); // 10:00
+    dblclickAt(grid, (600 / 1440) * 864); // 10:00
 
     const modal = root.querySelector<HTMLElement>('.tend-modal');
     expect(modal).not.toBeNull();
@@ -281,8 +312,8 @@ describe('首页 · 新建 / 编辑 / 删除便签（F-21 / F-22）', () => {
     const grid = root.querySelector<HTMLElement>('[data-tend-grid]')!;
     vi.spyOn(grid, 'getBoundingClientRect').mockReturnValue({
       top: 0,
-      bottom: 528,
-      height: 528,
+      bottom: 864,
+      height: 864,
       left: 0,
       right: 400,
       width: 400,
@@ -355,6 +386,9 @@ describe('首页 · 新建 / 编辑 / 删除便签（F-21 / F-22）', () => {
     expect(updated.content).toBe('改过的内容');
     expect(updated.durationMinutes).toBe(30);
     expect(port!.peek(updated.filePath)).toContain('duration: 30');
+    // 左侧列表与右侧卡片即时同步
+    expect(root.querySelector('.tend-note-item.is-selected .tend-note-t')?.textContent).toBe('改过的内容');
+    expect(root.querySelector('.tend-sticky.is-selected .tend-sticky-title')?.textContent).toBe('改过的内容');
   });
 
   it('删除先二次确认，确认后进回收站并从时间轴消失', async () => {
@@ -384,6 +418,9 @@ describe('首页 · 新建 / 编辑 / 删除便签（F-21 / F-22）', () => {
     expect(notes.map((note) => note.filePath)).not.toContain('Tend/便签/2026-03-04-0900.md');
     expect(port!.trashedPaths).toContain('Tend/便签/2026-03-04-0900.md');
     expect(root.querySelectorAll('.tend-sticky')).toHaveLength(0);
+    // 删除选中便签后清除选中态
+    expect(root.querySelector('.tend-note-item.is-selected')).toBeNull();
+    expect(root.querySelector('.tend-sticky.is-selected')).toBeNull();
   });
 
   it('回收站失败（trash 静默保留文件）：便签保留、不 toast 成功、提示删除失败（D6）', async () => {
@@ -436,8 +473,8 @@ describe('首页 · 新建 / 编辑 / 删除便签（F-21 / F-22）', () => {
     const grid = root.querySelector<HTMLElement>('[data-tend-grid]')!;
     vi.spyOn(grid, 'getBoundingClientRect').mockReturnValue({
       top: 0,
-      bottom: 528,
-      height: 528,
+      bottom: 864,
+      height: 864,
       left: 0,
       right: 400,
       width: 400,
@@ -447,16 +484,20 @@ describe('首页 · 新建 / 编辑 / 删除便签（F-21 / F-22）', () => {
     });
 
     card.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientY: 100, button: 0 }));
-    document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientY: 122 }));
+    document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientY: 136 }));
     document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
     await flush();
 
     const note = (await repo.listNotes()).find(
       (item) => item.filePath === 'Tend/便签/2026-03-04-0900.md',
     )!;
-    // 22px 位移 ≈ 60 分钟 → 09:00 + 60 = 10:00
+    // 36px 位移 ≈ 60 分钟 → 09:00 + 60 = 10:00
     expect(note.startTime).toBe('10:00');
     expect(port!.peek(note.filePath)).toContain('start: "10:00"');
+    const todayItem = [...root.querySelectorAll<HTMLElement>('.tend-note-item')].find((item) =>
+      item.textContent?.includes('晨间计划'),
+    );
+    expect(todayItem?.querySelector('.tend-note-time')?.textContent).toBe('10:00');
   });
 });
 
@@ -525,5 +566,306 @@ describe('壳 · 统计胶囊（F-06）', () => {
     await flush();
     const notes = root.querySelector<HTMLElement>('[data-tend-chip="notes"] b');
     expect(notes?.textContent).toBe('3');
+  });
+});
+
+describe('首页 · 全部便签列表与时间线联动（0.7.6）', () => {
+  it('全部便签按日期倒序分组，同日按开始时间升序', async () => {
+    const { root } = await mountHome({}, {
+      'Tend/便签/2026-03-04-1500.md': noteFile('2026-03-04', '15:00', '下午便签\n下午正文'),
+      'Tend/便签/2026-03-01-0900.md': noteFile('2026-03-01', '09:00', '更早便签\n更早正文'),
+      'Tend/便签/2026-03-04-0800.md': noteFile('2026-03-04', '08:00', '清晨便签\n清晨正文'),
+    });
+    expect(noteTitles(root)).toEqual([
+      '明天的便签',
+      '清晨便签',
+      '晨间计划',
+      '下午便签',
+      '更早便签',
+    ]);
+    const groups = [...root.querySelectorAll<HTMLElement>('.tend-notes-group')];
+    expect(groups).toHaveLength(3);
+    expect(groups[0].textContent).toContain('3月5日');
+    expect(groups[1].textContent).toContain('今天');
+    expect(groups[2].textContent).toContain('3月1日');
+  });
+
+  it('实时搜索与 all/today/earlier 组合筛选、命中/总数、清空与重置', async () => {
+    const { root } = await mountHome({}, {
+      'Tend/便签/2026-03-01-0900.md': noteFile('2026-03-01', '09:00', '周会纪要\n整理周报'),
+      'Tend/便签/2026-03-04-1500.md': noteFile('2026-03-04', '15:00', '下午复盘\n整理周报'),
+    });
+    const searchInput = root.querySelector<HTMLInputElement>('.tend-search-input')!;
+    const clearButton = root.querySelector<HTMLButtonElement>('.tend-search-clear')!;
+    const count = root.querySelector<HTMLElement>('.tend-notes-count')!;
+    const todayFilter = root.querySelector<HTMLButtonElement>(
+      '.tend-seg button[data-filter="today"]',
+    )!;
+    const earlierFilter = root.querySelector<HTMLButtonElement>(
+      '.tend-seg button[data-filter="earlier"]',
+    )!;
+    const allFilter = root.querySelector<HTMLButtonElement>('.tend-seg button[data-filter="all"]')!;
+
+    expect(count.textContent).toBe('4');
+    expect(count.classList.contains('is-filtered')).toBe(false);
+    expect(clearButton.hidden).toBe(true);
+
+    setInput(searchInput, '周报');
+    expect(count.textContent).toBe('2 / 4');
+    expect(count.classList.contains('is-filtered')).toBe(true);
+    expect(clearButton.hidden).toBe(false);
+    expect(noteTitles(root)).toEqual(['下午复盘', '周会纪要']);
+    const marks = [...root.querySelectorAll<HTMLElement>('.tend-note-item mark')];
+    expect(marks.length).toBeGreaterThan(0);
+    expect(marks.every((mark) => mark.textContent === '周报')).toBe(true);
+
+    todayFilter.click();
+    expect(todayFilter.getAttribute('aria-pressed')).toBe('true');
+    expect(allFilter.getAttribute('aria-pressed')).toBe('false');
+    expect(count.textContent).toBe('1 / 4');
+    expect(noteTitles(root)).toEqual(['下午复盘']);
+
+    earlierFilter.click();
+    expect(earlierFilter.getAttribute('aria-pressed')).toBe('true');
+    expect(todayFilter.getAttribute('aria-pressed')).toBe('false');
+    expect(count.textContent).toBe('1 / 4');
+    expect(noteTitles(root)).toEqual(['周会纪要']);
+
+    setInput(searchInput, '不存在');
+    expect(root.querySelectorAll('.tend-note-item')).toHaveLength(0);
+    const emptyBox = root.querySelector<HTMLElement>('.tend-notes-empty')!;
+    expect(emptyBox.textContent).toContain('没有匹配的便签');
+    const resetButton = emptyBox.querySelector<HTMLButtonElement>('button')!;
+    resetButton.click();
+    expect(searchInput.value).toBe('');
+    expect(clearButton.hidden).toBe(true);
+    expect(count.textContent).toBe('4');
+    expect(count.classList.contains('is-filtered')).toBe(false);
+    expect(allFilter.getAttribute('aria-pressed')).toBe('true');
+    expect(noteTitles(root)).toHaveLength(4);
+
+    setInput(searchInput, '周报');
+    expect(count.textContent).toBe('2 / 4');
+    clearButton.click();
+    expect(searchInput.value).toBe('');
+    expect(clearButton.hidden).toBe(true);
+    expect(count.textContent).toBe('4');
+    expect(noteTitles(root)).toHaveLength(4);
+  });
+
+  it('切日（上一天 / 下一天 / 回到今天）、历史/未来标签与非今日隐藏红线', async () => {
+    const { root } = await mountHome();
+    const dayButtons = [...root.querySelectorAll<HTMLButtonElement>('.tend-daynav button')];
+    const dayPrev = dayButtons[0];
+    const dayNext = dayButtons[1];
+    const label = root.querySelector<HTMLElement>('.tend-daynav-label')!;
+    const tag = root.querySelector<HTMLElement>('.tend-tl-tag')!;
+    const backToday = root.querySelector<HTMLButtonElement>('.tend-back-today')!;
+    const nowline = root.querySelector<HTMLElement>('.tend-nowline')!;
+
+    expect(label.textContent).toBe('3月4日 周三');
+    expect(tag.hidden).toBe(true);
+    expect(backToday.hidden).toBe(true);
+    expect(nowline.hidden).toBe(false);
+
+    dayPrev.click();
+    expect(label.textContent).toBe('3月3日 周二');
+    expect(tag.hidden).toBe(false);
+    expect(tag.textContent).toBe('历史日期');
+    expect(backToday.hidden).toBe(false);
+    expect(nowline.hidden).toBe(true);
+    expect(root.querySelectorAll('.tend-sticky')).toHaveLength(0);
+
+    dayNext.click();
+    expect(label.textContent).toBe('3月4日 周三');
+    expect(tag.hidden).toBe(true);
+    expect(backToday.hidden).toBe(true);
+    expect(nowline.hidden).toBe(false);
+
+    dayNext.click();
+    expect(label.textContent).toBe('3月5日 周四');
+    expect(tag.hidden).toBe(false);
+    expect(tag.textContent).toBe('未来日期');
+    expect(backToday.hidden).toBe(false);
+    expect(nowline.hidden).toBe(true);
+    expect(findSticky(root, '明天的便签')).not.toBeNull();
+
+    backToday.click();
+    expect(label.textContent).toBe('3月4日 周三');
+    expect(tag.hidden).toBe(true);
+    expect(backToday.hidden).toBe(true);
+    expect(nowline.hidden).toBe(false);
+  });
+
+  it('左点便签 → 右侧切日、平滑居中并脉冲高亮；1300ms 后一起清理类名', async () => {
+    const { root } = await mountHome();
+    const canvas = root.querySelector<HTMLElement>('.tend-tl-canvas')!;
+    Object.defineProperty(canvas, 'clientHeight', { configurable: true, value: 600 });
+    Object.defineProperty(canvas, 'scrollHeight', { configurable: true, value: 864 });
+    const scrollTo = vi.fn();
+    Object.defineProperty(canvas, 'scrollTo', { configurable: true, value: scrollTo });
+
+    vi.useFakeTimers();
+    findNoteItem(root, '明天的便签')!.click();
+
+    expect(root.querySelector('.tend-daynav-label')?.textContent).toBe('3月5日 周四');
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    const options = scrollTo.mock.calls[0][0] as ScrollToOptions;
+    expect(options.behavior).toBe('smooth');
+    expect(typeof options.top).toBe('number');
+    expect(options.top as number).toBeGreaterThan(0);
+
+    const card = findSticky(root, '明天的便签')!;
+    expect(card.classList.contains('is-selected')).toBe(true);
+    expect(card.classList.contains('is-pulse')).toBe(true);
+    expect(card.classList.contains('tend-note-located')).toBe(true);
+    const item = findNoteItem(root, '明天的便签')!;
+    expect(item.classList.contains('is-selected')).toBe(true);
+
+    vi.advanceTimersByTime(1299);
+    expect(card.classList.contains('is-pulse')).toBe(true);
+    expect(card.classList.contains('tend-note-located')).toBe(true);
+
+    vi.advanceTimersByTime(1);
+    expect(card.classList.contains('is-pulse')).toBe(false);
+    expect(card.classList.contains('tend-note-located')).toBe(false);
+  });
+
+  it('右点时间线便签 → 左侧高亮，若被筛选/搜索隐藏则自动清空并重置', async () => {
+    const { root } = await mountHome();
+    const searchInput = root.querySelector<HTMLInputElement>('.tend-search-input')!;
+    const earlierFilter = root.querySelector<HTMLButtonElement>(
+      '.tend-seg button[data-filter="earlier"]',
+    )!;
+
+    earlierFilter.click();
+    setInput(searchInput, '不匹配');
+    expect(root.querySelectorAll('.tend-note-item')).toHaveLength(0);
+
+    findSticky(root, '晨间计划')!.click();
+    await flush();
+
+    const item = findNoteItem(root, '晨间计划')!;
+    expect(item).not.toBeNull();
+    expect(item.classList.contains('is-selected')).toBe(true);
+    expect(searchInput.value).toBe('');
+    expect(
+      root.querySelector<HTMLButtonElement>('.tend-seg button[data-filter="all"]')?.getAttribute(
+        'aria-pressed',
+      ),
+    ).toBe('true');
+    expect(root.querySelector<HTMLElement>('.tend-notes-count')?.textContent).toBe('2');
+    expect(findSticky(root, '晨间计划')?.classList.contains('is-selected')).toBe(true);
+  });
+
+  it('requestHomeNoteJump / takeHomeNoteJump 跳向历史便签：切日、选中并脉冲定位', async () => {
+    const historyPath = 'Tend/便签/2026-03-01-0900.md';
+    requestHomeNoteJump(historyPath);
+    const { root } = await mountHome({}, {
+      [historyPath]: noteFile('2026-03-01', '09:00', '历史便签\n历史正文'),
+    });
+
+    expect(takeHomeNoteJump()).toBeNull();
+    expect(root.querySelector('.tend-daynav-label')?.textContent).toBe('3月1日 周日');
+    const tag = root.querySelector<HTMLElement>('.tend-tl-tag')!;
+    expect(tag.hidden).toBe(false);
+    expect(tag.textContent).toBe('历史日期');
+    expect(root.querySelector<HTMLElement>('.tend-nowline')?.hidden).toBe(true);
+
+    const card = findSticky(root, '历史便签')!;
+    expect(card.classList.contains('is-selected')).toBe(true);
+    expect(card.classList.contains('is-pulse')).toBe(true);
+    expect(card.classList.contains('tend-note-located')).toBe(true);
+    const item = findNoteItem(root, '历史便签')!;
+    expect(item.classList.contains('is-selected')).toBe(true);
+  });
+
+  it('历史日期下双击新建默认写入当前展示日期，编辑 / 拖拽 / 删除写回并双侧刷新', async () => {
+    const { root, repo } = await mountHome();
+    const dayPrev = root.querySelectorAll<HTMLButtonElement>('.tend-daynav button')[0];
+    dayPrev.click();
+    expect(root.querySelector('.tend-daynav-label')?.textContent).toBe('3月3日 周二');
+
+    const grid = root.querySelector<HTMLElement>('[data-tend-grid]')!;
+    vi.spyOn(grid, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      bottom: 864,
+      height: 864,
+      left: 0,
+      right: 400,
+      width: 400,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    grid.dispatchEvent(
+      new MouseEvent('dblclick', { bubbles: true, clientY: (600 / 1440) * 864 }),
+    );
+    const createModal = root.querySelector<HTMLElement>('.tend-modal')!;
+    expect(createModal.querySelector('.tend-modal-title')?.textContent).toBe('新建便签');
+    expect(createModal.querySelector<HTMLInputElement>('input[type="time"]')?.value).toBe('10:00');
+    setInput(createModal.querySelector<HTMLTextAreaElement>('textarea')!, '历史新建\n历史正文');
+    setInput(createModal.querySelector<HTMLInputElement>('input[type="number"]')!, '45');
+    createModal.querySelector<HTMLButtonElement>('.tend-modal-btn-primary')!.click();
+    await flush();
+
+    let created = (await repo.listNotes()).find((note) => note.content.includes('历史新建'))!;
+    expect(created.date).toBe('2026-03-03');
+    expect(created.startTime).toBe('10:00');
+    expect(created.durationMinutes).toBe(45);
+    expect(created.filePath).toContain('2026-03-03');
+    expect(findSticky(root, '历史新建')).not.toBeNull();
+    expect(findNoteItem(root, '历史新建')).not.toBeNull();
+
+    findSticky(root, '历史新建')!.click();
+    await flush();
+    const editModal = root.querySelector<HTMLElement>('.tend-modal')!;
+    expect(editModal.querySelector('.tend-modal-title')?.textContent).toBe('编辑便签');
+    setInput(editModal.querySelector<HTMLTextAreaElement>('textarea')!, '历史已改');
+    setInput(editModal.querySelector<HTMLInputElement>('input[type="number"]')!, '30');
+    editModal.querySelector<HTMLButtonElement>('.tend-modal-btn-primary')!.click();
+    await flush();
+
+    created = (await repo.listNotes()).find((note) => note.content === '历史已改')!;
+    expect(created).toBeDefined();
+    expect(created.durationMinutes).toBe(30);
+    expect(findSticky(root, '历史已改')).not.toBeNull();
+    expect(findNoteItem(root, '历史已改')).not.toBeNull();
+
+    const card = findSticky(root, '历史已改')!;
+    card.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientY: 100, button: 0 }));
+    document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientY: 136 }));
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    await flush();
+    await flush();
+
+    created = (await repo.listNotes()).find((note) => note.content === '历史已改')!;
+    expect(created.startTime).toBe('11:00');
+    expect(findNoteItem(root, '历史已改')?.querySelector('.tend-note-time')?.textContent).toBe(
+      '11:00',
+    );
+
+    findSticky(root, '历史已改')!.click();
+    await flush();
+    root.querySelector<HTMLButtonElement>('.tend-modal-btn-danger')!.click();
+    await flush();
+    const confirmButtons = [...root.querySelectorAll<HTMLButtonElement>('.tend-modal-btn')];
+    confirmButtons[confirmButtons.length - 1].click();
+    await flush();
+    await flush();
+
+    expect((await repo.listNotes()).some((note) => note.content === '历史已改')).toBe(false);
+    expect(findSticky(root, '历史已改')).toBeNull();
+    expect(findNoteItem(root, '历史已改')).toBeNull();
+    expect(root.querySelector('.tend-note-item.is-selected')).toBeNull();
+    expect(root.querySelector('.tend-sticky.is-selected')).toBeNull();
+  });
+
+  it('时间轴每小时 36px，DAY_HEIGHT 为 864px', async () => {
+    const { root } = await mountHome();
+    expect(HOUR_HEIGHT).toBe(36);
+    expect(DAY_HEIGHT).toBe(24 * 36);
+    expect(DAY_HEIGHT).toBe(864);
+    expect(root.querySelector<HTMLElement>('[data-tend-grid]')?.style.height).toBe('864px');
   });
 });

@@ -1,20 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DAY_HEIGHT,
   DEFAULT_NOTE_COLOR,
   DEFAULT_NOTE_DURATION,
   HOUR_HEIGHT,
   completionSummary,
   countOverview,
+  dateRelation,
+  filterHomeNotes,
   formatChineseDate,
   formatMonthDay,
   formatNoteMeta,
+  formatShortDate,
   greetingForHour,
   greetingText,
+  groupHomeNotes,
   hourLabels,
   isDueToday,
   minutesToPercent,
   minutesToTime,
+  noteGroupLabel,
   noteLayout,
+  noteSummary,
   noteTitle,
   notesForDate,
   normalizeNoteColor,
@@ -24,6 +31,7 @@ import {
   snapMinutes,
   timeToMinutes,
 } from '../src/model/home';
+import { t } from '../src/i18n';
 import type { Note, Project, Task } from '../src/model/types';
 
 function task(partial: Partial<Task>): Task {
@@ -187,7 +195,8 @@ describe('时间轴几何（F-18–F-21）', () => {
     expect(labels).toHaveLength(25);
     expect(labels[0]).toBe('00:00');
     expect(labels[24]).toBe('24:00');
-    expect(HOUR_HEIGHT).toBe(22);
+    expect(HOUR_HEIGHT).toBe(36);
+    expect(DAY_HEIGHT).toBe(864);
   });
 
   it('HH:mm 与分钟互转，非法输入按 0 处理', () => {
@@ -272,5 +281,63 @@ describe('时间轴几何（F-18–F-21）', () => {
     expect(formatNoteMeta({ startTime: '10:04', durationMinutes: 0 })).toBe(
       `10:04 · ${DEFAULT_NOTE_DURATION === 60 ? 5 : 5} 分钟`,
     );
+  });
+});
+
+describe('全部便签列表与日期分组（0.7.6）', () => {
+  const today = '2026-03-04';
+
+  it('正文摘要取首行标题之后的其余内容并压成一行', () => {
+    expect(noteSummary('标题\n第一行正文\n\n第二行正文')).toBe('第一行正文 第二行正文');
+    expect(noteSummary('只有标题')).toBe('');
+    expect(noteSummary('\n\n标题\n正文')).toBe('正文');
+  });
+
+  it('按日期倒序分组，同日按开始时间升序', () => {
+    const notes = [
+      note({ id: 'late-today', date: '2026-03-04', startTime: '15:00' }),
+      note({ id: 'old', date: '2026-03-01', startTime: '09:00' }),
+      note({ id: 'early-today', date: '2026-03-04', startTime: '08:30' }),
+      note({ id: 'yesterday', date: '2026-03-03', startTime: '10:00' }),
+    ];
+    const sorted = filterHomeNotes(notes, today);
+    expect(sorted.map((item) => item.id)).toEqual([
+      'early-today',
+      'late-today',
+      'yesterday',
+      'old',
+    ]);
+    const groups = groupHomeNotes(sorted);
+    expect(groups.map((group) => group.date)).toEqual([
+      '2026-03-04',
+      '2026-03-03',
+      '2026-03-01',
+    ]);
+    expect(groups[0].notes.map((item) => item.id)).toEqual(['early-today', 'late-today']);
+  });
+
+  it('实时搜索匹配标题与正文摘要，可与 all/today/earlier 组合', () => {
+    const notes = [
+      note({ id: 'today', date: '2026-03-04', content: '晨间计划\n整理周报' }),
+      note({ id: 'old', date: '2026-03-01', content: '周会纪要\n跟进事项' }),
+      note({ id: 'other', date: '2026-03-04', content: '买菜\n牛奶和面包' }),
+    ];
+    expect(filterHomeNotes(notes, today, '周报').map((item) => item.id)).toEqual(['today']);
+    expect(filterHomeNotes(notes, today, '周', 'today').map((item) => item.id)).toEqual(['today']);
+    expect(filterHomeNotes(notes, today, '周', 'earlier').map((item) => item.id)).toEqual(['old']);
+    expect(filterHomeNotes(notes, today, '归').map((item) => item.id)).toEqual([]);
+  });
+
+  it('分组标签区分今天 / 昨天 / 更早日期，且不带硬编码星期', () => {
+    expect(noteGroupLabel('2026-03-04', today)).toBe(t('home.notes.group.today'));
+    expect(noteGroupLabel('2026-03-03', today)).toBe(t('home.notes.group.yesterday'));
+    expect(noteGroupLabel('2026-03-01', today)).toBe(formatShortDate('2026-03-01'));
+    expect(noteGroupLabel('2026-03-01', today)).toContain('周日');
+  });
+
+  it('日期关系用于历史 / 未来标签与红线显隐', () => {
+    expect(dateRelation(today, today)).toBe('today');
+    expect(dateRelation('2026-03-03', today)).toBe('past');
+    expect(dateRelation('2026-03-05', today)).toBe('future');
   });
 });

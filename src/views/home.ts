@@ -1,13 +1,20 @@
 /**
- * 首页 · 小便签（F-13–F-22）。
+ * 首页 · 小便签（F-13–F-22）＋ 0.7.6 全部便签历史列表。
  *
- * 左：问候卡（时段问候 / 实时日期 / 本月·本年完成数 / 格言）。
- * 右：24 小时便签时间轴（今日列、当前时间线、便签卡、空态、双击新建、拖拽改时间）。
+ * 左：紧凑问候卡 +「全部便签」列表卡（搜索 / 全部·今天·更早筛选 / 日期分组）。
+ * 右：24 小时便签时间线（按日切换、当前时间线、便签卡、空态、双击新建、拖拽改时间）。
  *
  * 数据边界：便签与任务全部走 `TendRepository`，订阅 onChange 刷新；
  * 时间由壳的全局时钟驱动，视图卸载时取消订阅。
  */
-import { setIcon, setIconText, createDivIn, createElIn, createSpanIn } from '../ui/dom';
+import {
+  createIcon,
+  createDivIn,
+  createElIn,
+  createSpanIn,
+  setIcon,
+  setIconText,
+} from '../ui/dom';
 import { t } from '../i18n';
 import type { ViewRenderer } from './types';
 import { createLoadingState, peekNotes, peekTasks } from './loading';
@@ -18,24 +25,33 @@ import {
   NOTE_COLORS,
   clampNoteDuration,
   completionSummary,
+  dateRelation,
+  filterHomeNotes,
   formatChineseDate,
-  formatMonthDay,
   formatNoteMeta,
+  formatShortDate,
   greetingText,
+  groupHomeNotes,
   hourLabels,
   minutesToPercent,
   minutesToTime,
   normalizeNoteColor,
+  noteGroupLabel,
   noteLayout,
+  noteMatchesQuery,
+  noteSummary,
+  noteTimeLabel,
   noteTitle,
   notesForDate,
   nowLabel,
   nowLinePercent,
   pointToMinutes,
+  shiftDay,
   snapMinutes,
   timeToMinutes,
   todayOf,
 } from '../model/home';
+import type { HomeNoteFilter } from '../model/home';
 
 const PENCIL_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
@@ -50,11 +66,39 @@ const TRASH_ICON =
   '<path d="M6.8 7.2l.8 11.2a1.6 1.6 0 0 0 1.6 1.5h5.6a1.6 1.6 0 0 0 1.6-1.5l.8-11.2"/>' +
   '<path d="M10.4 10.6v5.6M13.6 10.6v5.6"/></svg>';
 
+const SEARCH_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<circle cx="10.8" cy="10.8" r="6.3"/><path d="M15.4 15.4L20.5 20.5"/></svg>';
+
+const CHEVRON_LEFT_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M14.5 6l-6 6 6 6"/></svg>';
+
+const CHEVRON_RIGHT_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M9.5 6l6 6-6 6"/></svg>';
+
+const BACK_TODAY_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>';
+
+const FILTERS: readonly HomeNoteFilter[] = ['all', 'today', 'earlier'];
+const FILTER_LABEL_KEYS = {
+  all: 'home.notes.filter.all',
+  today: 'home.notes.filter.today',
+  earlier: 'home.notes.filter.earlier',
+} as const;
+
 /** 渲染首页。 */
 export const render: ViewRenderer = (container, ctx) => {
   const doc = container.ownerDocument;
   let pendingNoteId = takeHomeNoteJump();
-  let noteLocateTimer: number | null = null;
+  const pulseTimers = new Set<number>();
+  const initialToday = todayOf(ctx.clock.now());
   const state = {
     notes: [] as Note[],
     tasks: [] as Task[],
@@ -64,7 +108,14 @@ export const render: ViewRenderer = (container, ctx) => {
     /** 首次加载完成后滚动到当前时间。 */
     scrolled: false,
     /** 当前渲染的日期，跨天时用来触发重绘。 */
-    lastDate: todayOf(ctx.clock.now()),
+    lastDate: initialToday,
+    /** 右侧时间线当前查看的日期。 */
+    displayedDate: initialToday,
+    /** 左右两侧共同选中的便签 id。 */
+    selectedId: null as string | null,
+    /** 左侧搜索词与分段筛选。 */
+    query: '',
+    filter: 'all' as HomeNoteFilter,
   };
 
   const root = createDivIn(doc);
@@ -72,19 +123,25 @@ export const render: ViewRenderer = (container, ctx) => {
   container.appendChild(root);
   const loadingState = createLoadingState(root, doc);
 
-  // ---- 左：问候卡 ----
+  // ---- 左栏：问候卡 + 全部便签列表 ----
+  const side = createDivIn(doc);
+  side.className = 'tend-home-side';
+
   const greet = createElIn(doc, 'section');
   greet.className = 'tend-greet';
   greet.setAttribute('aria-label', t('home.aria.greeting'));
 
+  const greetTop = createDivIn(doc);
+  greetTop.className = 'tend-greet-top';
   const greetRow = createDivIn(doc);
   greetRow.className = 'tend-greet-hi';
   const greetText = createSpanIn(doc);
   greetText.className = 'tend-greet-text';
-  greetRow.append(greetText);
+  greetRow.appendChild(greetText);
 
   const greetDate = createDivIn(doc);
   greetDate.className = 'tend-greet-date';
+  greetTop.append(greetRow, greetDate);
 
   const duo = createDivIn(doc);
   duo.className = 'tend-greet-duo';
@@ -95,7 +152,72 @@ export const render: ViewRenderer = (container, ctx) => {
   const motto = createElIn(doc, 'p');
   motto.className = 'tend-greet-motto';
 
-  greet.append(greetRow, greetDate, duo, motto);
+  greet.append(greetTop, duo, motto);
+
+  // ---- 全部便签列表卡 ----
+  const notesCard = createElIn(doc, 'section');
+  notesCard.className = 'tend-notes';
+  notesCard.setAttribute('aria-label', t('home.notes.aria'));
+
+  const notesHead = createDivIn(doc);
+  notesHead.className = 'tend-notes-head';
+
+  const notesTitleRow = createDivIn(doc);
+  notesTitleRow.className = 'tend-notes-titlerow';
+  const notesTitle = createElIn(doc, 'h2');
+  notesTitle.className = 'tend-notes-title';
+  const notesTitleBar = createElIn(doc, 'i');
+  const notesTitleText = createSpanIn(doc);
+  notesTitleText.textContent = t('home.notes.title');
+  notesTitle.append(notesTitleBar, notesTitleText);
+  const notesCount = createSpanIn(doc);
+  notesCount.className = 'tend-notes-count';
+  notesTitleRow.append(notesTitle, notesCount);
+
+  const search = createDivIn(doc);
+  search.className = 'tend-search';
+  const searchIcon = createIcon(SEARCH_ICON, doc);
+  if (searchIcon) search.appendChild(searchIcon);
+  const searchInput = createElIn(doc, 'input');
+  searchInput.type = 'search';
+  searchInput.className = 'tend-search-input';
+  searchInput.placeholder = t('home.notes.searchPlaceholder');
+  searchInput.setAttribute('aria-label', t('home.notes.searchAria'));
+  searchInput.autocomplete = 'off';
+  const searchClear = createElIn(doc, 'button');
+  searchClear.type = 'button';
+  searchClear.className = 'tend-search-clear';
+  searchClear.setAttribute('aria-label', t('home.notes.clearSearch'));
+  searchClear.textContent = '×';
+  searchClear.hidden = true;
+  search.append(searchInput, searchClear);
+
+  const seg = createDivIn(doc);
+  seg.className = 'tend-seg';
+  seg.setAttribute('role', 'group');
+  seg.setAttribute('aria-label', t('home.notes.filterAria'));
+  const segButtons = new Map<HomeNoteFilter, HTMLButtonElement>();
+  for (const filter of FILTERS) {
+    const button = createElIn(doc, 'button');
+    button.type = 'button';
+    button.setAttribute('data-filter', filter);
+    button.setAttribute('aria-pressed', filter === 'all' ? 'true' : 'false');
+    button.textContent = t(FILTER_LABEL_KEYS[filter]);
+    button.addEventListener('click', () => {
+      state.filter = filter;
+      renderNotesList();
+    });
+    segButtons.set(filter, button);
+    seg.appendChild(button);
+  }
+
+  notesHead.append(notesTitleRow, search, seg);
+
+  const notesListEl = createDivIn(doc);
+  notesListEl.className = 'tend-notes-list';
+
+  notesCard.append(notesHead, notesListEl);
+  side.append(greet, notesCard);
 
   // ---- 右：便签时间轴（F-18–F-22） ----
   const timeline = createElIn(doc, 'section');
@@ -105,9 +227,40 @@ export const render: ViewRenderer = (container, ctx) => {
   const tlHead = createElIn(doc, 'h2');
   tlHead.className = 'tend-tl-head';
   const tlHeadDot = createElIn(doc, 'i');
+  tlHeadDot.className = 'bar';
   const tlHeadLabel = createSpanIn(doc);
   tlHeadLabel.textContent = t('home.timeline');
-  tlHead.append(tlHeadDot, tlHeadLabel);
+  const tlTag = createSpanIn(doc);
+  tlTag.className = 'tend-tl-tag';
+  tlTag.hidden = true;
+
+  const tlNav = createSpanIn(doc);
+  tlNav.className = 'tend-tl-nav';
+  const dayNav = createSpanIn(doc);
+  dayNav.className = 'tend-daynav';
+  dayNav.setAttribute('role', 'group');
+  dayNav.setAttribute('aria-label', t('home.tl.daynavAria'));
+
+  const dayPrev = createElIn(doc, 'button');
+  dayPrev.type = 'button';
+  dayPrev.setAttribute('aria-label', t('home.tl.prevDay'));
+  setIcon(dayPrev, CHEVRON_LEFT_ICON);
+  const dayNavLabel = createSpanIn(doc);
+  dayNavLabel.className = 'tend-daynav-label';
+  const dayNext = createElIn(doc, 'button');
+  dayNext.type = 'button';
+  dayNext.setAttribute('aria-label', t('home.tl.nextDay'));
+  setIcon(dayNext, CHEVRON_RIGHT_ICON);
+  dayNav.append(dayPrev, dayNavLabel, dayNext);
+
+  const backToday = createElIn(doc, 'button');
+  backToday.type = 'button';
+  backToday.className = 'tend-back-today';
+  backToday.hidden = true;
+  setIconText(backToday, BACK_TODAY_ICON, t('home.tl.backToday'));
+
+  tlNav.append(dayNav, backToday);
+  tlHead.append(tlHeadDot, tlHeadLabel, tlTag, tlNav);
 
   const canvas = createDivIn(doc);
   canvas.className = 'tend-tl-canvas';
@@ -168,7 +321,7 @@ export const render: ViewRenderer = (container, ctx) => {
   canvas.appendChild(hours);
   timeline.append(tlHead, canvas);
 
-  root.append(greet, timeline);
+  root.append(side, timeline);
 
   // ---- 数据加载与渲染 ----
 
@@ -176,7 +329,6 @@ export const render: ViewRenderer = (container, ctx) => {
     greetText.textContent = greetingText(now, ctx.plugin.settings.nickname);
     greetDate.textContent = formatChineseDate(now);
     motto.textContent = `「${ctx.plugin.settings.motto}」`;
-    dayLabel.textContent = formatMonthDay(now);
   };
 
   const renderStats = (): void => {
@@ -185,22 +337,147 @@ export const render: ViewRenderer = (container, ctx) => {
     setMetric(yearBox, summary.year.done, summary.year.total);
   };
 
-  const renderNotes = (): void => {
-    if (state.dragging) return;
+  const updateTimelineHeader = (): void => {
+    const now = ctx.clock.now();
+    const today = todayOf(now);
+    const relation = dateRelation(state.displayedDate, today);
+    const dateLabel = formatShortDate(state.displayedDate);
+    dayNavLabel.textContent = dateLabel;
+    dayLabel.textContent = dateLabel;
+    tlTag.hidden = relation === 'today';
+    tlTag.textContent =
+      relation === 'past' ? t('home.tl.tag.history') : t('home.tl.tag.future');
+    backToday.hidden = relation === 'today';
+    nowline.hidden = relation !== 'today';
+    if (relation === 'today') {
+      nowline.style.top = `${nowLinePercent(now)}%`;
+      nowlineLabel.textContent = nowLabel(now);
+    }
+  };
+
+  function appendHighlighted(el: HTMLElement, text: string, query: string): void {
+    const needle = query.trim();
+    if (!needle) {
+      el.appendChild(doc.createTextNode(text));
+      return;
+    }
+    const lowerText = text.toLowerCase();
+    const lowerNeedle = needle.toLowerCase();
+    let cursor = 0;
+    while (cursor < text.length) {
+      const found = lowerText.indexOf(lowerNeedle, cursor);
+      if (found < 0) break;
+      if (found > cursor) el.appendChild(doc.createTextNode(text.slice(cursor, found)));
+      const mark = doc.createElement('mark');
+      mark.textContent = text.slice(found, found + needle.length);
+      el.appendChild(mark);
+      cursor = found + needle.length;
+    }
+    if (cursor < text.length) el.appendChild(doc.createTextNode(text.slice(cursor)));
+    if (!el.firstChild) el.appendChild(doc.createTextNode(text));
+  }
+
+  function resetHomeFilters(): void {
+    state.query = '';
+    state.filter = 'all';
+    searchInput.value = '';
+    renderNotesList();
+  }
+
+  function renderNotesList(): void {
     const today = todayOf(ctx.clock.now());
-    const notes = notesForDate(state.notes, today);
+    const filtered = filterHomeNotes(state.notes, today, state.query, state.filter);
+    const isFiltered = state.query.trim() !== '' || state.filter !== 'all';
+    notesCount.textContent = isFiltered
+      ? `${filtered.length} / ${state.notes.length}`
+      : String(state.notes.length);
+    notesCount.classList.toggle('is-filtered', isFiltered);
+    searchClear.hidden = state.query === '';
+    segButtons.forEach((button, filter) => {
+      button.setAttribute('aria-pressed', filter === state.filter ? 'true' : 'false');
+    });
+
+    notesListEl.textContent = '';
+    if (filtered.length === 0) {
+      const emptyBox = createDivIn(doc);
+      emptyBox.className = 'tend-notes-empty';
+      const text = createElIn(doc, 'p');
+      text.textContent =
+        state.notes.length === 0 ? t('home.notes.empty') : t('home.notes.noMatch');
+      emptyBox.appendChild(text);
+      if (state.notes.length > 0) {
+        const resetButton = createElIn(doc, 'button');
+        resetButton.type = 'button';
+        resetButton.textContent = t('home.notes.resetFilters');
+        resetButton.addEventListener('click', () => resetHomeFilters());
+        emptyBox.appendChild(resetButton);
+      }
+      notesListEl.appendChild(emptyBox);
+      return;
+    }
+
+    for (const group of groupHomeNotes(filtered)) {
+      const groupHead = createDivIn(doc);
+      groupHead.className = 'tend-notes-group';
+      const label = createElIn(doc, 'b');
+      const groupTitle = noteGroupLabel(group.date, today);
+      label.textContent = groupTitle;
+      groupHead.appendChild(label);
+      if (group.date === today || group.date === shiftDay(today, -1)) {
+        const dateSuffix = createSpanIn(doc);
+        dateSuffix.textContent = ` · ${formatShortDate(group.date)}`;
+        groupHead.appendChild(dateSuffix);
+      }
+      notesListEl.appendChild(groupHead);
+
+      for (const note of group.notes) {
+        const item = createElIn(doc, 'button');
+        item.type = 'button';
+        item.className = 'tend-note-item';
+        item.setAttribute('data-tend-note-id', note.id);
+        item.setAttribute('data-tend-color', normalizeNoteColor(note.color));
+        const selected = state.selectedId === note.id;
+        item.classList.toggle('is-selected', selected);
+        item.setAttribute('aria-pressed', selected ? 'true' : 'false');
+
+        const bar = createSpanIn(doc);
+        bar.className = 'tend-note-bar';
+        const main = createSpanIn(doc);
+        main.className = 'tend-note-main';
+        const title = createSpanIn(doc);
+        title.className = 'tend-note-t';
+        appendHighlighted(title, noteTitle(note.content), state.query);
+        const summary = createSpanIn(doc);
+        summary.className = 'tend-note-s';
+        appendHighlighted(summary, noteSummary(note.content), state.query);
+        main.append(title, summary);
+        const time = createSpanIn(doc);
+        time.className = 'tend-note-time';
+        time.textContent = noteTimeLabel(note);
+        item.append(bar, main, time);
+        item.addEventListener('click', () => selectNoteFromList(note.id));
+        notesListEl.appendChild(item);
+      }
+    }
+  }
+
+  function renderTimeline(): void {
+    if (state.dragging) return;
+    updateTimelineHeader();
+    const notes = notesForDate(state.notes, state.displayedDate);
     cardLayer.textContent = '';
     for (const note of notes) cardLayer.appendChild(buildNoteCard(note));
     empty.hidden = notes.length > 0;
     timeline.classList.toggle('tend-tl-has-notes', notes.length > 0);
-  };
+  }
 
-  const paintAll = (): void => {
+  function paintAll(): void {
     if (state.disposed) return;
     updateHeader(ctx.clock.now());
     renderStats();
-    renderNotes();
-  };
+    renderNotesList();
+    renderTimeline();
+  }
 
   const refresh = async (): Promise<void> => {
     const repository = ctx.plugin.repository;
@@ -222,8 +499,7 @@ export const render: ViewRenderer = (container, ctx) => {
       if (!state.scrolled) {
         state.scrolled = true;
         // 打开首页时把视口挪到当前时间附近，省得每次手动滚
-        const target = (nowLinePercent(ctx.clock.now()) / 100) * DAY_HEIGHT - canvas.clientHeight / 2;
-        canvas.scrollTop = Math.max(0, target);
+        if (state.displayedDate === todayOf(ctx.clock.now())) centerNow(false);
       }
     } catch (error) {
       ctx.toast.show(t('home.loadFailed', { error: (error as Error).message }));
@@ -232,22 +508,178 @@ export const render: ViewRenderer = (container, ctx) => {
     }
   };
 
+  // ---- 滚动 / 定位工具 ----
+
+  function scrollCanvasTo(y: number, smooth: boolean): void {
+    const max = Math.max(
+      0,
+      (canvas.scrollHeight || 0) - (canvas.clientHeight || 0),
+    );
+    const target = Math.max(0, Math.min(y, max));
+    if (
+      'scrollTo' in canvas &&
+      typeof (canvas as { scrollTo?: unknown }).scrollTo === 'function'
+    ) {
+      try {
+        canvas.scrollTo({ top: target, behavior: smooth ? 'smooth' : 'auto' });
+        return;
+      } catch {
+        // jsdom 没有实现 scrollTo，继续走 scrollTop fallback
+      }
+    }
+    canvas.scrollTop = target;
+  }
+
+  function findCard(id: string): HTMLElement | null {
+    return (
+      [...cardLayer.querySelectorAll<HTMLElement>('[data-tend-note]')].find(
+        (item) => item.getAttribute('data-tend-note') === id,
+      ) ?? null
+    );
+  }
+
+  function centerCard(id: string, smooth: boolean): void {
+    const card = findCard(id);
+    if (!card) return;
+    const canvasRect = canvas.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    let target: number;
+    if (canvasRect.height > 0 && cardRect.height > 0) {
+      target =
+        canvas.scrollTop +
+        (cardRect.top - canvasRect.top) -
+        canvasRect.height / 2 +
+        cardRect.height / 2;
+    } else {
+      const note = state.notes.find((item) => item.id === id);
+      const layout = note
+        ? noteLayout(note)
+        : { top: Number.parseFloat(card.style.top) || 0, height: 4 };
+      const cardHeight = Math.max((layout.height / 100) * DAY_HEIGHT, 70);
+      target =
+        grid.offsetTop +
+        (layout.top / 100) * DAY_HEIGHT +
+        cardHeight / 2 -
+        (canvas.clientHeight || 0) / 2;
+    }
+    scrollCanvasTo(target, smooth);
+  }
+
+  function centerNow(smooth: boolean): void {
+    const nowTop = (nowLinePercent(ctx.clock.now()) / 100) * DAY_HEIGHT;
+    const target = grid.offsetTop + nowTop - (canvas.clientHeight || 0) / 2;
+    scrollCanvasTo(target, smooth);
+  }
+
+  function pulseCard(id: string): void {
+    const card = findCard(id);
+    if (!card) return;
+    card.classList.remove('is-pulse', 'tend-note-located');
+    // 强制重排，确保连续点击同一条也能重新播放动画
+    card.getBoundingClientRect();
+    card.classList.add('is-pulse', 'tend-note-located');
+    const timer = window.setTimeout(() => {
+      pulseTimers.delete(timer);
+      card.classList.remove('is-pulse', 'tend-note-located');
+    }, 1300);
+    pulseTimers.add(timer);
+  }
+
+  function scrollSelectedIntoList(): void {
+    const item = notesListEl.querySelector<HTMLElement>('.tend-note-item.is-selected');
+    if (!item) return;
+    if (
+      'scrollIntoView' in item &&
+      typeof (item as { scrollIntoView?: unknown }).scrollIntoView === 'function'
+    ) {
+      item.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    const listRect = notesListEl.getBoundingClientRect();
+    const itemRect = item.getBoundingClientRect();
+    if (itemRect.top < listRect.top || itemRect.bottom > listRect.bottom) {
+      const target =
+        notesListEl.scrollTop +
+        (itemRect.top - listRect.top) -
+        notesListEl.clientHeight / 2 +
+        itemRect.height / 2;
+      notesListEl.scrollTop = Math.max(0, target);
+    }
+  }
+
+  function ensureNoteVisibleInList(note: Note): void {
+    const today = todayOf(ctx.clock.now());
+    const filteredOutBySeg =
+      (state.filter === 'today' && note.date !== today) ||
+      (state.filter === 'earlier' && note.date >= today);
+    if (filteredOutBySeg || !noteMatchesQuery(note, state.query)) {
+      state.query = '';
+      state.filter = 'all';
+      searchInput.value = '';
+    }
+  }
+
+  // ---- 双向联动 ----
+
+  function selectNoteFromList(id: string): void {
+    const note = state.notes.find((item) => item.id === id);
+    if (!note) return;
+    state.selectedId = id;
+    state.displayedDate = note.date;
+    renderNotesList();
+    renderTimeline();
+    scrollSelectedIntoList();
+    centerCard(id, true);
+    pulseCard(id);
+  }
+
+  function selectNoteFromTimeline(id: string): void {
+    const note = state.notes.find((item) => item.id === id);
+    if (!note) return;
+    state.selectedId = id;
+    state.displayedDate = note.date;
+    ensureNoteVisibleInList(note);
+    renderNotesList();
+    renderTimeline();
+    scrollSelectedIntoList();
+  }
+
+  function goDate(nextDate: string, smooth: boolean): void {
+    if (!nextDate) return;
+    state.displayedDate = nextDate;
+    if (state.selectedId) {
+      const selected = state.notes.find((item) => item.id === state.selectedId);
+      if (!selected || selected.date !== nextDate) state.selectedId = null;
+    }
+    renderNotesList();
+    renderTimeline();
+    if (state.selectedId) {
+      centerCard(state.selectedId, smooth);
+      return;
+    }
+    if (nextDate === todayOf(ctx.clock.now())) {
+      centerNow(smooth);
+      return;
+    }
+    const first = notesForDate(state.notes, nextDate)[0];
+    if (first) centerCard(first.id, smooth);
+    else scrollCanvasTo(grid.offsetTop + (8 / 24) * DAY_HEIGHT - 12, smooth);
+  }
+
   // ---- Dashboard 双击便签跳转：让目标便签可见 ----
   function locatePendingNote(): void {
     if (!pendingNoteId) return;
-    const id = pendingNoteId;
+    const note = state.notes.find((item) => item.id === pendingNoteId);
+    if (!note) return;
     pendingNoteId = null;
-    const card = [...root.querySelectorAll<HTMLElement>('[data-tend-note]')].find(
-      (item) => item.getAttribute('data-tend-note') === id,
-    );
-    if (!card) return;
-    card.scrollIntoView?.({ block: 'center' });
-    card.classList.add('tend-note-located');
-    if (noteLocateTimer !== null) window.clearTimeout(noteLocateTimer);
-    noteLocateTimer = window.setTimeout(() => {
-      noteLocateTimer = null;
-      card.classList.remove('tend-note-located');
-    }, 2000);
+    state.selectedId = note.id;
+    state.displayedDate = note.date;
+    ensureNoteVisibleInList(note);
+    renderNotesList();
+    renderTimeline();
+    scrollSelectedIntoList();
+    centerCard(note.id, true);
+    pulseCard(note.id);
   }
 
   // ---- 便签卡 ----
@@ -256,10 +688,12 @@ export const render: ViewRenderer = (container, ctx) => {
     const card = createElIn(doc, 'article');
     card.className = 'tend-sticky';
     card.setAttribute('data-tend-note', note.id);
+    card.setAttribute('data-tend-note-id', note.id);
     card.setAttribute('data-tend-color', normalizeNoteColor(note.color));
     card.tabIndex = 0;
     card.setAttribute('role', 'button');
     card.setAttribute('aria-label', t('home.editAria', { title: noteTitle(note.content) }));
+    if (state.selectedId === note.id) card.classList.add('is-selected');
 
     const layout = noteLayout(note);
     card.style.top = `${layout.top}%`;
@@ -268,20 +702,28 @@ export const render: ViewRenderer = (container, ctx) => {
     const title = createDivIn(doc);
     title.className = 'tend-sticky-title';
     title.textContent = noteTitle(note.content);
+    const body = createDivIn(doc);
+    body.className = 'tend-sticky-body';
+    body.textContent = noteSummary(note.content);
     const meta = createElIn(doc, 'small');
     meta.className = 'tend-sticky-meta';
     meta.textContent = formatNoteMeta(note);
-    card.append(title, meta);
+    const resizeHandle = createDivIn(doc);
+    resizeHandle.className = 'tend-sticky-resize';
+    resizeHandle.setAttribute('aria-hidden', 'true');
+    card.append(title, body, meta, resizeHandle);
 
-    // 单击（不是拖拽）打开编辑
+    // 单击（不是拖拽）同步左侧选中并打开编辑
     card.addEventListener('click', (event) => {
       if (state.dragging) return;
       event.stopPropagation();
+      selectNoteFromTimeline(note.id);
       openNoteEditor(note);
     });
     card.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
+        selectNoteFromTimeline(note.id);
         openNoteEditor(note);
       }
     });
@@ -290,6 +732,7 @@ export const render: ViewRenderer = (container, ctx) => {
     // 拖拽改 start（吸附 15 分钟）
     card.addEventListener('mousedown', (event) => beginDrag(event, note, card));
     card.addEventListener('dragstart', (event) => event.preventDefault());
+    resizeHandle.addEventListener('mousedown', (event) => beginResize(event, note, card));
     return card;
   }
 
@@ -312,9 +755,16 @@ export const render: ViewRenderer = (container, ctx) => {
       const deltaMinutes = (delta / gridHeight) * 24 * 60;
       nextMinutes = snapMinutes(baseMinutes + deltaMinutes);
       card.style.top = `${minutesToPercent(nextMinutes)}%`;
-      card.style.height = `${Math.max(noteLayout({ ...note, startTime: minutesToTime(nextMinutes) }).height, 4)}%`;
+      card.style.height = `${Math.max(
+        noteLayout({ ...note, startTime: minutesToTime(nextMinutes) }).height,
+        4,
+      )}%`;
       const meta = card.querySelector<HTMLElement>('.tend-sticky-meta');
-      if (meta) meta.textContent = `${minutesToTime(nextMinutes)} · ${t('note.minutes', { minutes: clampNoteDuration(note.durationMinutes) })}`;
+      if (meta) {
+        meta.textContent = `${minutesToTime(nextMinutes)} · ${t('note.minutes', {
+          minutes: clampNoteDuration(note.durationMinutes),
+        })}`;
+      }
       move.preventDefault();
     };
 
@@ -350,6 +800,63 @@ export const render: ViewRenderer = (container, ctx) => {
     doc.addEventListener('mouseup', onUp);
   }
 
+  function beginResize(event: MouseEvent, note: Note, card: HTMLElement): void {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    event.preventDefault();
+    const startY = event.clientY;
+    const baseDuration = clampNoteDuration(note.durationMinutes);
+    const gridHeight = grid.getBoundingClientRect().height || DAY_HEIGHT;
+    let moved = false;
+    let nextDuration = baseDuration;
+    const doc = card.ownerDocument;
+
+    const onMove = (move: MouseEvent): void => {
+      const delta = move.clientY - startY;
+      if (!moved && Math.abs(delta) < 2) return;
+      moved = true;
+      state.dragging = true;
+      card.classList.add('tend-sticky-resizeing');
+      const deltaMinutes = (delta / gridHeight) * 24 * 60;
+      nextDuration = clampNoteDuration(baseDuration + deltaMinutes);
+      card.style.height = `${Math.max(
+        (nextDuration / (24 * 60)) * 100,
+        4,
+      )}%`;
+      const meta = card.querySelector<HTMLElement>('.tend-sticky-meta');
+      if (meta) {
+        meta.textContent = `${note.startTime} · ${t('note.minutes', { minutes: nextDuration })}`;
+      }
+      move.preventDefault();
+    };
+
+    const onUp = (): void => {
+      doc.removeEventListener('mousemove', onMove);
+      doc.removeEventListener('mouseup', onUp);
+      card.classList.remove('tend-sticky-resizeing');
+      if (!moved) {
+        state.dragging = false;
+        return;
+      }
+      window.setTimeout(() => {
+        state.dragging = false;
+        if (nextDuration === baseDuration) return;
+        void ctx.plugin.repository
+          .updateNote(note.id, { durationMinutes: nextDuration })
+          .then(() => {
+            void refresh();
+          })
+          .catch((error: Error) => {
+            ctx.toast.show(t('home.note.saveFailed', { error: error.message }));
+            void refresh();
+          });
+      }, 0);
+    };
+
+    doc.addEventListener('mousemove', onMove);
+    doc.addEventListener('mouseup', onUp);
+  }
+
   // ---- 新建：双击空白处（F-22） ----
 
   // 命令「新建便签」：打开与双击时间轴相同的表单，开始时间取当前时刻并吸附 15 分钟。
@@ -365,12 +872,30 @@ export const render: ViewRenderer = (container, ctx) => {
     const rect = grid.getBoundingClientRect();
     const height = rect.height || DAY_HEIGHT;
     const minutes = snapMinutes(pointToMinutes(event.clientY, rect.top, height));
-    openNoteEditor(null, minutesToTime(minutes));
+    openNoteEditor(null, minutesToTime(minutes), state.displayedDate);
+  });
+
+  dayPrev.addEventListener('click', () => goDate(shiftDay(state.displayedDate, -1), true));
+  dayNext.addEventListener('click', () => goDate(shiftDay(state.displayedDate, 1), true));
+  backToday.addEventListener('click', () => {
+    state.selectedId = null;
+    goDate(todayOf(ctx.clock.now()), true);
+  });
+
+  searchInput.addEventListener('input', () => {
+    state.query = searchInput.value;
+    renderNotesList();
+  });
+  searchClear.addEventListener('click', () => {
+    state.query = '';
+    searchInput.value = '';
+    renderNotesList();
+    searchInput.focus();
   });
 
   // ---- 编辑 / 新建模态 ----
 
-  function openNoteEditor(note: Note | null, startTime?: string): void {
+  function openNoteEditor(note: Note | null, startTime?: string, date?: string): void {
     const isNew = note === null;
     const initialStart = startTime ?? note?.startTime ?? nowLabel(ctx.clock.now());
     const initialDuration = note ? clampNoteDuration(note.durationMinutes) : 60;
@@ -466,7 +991,7 @@ export const render: ViewRenderer = (container, ctx) => {
         void ctx.plugin.repository
           .createNote({
             content,
-            date: todayOf(ctx.clock.now()),
+            date: date ?? todayOf(ctx.clock.now()),
             startTime: start,
             durationMinutes: duration,
             color: selectedColor,
@@ -536,6 +1061,7 @@ export const render: ViewRenderer = (container, ctx) => {
     if (!confirmed) return;
     try {
       await ctx.plugin.repository.deleteNote(note.id);
+      if (state.selectedId === note.id) state.selectedId = null;
       ctx.toast.show(t('home.note.trashed'));
       await refresh();
     } catch (error) {
@@ -555,14 +1081,19 @@ export const render: ViewRenderer = (container, ctx) => {
   const unsubscribeClock = ctx.clock.subscribe((now) => {
     if (state.disposed) return;
     updateHeader(now);
-    nowline.style.top = `${nowLinePercent(now)}%`;
-    nowlineLabel.textContent = nowLabel(now);
-    // 跨天时重算「今日」列与完成数
     const today = todayOf(now);
     if (today !== state.lastDate) {
+      const wasViewingToday = state.displayedDate === state.lastDate;
       state.lastDate = today;
+      if (wasViewingToday) state.displayedDate = today;
       renderStats();
-      renderNotes();
+      renderNotesList();
+      renderTimeline();
+      return;
+    }
+    if (state.displayedDate === today) {
+      nowline.style.top = `${nowLinePercent(now)}%`;
+      nowlineLabel.textContent = nowLabel(now);
     }
   });
 
@@ -573,10 +1104,8 @@ export const render: ViewRenderer = (container, ctx) => {
 
   ctx.onDispose(() => {
     state.disposed = true;
-    if (noteLocateTimer !== null) {
-      window.clearTimeout(noteLocateTimer);
-      noteLocateTimer = null;
-    }
+    for (const timer of pulseTimers) window.clearTimeout(timer);
+    pulseTimers.clear();
     unsubscribeRepository();
     unsubscribeClock();
     unsubscribeSettings();

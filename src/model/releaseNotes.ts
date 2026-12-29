@@ -21,6 +21,7 @@ export interface ReleaseNotesGroupSpec {
 
 /** 版本分组（从新到旧）与每组条目数。 */
 export const RELEASE_NOTES_GROUPS: readonly ReleaseNotesGroupSpec[] = [
+  { version: '0.7.6', count: 2 },
   { version: '0.7.5', count: 6 },
   { version: '0.7.4', count: 3 },
   { version: '0.7.3', count: 2 },
@@ -44,6 +45,8 @@ export const RELEASE_NOTES_ITEM_COUNT = RELEASE_NOTES_GROUPS.reduce(
 /** 12 种语言的更新日志条目，顺序与 `RELEASE_NOTES_GROUPS` 完全对应。 */
 export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
   zh: [
+    '首页 / 小便签新增左侧「全部便签」历史列表：按日期倒序分组，支持实时搜索（标题与正文摘要高亮匹配）及「全部 / 今天 / 更早」组合筛选',
+    '左右双向联动与快捷切日：点击历史便签自动切到该日期并平滑居中脉冲定位；时间线支持 ‹ 日期 › 逐日切换、「回到今天」与历史/未来标签，非今日日期隐藏当前时间红线',
     '新增「脉络 / Timeline」多轨道时间轴视图：按项目、标签、任务类型与四象限分轨，聚合已完成、计划中、里程碑与便签，支持跨轨连线、单轨聚焦、同日折叠 +N 与可折叠的近 60 天推进节奏',
     '脉络视图复用 0.7.4 同步快照秒开首帧，后台静默对账并通过仓库变更实时刷新，不触发额外全库扫描',
     '壳层与界面全面精修：优化顶栏结构、留白节奏与控件视觉细节，整体更轻量利落',
@@ -77,6 +80,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     '首个完整工作台版本：首页便签与 24 小时时间线、四象限待办、日/周/月/年规划、项目与目标、循环任务、日历与人生热力图，全量纯 Markdown 安全写回',
   ],
   'zh-TW': [
+    '首頁 / 小便箋新增左側「全部便箋」歷史列表：依日期倒序分組，支援即時搜尋（標題與正文摘要高亮符合）及「全部 / 今天 / 更早」組合篩選',
+    '左右雙向連動與快捷切日：點擊歷史便箋自動切到該日期並平滑置中脈衝定位；時間軸支援 ‹ 日期 › 逐日切換、「回到今天」與歷史／未來標籤，非今日日期隱藏目前時間紅線',
     '新增「脈絡 / Timeline」多軌道時間軸檢視：按專案、標籤、任務類型與四象限分軌，彙整已完成、計畫中、里程碑與便箋，支援跨軌連線、單軌聚焦、同日折疊 +N 與可折疊的近 60 天推進節奏',
     '脈絡檢視重用 0.7.4 同步快照秒開首幀，背景靜默對帳並透過倉庫變更即時刷新，不觸發額外全庫掃描',
     '殼層與介面全面精修：最佳化頂欄結構、留白節奏與控制項視覺細節，整體更輕量俐落',
@@ -110,6 +115,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     '首個完整工作台版本：首頁便箋與 24 小時時間軸、四象限待辦、日／週／月／年規劃、專案與目標、循環任務、日曆與人生熱力圖，全量純 Markdown 安全寫回',
   ],
   en: [
+    "Home / notes now has an \"All notes\" history list on the left, grouped by date in descending order with live search (highlighted title and body matches) and combinable All / Today / Earlier filters",
+    "Two-way linking and quick day switching: clicking a historical note jumps to its date with smooth centering and a pulse highlight; the timeline supports ‹ date › stepping, Back to today, Past/Future tags, and hides the current-time line on other dates",
     "New Timeline view: a multi-track timeline grouped by project, tag, task type, or quadrant, combining done tasks, planned tasks, milestones, and notes with cross-track links, single-track focus, same-day +N folding, and a collapsible 60-day momentum chart",
     "Timeline reuses the 0.7.4 synchronous snapshots to paint its first frame instantly, reconciles quietly in the background, and refreshes live on repository changes without extra full-vault scans",
     "Fully refined shell and interface: improved top bar structure, spacing rhythm, and control details for a lighter, cleaner look",
@@ -143,6 +150,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "First complete workspace release: home notes with a 24-hour timeline, four-quadrant to-dos, day/week/month/year planning, projects and goals, recurring tasks, calendar and life grid, all safely written back as plain Markdown",
   ],
   tr: [
+    "Ana sayfa / notlar artık solda tarihe göre yeniden eskiye gruplanan bir \"Tüm notlar\" geçmiş listesi gösteriyor; canlı arama (başlık ve içerik eşleşmeleri vurgulanır) ve Tümü / Bugün / Daha önce filtreleri birlikte kullanılabilir",
+    "Çift yönlü bağlantı ve hızlı gün değiştirme: geçmiş bir nota tıklamak tarihine geçer, yumuşak ortalar ve nabız vurgusu verir; zaman çizelgesi ‹ tarih › adımlama, Bugüne dön ve Geçmiş/Gelecek etiketlerini destekler, diğer tarihlerde güncel saat çizgisini gizler",
     "Yeni Zaman Çizelgesi görünümü: proje, etiket, görev türü veya dört bölgeye göre çoklu izli zaman çizelgesi; tamamlanan görevler, planlanan görevler, dönüm noktaları ve notları izler arası bağlantılar, tek iz odağı, aynı gün +N katlama ve açılır-kapanır 60 günlük tempo grafiğiyle birleştirir",
     "Zaman Çizelgesi, ilk kareyi anında çizmek için 0.7.4 eşzamanlı anlık görüntülerini yeniden kullanır, arka planda sessizce doğrular ve fazladan tam kasa taraması yapmadan depo değişikliklerinde canlı yenilenir",
     "Kabuk ve arayüz kapsamlı biçimde incelendi: üst çubuk yapısı, boşluk ritmi ve kontrol görsel ayrıntıları iyileştirildi; genel görünüm daha hafif ve temiz",
@@ -176,6 +185,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "İlk eksiksiz çalışma alanı sürümü: ana sayfa notları ve 24 saatlik zaman çizelgesi, dört kadranlı yapılacaklar, gün/hafta/ay/yıl planlama, projeler ve hedefler, yinelenen görevler, takvim ve yaşam ısı haritası; tümü düz Markdown olarak güvenle geri yazılır",
   ],
   de: [
+    "Startseite / Notizen haben links jetzt eine Verlaufsliste „Alle Notizen“, nach Datum absteigend gruppiert, mit Live-Suche (hervorgehobene Treffer in Titel und Inhalt) und kombinierbaren Filtern Alle / Heute / Früher",
+    "Gegenseitige Verknüpfung und schneller Tageswechsel: Ein Klick auf eine frühere Notiz springt zu ihrem Datum, zentriert sie weich und hebt sie per Puls hervor; die Zeitleiste bietet ‹ Datum ›-Schritt, „Zurück zu heute“ sowie Vergangen/Zukunft-Marken und blendet die aktuelle Zeitlinie an anderen Tagen aus",
     "Neue Timeline-Ansicht: eine Mehrspur-Zeitleiste nach Projekt, Tag, Aufgabentyp oder Quadrant, die erledigte und geplante Aufgaben, Meilensteine und Notizen mit spurgreifenden Verbindungen, Einzelspur-Fokus, +N-Faltung pro Tag und einem einklappbaren 60-Tage-Rhythmusdiagramm kombiniert",
     "Timeline verwendet die synchronen 0.7.4-Snapshots für den sofortigen ersten Frame, gleicht im Hintergrund still ab und aktualisiert bei Repository-Änderungen live, ohne zusätzliche vollständige Vault-Scans",
     "Shell und Oberfläche umfassend verfeinert: Kopfleistenstruktur, Abstandsrhythmus und visuelle Details der Bedienelemente verbessert – insgesamt leichter und aufgeräumter",
@@ -209,6 +220,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Erste vollständige Arbeitsbereich-Version: Startseitennotizen mit 24-Stunden-Zeitleiste, Vier-Quadranten-Aufgaben, Tages-/Wochen-/Monats-/Jahresplanung, Projekte und Ziele, wiederkehrende Aufgaben, Kalender und Lebensraster – alles sicher als reines Markdown zurückgeschrieben",
   ],
   fr: [
+    "Accueil / notes dispose désormais à gauche d’une liste « Toutes les notes » groupée par date décroissante, avec recherche en direct (titres et corps surlignés) et filtres combinables Toutes / Aujourd’hui / Plus tôt",
+    "Liaison bidirectionnelle et changement de jour rapide : cliquer sur une note passée passe à sa date, la centre en douceur et la met en surbrillance par une pulsation ; la chronologie propose ‹ date ›, « Revenir à aujourd’hui », des étiquettes Passé/Futur et masque la ligne d’heure actuelle les autres jours",
     "Nouvelle vue Timeline : une chronologie multi-pistes par projet, étiquette, type de tâche ou quadrant, réunissant tâches terminées, tâches prévues, jalons et notes avec liaisons entre pistes, focus sur une piste, regroupement +N par jour et graphique de rythme sur 60 jours repliable",
     "La Timeline réutilise les instantanés synchrones 0.7.4 pour afficher immédiatement la première image, se réconcilie discrètement en arrière-plan et se rafraîchit en direct sur les changements du dépôt sans scan complet supplémentaire",
     "Habillage et interface entièrement affinés : structure de la barre supérieure, rythme des espacements et détails visuels des contrôles améliorés pour un rendu plus léger et épuré",
@@ -242,6 +255,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Première version complète de l'espace de travail : notes d'accueil et chronologie sur 24 heures, tâches en quatre quadrants, planification jour/semaine/mois/année, projets et objectifs, tâches récurrentes, calendrier et grille de vie, le tout réenregistré en toute sécurité en Markdown brut",
   ],
   es: [
+    "Inicio / notas añade a la izquierda una lista « Todas las notas » agrupada por fecha descendente, con búsqueda en vivo (título y cuerpo resaltados) y filtros combinables Todas / Hoy / Anteriores",
+    "Vínculo bidireccional y cambio rápido de día: al hacer clic en una nota pasada se cambia a su fecha, se centra con suavidad y se resalta con un pulso; la línea de tiempo admite ‹ fecha ›, «Volver a hoy», etiquetas Pasado/Futuro y oculta la línea de hora actual en otras fechas",
     "Nueva vista Cronología: una línea de tiempo multipista agrupada por proyecto, etiqueta, tipo de tarea o cuadrante, que reúne tareas completadas, planificadas, hitos y notas con enlaces entre pistas, enfoque de una pista, plegado +N del mismo día y un gráfico de ritmo de 60 días plegable",
     "Cronología reutiliza las instantáneas síncronas de 0.7.4 para pintar al instante el primer fotograma, se reconcilia en silencio en segundo plano y se actualiza en vivo con los cambios del repositorio sin escaneos completos adicionales",
     "Interfaz y carcasa totalmente refinadas: se mejoraron la estructura de la barra superior, el ritmo de espaciado y los detalles visuales de los controles para un aspecto más ligero y limpio",
@@ -275,6 +290,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Primera versión completa del espacio de trabajo: notas de inicio con línea de tiempo de 24 horas, tareas en cuatro cuadrantes, planificación diaria/semanal/mensual/anual, proyectos y objetivos, tareas recurrentes, calendario y cuadrícula de vida, todo reescrito de forma segura en Markdown puro",
   ],
   ja: [
+    "ホーム / メモの左側に「すべてのメモ」履歴リストを追加：日付の新しい順にグループ化し、リアルタイム検索（タイトルと本文の一致をハイライト）と「すべて / 今日 / 以前」の組み合わせフィルタに対応",
+    "左右双方向の連携とクイック日付切替：履歴メモをクリックするとその日付へ切り替わり、スムーズに中央へスクロールしてパルス表示；タイムラインは ‹ 日付 › の前後移動、「今日に戻る」、過去／未来ラベルに対応し、今日以外では現在時刻の赤線を非表示",
     "新しい「タイムライン」ビュー：プロジェクト・タグ・タスク種別・四象限で分けたマルチトラック年表。完了・予定・マイルストーン・メモを集約し、トラック間の連線、単一トラックのフォーカス、同日 +N の折りたたみ、折りたためる直近 60 日の進み具合グラフに対応",
     "タイムラインは 0.7.4 の同期スナップショットを再利用して最初のフレームを即描画し、バックグラウンドで静かに対帳してリポジトリ変更をリアルタイム更新。追加の全庫スキャンは行いません",
     "シェルとインターフェースを全面的に磨き込み：上部バーの構造、余白のリズム、コントロールの視覚的な細部を最適化し、全体をより軽やかですっきりした印象に",
@@ -308,6 +325,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "初の完全なワークスペース版：ホームメモと 24 時間タイムライン、四象限タスク、日／週／月／年計画、プロジェクトと目標、繰り返しタスク、カレンダー、人生ヒートマップ、すべて純粋な Markdown として安全に書き戻し",
   ],
   ru: [
+    "Главная / заметки: слева добавлен список «Все заметки» с группировкой по дате в обратном порядке, живым поиском (с подсветкой совпадений в заголовке и тексте) и комбинируемыми фильтрами Все / Сегодня / Раньше",
+    "Двусторонняя связь и быстрый выбор дня: клик по прошлой заметке переходит к её дате, плавно центрирует и подсвечивает пульсацией; шкала времени поддерживает шаг ‹ дата ›, «Вернуться к сегодня», метки Прошлое/Будущее и скрывает линию текущего времени в другие дни",
     "Новый вид «Таймлайн»: многодорожечная шкала с группировкой по проекту, тегу, типу задачи или квадранту, объединяющая выполненные и запланированные задачи, вехи и заметки со связями между дорожками, фокусом на одной дорожке, +N-сворачиванием за день и складной диаграммой ритма за 60 дней",
     "Таймлайн использует синхронные снимки 0.7.4 для мгновенной отрисовки первого кадра, тихо сверяется в фоне и обновляется в реальном времени по изменениям репозитория без дополнительного полного сканирования хранилища",
     "Обновлён повсеместно интерфейс и оболочка: улучшены структура верхней панели, ритм отступов и визуальные детали элементов управления — в целом стало легче и аккуратнее",
@@ -341,6 +360,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Первая полноценная версия рабочего пространства: заметки на главной с 24-часовой шкалой, задачи по четырём квадрантам, планирование на день/неделю/месяц/год, проекты и цели, повторяющиеся задачи, календарь и тепловая карта жизни — всё безопасно записывается обратно в чистый Markdown",
   ],
   it: [
+    "Home / note ora include a sinistra l’elenco « Tutte le note » raggruppato per data decrescente, con ricerca in tempo reale (titolo e corpo evidenziati) e filtri combinabili Tutte / Oggi / Precedenti",
+    "Collegamento bidirezionale e cambio giorno rapido: facendo clic su una nota passata si passa alla sua data, la si centra con fluidità e la si evidenzia con un impulso; la timeline supporta ‹ data ›, «Torna a oggi», etichette Passato/Futuro e nasconde la linea dell’ora attuale negli altri giorni",
     "Nuova vista Cronologia: una linea del tempo multi-traccia raggruppata per progetto, etichetta, tipo di attività o quadrante, che riunisce attività completate, pianificate, pietre miliari e note con collegamenti tra tracce, focus su una traccia, raggruppamento +N nello stesso giorno e grafico del ritmo degli ultimi 60 giorni richiudibile",
     "Cronologia riutilizza gli istantanei sincroni di 0.7.4 per disegnare subito il primo fotogramma, si riconcilia in silenzio in background e si aggiorna dal vivo sui cambiamenti del repository senza scansioni complete aggiuntive",
     "Shell e interfaccia rifiniti a fondo: migliorati la struttura della barra superiore, il ritmo degli spazi e i dettagli visivi dei controlli per un aspetto più leggero e pulito",
@@ -374,6 +395,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Prima versione completa dell'area di lavoro: note della home con timeline di 24 ore, attività in quattro quadranti, pianificazione giorno/settimana/mese/anno, progetti e obiettivi, attività ricorrenti, calendario e griglia della vita, tutto riscritto in modo sicuro come puro Markdown",
   ],
   'pt-BR': [
+    "Início / notas agora tem à esquerda a lista « Todas as notas », agrupada por data em ordem decrescente, com busca ao vivo (título e corpo destacados) e filtros combináveis Todas / Hoje / Anteriores",
+    "Integração bidirecional e troca rápida de dia: clicar em uma nota antiga muda para a data dela, centraliza suavemente e destaca com pulso; a linha do tempo oferece ‹ data ›, «Voltar para hoje», etiquetas Passado/Futuro e oculta a linha de hora atual em outras datas",
     "Nova visualização Linha do tempo: uma linha do tempo multitrilha agrupada por projeto, tag, tipo de tarefa ou quadrante, reunindo tarefas concluídas, planejadas, marcos e notas com ligações entre trilhas, foco em uma trilha, dobra +N no mesmo dia e gráfico de ritmo dos últimos 60 dias recolhível",
     "A Linha do tempo reutiliza os instantâneos síncronos da 0.7.4 para desenhar o primeiro quadro na hora, reconcilia silenciosamente em segundo plano e atualiza ao vivo nas mudanças do repositório sem varreduras completas extras",
     "Casca e interface totalmente refinadas: estrutura da barra superior, ritmo de espaçamento e detalhes visuais dos controles aprimorados para um visual mais leve e limpo",
@@ -407,6 +430,8 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Primeira versão completa do espaço de trabalho: notas iniciais com linha do tempo de 24 horas, tarefas em quatro quadrantes, planejamento diário/semanal/mensal/anual, projetos e metas, tarefas recorrentes, calendário e grade da vida, tudo reescrito com segurança em Markdown puro",
   ],
   ko: [
+    "홈 / 메모 왼쪽에 「모든 메모」 기록 목록을 추가했습니다. 날짜 내림차순으로 묶고 실시간 검색(제목과 본문 일치 강조) 및 「전체 / 오늘 / 이전」 조합 필터를 지원합니다",
+    "양방향 연동과 빠른 날짜 전환: 지난 메모를 클릭하면 해당 날짜로 전환되어 부드럽게 중앙에 스크롤되고 펄스로 강조됩니다. 타임라인은 ‹ 날짜 › 이동, 「오늘로 돌아가기」, 과거/미래 태그를 지원하며 오늘이 아닌 날에는 현재 시간 빨간 선을 숨깁니다",
     "새 타임라인 보기: 프로젝트, 태그, 작업 유형, 사분면별 멀티 트랙 타임라인으로 완료·예정 작업, 마일스톤, 메모를 모아 트랙 간 연결선, 단일 트랙 집중, 같은 날 +N 접기, 접이식 최근 60일 진행 흐름 차트를 지원",
     "타임라인은 0.7.4 동기 스냅샷을 재사용해 첫 프레임을 즉시 그리고, 백그라운드에서 조용히 대조하며 저장소 변경 시 실시간으로 갱신합니다. 추가 전체 보관함 스캔은 없습니다",
     "셸과 인터페이스 전반 정돈: 상단 바 구조, 여백 리듬, 컨트롤의 시각적 디테일을 개선해 전체적으로 더 가볍고 깔끔하게",

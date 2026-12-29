@@ -34,6 +34,7 @@
   --tend-shadow-pop: 0 14px 34px rgba(28, 25, 23, 0.12), 0 2px 6px rgba(28, 25, 23, 0.05);
   --tend-shadow: 0 1px 2px rgba(28, 25, 23, 0.04);
   --tend-r: 8px;
+  --hh: 36px;
   --tend-scrim: rgba(28, 25, 23, 0.34);
   --tend-toast-bg: #24211d;
   --tend-toast-fg: #f7f2e8;
@@ -76,9 +77,8 @@
   --tend-q3-line: #efdfbe;
   --tend-q4-bg: #f1efe9;
   --tend-q4-line: #e3ded3;
-  --tend-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif;
-  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
-    "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-serif: var(--tend-sans);
+  --tend-sans: var(--font-interface, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif);
   --tend-hero-height: 44px;
   --tend-status-height: 26px;
   color-scheme: light;
@@ -1251,75 +1251,101 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- 首页 · 小便签（F-13–F-22） ---------- */
+/* ---------- 首页 · 小便签（F-13–F-22 / 0.7.6） ---------- */
 .tend-root .tend-home {
   display: grid;
-  /* 左栏对齐原型 .home：任何窗口宽度都是 300px，宽屏也不再抬到 320px。 */
   grid-template-columns: 300px minmax(0, 1fr);
   gap: 14px;
   height: 100%;
+  flex: 1;
   min-height: 0;
+  --hh: 36px;
 }
 
-/* 问候卡 */
-.tend-root .tend-greet {
+.tend-root .tend-home-side {
   display: flex;
   flex-direction: column;
+  gap: 8px;
   min-height: 0;
-  /* 原型 .home 是 100% 高网格，问候卡默认 stretch：与右侧时间线齐高，渐变铺满整列。 */
-  align-self: stretch;
-  padding: 18px;
+  min-width: 0;
+}
+
+/* 紧凑问候卡：三行（问候 + 日期 / 本月·本年 / 格言） */
+.tend-root .tend-greet {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid var(--tend-line);
   background: var(--tend-greet-grad);
   color: var(--tend-ink);
 }
 
-.tend-root .tend-greet-hi {
+.tend-root .tend-greet-top {
   display: flex;
-  align-items: center;
+  align-items: baseline;
+  justify-content: space-between;
   gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.tend-root .tend-greet-hi {
+  flex: none;
   font-family: var(--tend-serif);
-  font-size: 19px;
+  font-size: 18px;
   font-weight: 600;
   letter-spacing: 0.2px;
-  line-height: 1.3;
+  line-height: 23px;
+  white-space: nowrap;
 }
 
 .tend-root .tend-greet-date {
-  margin-top: 5px;
-  font-size: 12.5px;
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 16px;
   color: var(--tend-ink-3);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .tend-root .tend-greet-duo {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 16px;
+  gap: 6px;
+  margin: 0;
 }
 
 .tend-root .tend-metric {
-  padding: 8px 10px;
+  height: 31px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
   border-radius: 7px;
   background: var(--tend-greet-card);
   border: 1px solid var(--tend-line-soft);
   min-width: 0;
+  white-space: nowrap;
 }
 
 .tend-root .tend-metric-label {
   font-size: 11px;
+  line-height: 1;
   color: var(--tend-ink-3);
 }
 
 .tend-root .tend-metric-value {
-  margin: 2px 0 0;
-  font-size: 16px;
+  margin: 0;
+  font-size: 14px;
   font-weight: 650;
-  line-height: 1.3;
+  line-height: 1;
   color: var(--tend-ink);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .tend-root .tend-metric-value b {
@@ -1329,22 +1355,361 @@
 .tend-root .tend-metric-value span {
   color: var(--tend-ink-3);
   font-weight: 400;
+  font-size: 12px;
 }
 
 .tend-root .tend-greet-motto {
-  margin: 14px 0 0;
+  margin: 0;
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 17px;
   color: var(--tend-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tend-root .tend-greet-hint {
-  margin: 12px 0 0;
-  padding-top: 12px;
+  margin: 0;
+  padding-top: 8px;
   border-top: 1px dashed var(--tend-line);
   font-size: 11px;
   line-height: 1.5;
   color: var(--tend-faint);
+}
+
+/* 全部便签列表卡 */
+.tend-root .tend-notes {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel);
+  overflow: hidden;
+}
+
+.tend-root .tend-notes-head {
+  flex: none;
+  padding: 8px 12px 7px;
+  border-bottom: 1px solid var(--tend-line-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tend-root .tend-notes-titlerow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.tend-root .tend-notes-title {
+  margin: 0;
+  font-family: var(--tend-serif);
+  font-size: 15px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-notes-title i {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--tend-accent);
+  display: inline-block;
+}
+
+.tend-root .tend-notes-count {
+  font-size: 11px;
+  line-height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--tend-panel2);
+  color: var(--tend-ink-3);
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--tend-line-soft);
+}
+
+.tend-root .tend-notes-count.is-filtered {
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+  border-color: var(--tend-accent-line);
+}
+
+.tend-root .tend-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.tend-root .tend-search svg {
+  position: absolute;
+  left: 8px;
+  width: 14px;
+  height: 14px;
+  color: var(--tend-faint);
+  pointer-events: none;
+}
+
+.tend-root .tend-search input {
+  width: 100%;
+  height: 27px;
+  padding: 0 26px 0 27px;
+  border-radius: 7px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-bg);
+  color: var(--tend-ink);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.tend-root .tend-search input::placeholder {
+  color: var(--tend-faint);
+}
+
+.tend-root .tend-search input:focus {
+  border-color: var(--tend-accent);
+  box-shadow: 0 0 0 2px var(--tend-accent-soft);
+}
+
+.tend-root .tend-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.tend-root .tend-search-clear {
+  position: absolute;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--tend-ink-3);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  box-shadow: none;
+}
+
+.tend-root .tend-search-clear:hover {
+  background: var(--tend-panel2);
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-search-clear[hidden] {
+  display: none;
+}
+
+.tend-root .tend-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--tend-panel2);
+}
+
+.tend-root .tend-seg button {
+  height: 22px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--tend-ink-3);
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.tend-root .tend-seg button:hover {
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-seg button[aria-pressed="true"] {
+  background: var(--tend-panel);
+  color: var(--tend-ink);
+  font-weight: 600;
+  box-shadow: none;
+  border-color: var(--tend-line-soft);
+}
+
+.tend-root .tend-notes-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 8px 10px;
+  scrollbar-width: thin;
+}
+
+.tend-root .tend-notes-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 4px 4px;
+  font-size: 11px;
+  color: var(--tend-faint);
+  background: var(--tend-panel);
+  letter-spacing: 0.2px;
+}
+
+.tend-root .tend-notes-group::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--tend-line-soft);
+}
+
+.tend-root .tend-notes-group b {
+  font-weight: 600;
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-note-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 3px minmax(0, 1fr) auto;
+  column-gap: 9px;
+  align-items: start;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  text-align: left;
+  padding: 7px 8px 7px 7px;
+  margin-top: 2px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--tend-ink);
+  cursor: pointer;
+  box-shadow: none;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.tend-root .tend-note-item:hover {
+  background: var(--tend-panel2);
+}
+
+.tend-root .tend-note-item:focus-visible {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: -1px;
+}
+
+.tend-root .tend-note-bar {
+  width: 3px;
+  align-self: stretch;
+  border-radius: 2px;
+  background: var(--tend-sticky-sand-accent);
+  margin: 1px 0;
+}
+
+.tend-root .tend-note-item[data-tend-color="amber"] .tend-note-bar {
+  background: var(--tend-sticky-amber-accent);
+}
+
+.tend-root .tend-note-item[data-tend-color="olive"] .tend-note-bar {
+  background: var(--tend-sticky-olive-accent);
+}
+
+.tend-root .tend-note-item[data-tend-color="rose"] .tend-note-bar {
+  background: var(--tend-sticky-rose-accent);
+}
+
+.tend-root .tend-note-item[data-tend-color="blue"] .tend-note-bar {
+  background: var(--tend-sticky-blue-accent);
+}
+
+.tend-root .tend-note-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.tend-root .tend-note-t {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--tend-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tend-root .tend-note-s {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--tend-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tend-root .tend-note-time {
+  font-size: 11px;
+  color: var(--tend-faint);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+
+.tend-root .tend-note-item.is-selected {
+  background: var(--tend-accent-soft);
+  border-color: var(--tend-accent-line);
+}
+
+.tend-root .tend-note-item.is-selected .tend-note-t {
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-note-item.is-selected .tend-note-time {
+  color: var(--tend-accent-ink);
+}
+
+.tend-root .tend-note-item.is-selected::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--tend-accent);
+}
+
+.tend-root .tend-note-item mark {
+  background: color-mix(in srgb, var(--tend-amber) 28%, transparent);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+.tend-root .tend-notes-empty {
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--tend-ink-3);
+  font-size: 12.5px;
+}
+
+.tend-root .tend-notes-empty p {
+  margin: 0 0 10px;
+}
+
+.tend-root .tend-notes-empty button {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--tend-accent-line);
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: none;
 }
 
 /* 时间轴 */
@@ -1364,7 +1729,8 @@
   align-items: center;
   gap: 8px;
   margin: 0;
-  padding: 12px 14px;
+  padding: 8px 14px;
+  min-height: 44px;
   font-family: var(--tend-serif);
   font-size: 15px;
   font-weight: 600;
@@ -1372,7 +1738,8 @@
   flex: none;
 }
 
-.tend-root .tend-tl-head i {
+.tend-root .tend-tl-head i,
+.tend-root .tend-tl-head i.bar {
   width: 3px;
   height: 14px;
   border-radius: 2px;
@@ -1381,12 +1748,113 @@
   flex: none;
 }
 
+.tend-root .tend-tl-tag {
+  font-family: var(--tend-sans);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--tend-line);
+  background: var(--tend-panel2);
+  color: var(--tend-ink-3);
+}
+
+.tend-root .tend-tl-tag[hidden] {
+  display: none;
+}
+
+.tend-root .tend-tl-nav {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--tend-sans);
+  font-weight: 400;
+}
+
+.tend-root .tend-daynav {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  border: 1px solid var(--tend-line);
+  border-radius: 7px;
+  background: var(--tend-panel);
+  overflow: hidden;
+}
+
+.tend-root .tend-daynav button {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  background: transparent;
+  color: var(--tend-ink-2);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  box-shadow: none;
+}
+
+.tend-root .tend-daynav button:hover {
+  background: var(--tend-panel2);
+  color: var(--tend-ink);
+}
+
+.tend-root .tend-daynav button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tend-root .tend-daynav button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.tend-root .tend-daynav .tend-daynav-label {
+  min-width: 104px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--tend-ink);
+  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+  border-left: 1px solid var(--tend-line-soft);
+  border-right: 1px solid var(--tend-line-soft);
+  line-height: 26px;
+}
+
+.tend-root .tend-back-today {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--tend-accent-line);
+  background: var(--tend-accent-soft);
+  color: var(--tend-accent-ink);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  box-shadow: none;
+}
+
+.tend-root .tend-back-today[hidden] {
+  display: none;
+}
+
+.tend-root .tend-back-today svg {
+  width: 13px;
+  height: 13px;
+}
+
 .tend-root .tend-tl-canvas {
   flex: 1;
   min-height: 0;
   overflow: auto;
   padding: 12px 14px 22px;
   position: relative;
+  scrollbar-width: thin;
 }
 
 .tend-root .tend-hours {
@@ -1406,8 +1874,8 @@
 }
 
 .tend-root .tend-hr {
-  height: 22px;
-  line-height: 22px;
+  height: var(--hh, 36px);
+  line-height: var(--hh, 36px);
 }
 
 .tend-root .tend-grid {
@@ -1417,9 +1885,9 @@
   background: repeating-linear-gradient(
     to bottom,
     transparent 0,
-    transparent 21px,
-    var(--tend-line-soft) 21px,
-    var(--tend-line-soft) 22px
+    transparent calc(var(--hh, 36px) - 1px),
+    var(--tend-line-soft) calc(var(--hh, 36px) - 1px),
+    var(--tend-line-soft) var(--hh, 36px)
   );
   min-height: 200px;
 }
@@ -1431,6 +1899,7 @@
   left: 2%;
   width: 26%;
   border-radius: 6px;
+  background: var(--tend-daycol-fallback);
   background: var(--tend-daycol);
   pointer-events: none;
 }
@@ -1444,6 +1913,21 @@
   z-index: 3;
   pointer-events: none;
   transition: top 0.4s linear;
+}
+
+.tend-root .tend-nowline[hidden] {
+  display: none;
+}
+
+.tend-root .tend-nowline::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tend-nowline);
 }
 
 .tend-root .tend-nowline-label {
@@ -1460,6 +1944,10 @@
   white-space: nowrap;
 }
 
+.tend-root.tend-skin-dark .tend-nowline-label {
+  color: #1c1917;
+}
+
 .tend-root .tend-stickies {
   position: absolute;
   inset: 0;
@@ -1469,20 +1957,23 @@
 .tend-root .tend-sticky {
   position: absolute;
   left: 6%;
-  width: 178px;
-  max-width: 46%;
-  min-height: 46px;
-  padding: 7px 10px;
+  width: 236px;
+  max-width: 60%;
+  min-height: 70px;
+  padding: 6px 10px;
   border-radius: 7px;
   border: 1px solid var(--tend-sticky-line);
   border-left: 3px solid var(--tend-sticky-accent);
   background: var(--tend-sticky-bg);
-  color: var(--tend-ink);
+  color: var(--tend-sticky-ink);
   box-shadow: 0 2px 8px rgba(31, 29, 26, 0.1);
   cursor: grab;
   overflow: hidden;
   user-select: none;
   transition: box-shadow 0.14s ease;
+  text-align: left;
+  font: inherit;
+  display: block;
 }
 
 .tend-root .tend-sticky:hover {
@@ -1498,6 +1989,10 @@
   cursor: grabbing;
   box-shadow: 0 8px 24px rgba(31, 29, 26, 0.2);
   z-index: 4;
+}
+
+.tend-root .tend-sticky-resizeing {
+  cursor: ns-resize;
 }
 
 .tend-root .tend-sticky[data-tend-color="sand"] {
@@ -1528,6 +2023,7 @@
 
 .tend-root .tend-sticky-title {
   font-size: 12px;
+  font-weight: 600;
   line-height: 1.45;
   color: var(--tend-sticky-ink);
   display: -webkit-box;
@@ -1537,12 +2033,63 @@
   word-break: break-word;
 }
 
+.tend-root .tend-sticky-body {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--tend-sticky-meta);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+
 .tend-root .tend-sticky-meta {
   display: block;
-  margin-top: 4px;
+  margin-top: 2px;
   font-size: 10.5px;
   color: var(--tend-sticky-meta);
   font-variant-numeric: tabular-nums;
+}
+
+.tend-root .tend-sticky-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 12px;
+  height: 12px;
+  cursor: ns-resize;
+}
+
+.tend-root .tend-sticky.is-selected {
+  outline: 2px solid var(--tend-accent);
+  outline-offset: 1px;
+  box-shadow: 0 4px 14px rgba(31, 29, 26, 0.16);
+  z-index: 4;
+}
+
+.tend-root .tend-sticky.is-pulse {
+  animation: tend-pulse 1.3s ease-out;
+}
+
+@keyframes tend-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--tend-accent) 55%, transparent), 0 4px 14px rgba(31, 29, 26, 0.16);
+  }
+  35% {
+    box-shadow: 0 0 0 7px color-mix(in srgb, var(--tend-accent) 28%, transparent), 0 4px 14px rgba(31, 29, 26, 0.16);
+  }
+  70% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--tend-accent) 40%, transparent), 0 4px 14px rgba(31, 29, 26, 0.16);
+  }
+  100% {
+    box-shadow: 0 0 0 2px var(--tend-accent), 0 4px 14px rgba(31, 29, 26, 0.16);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tend-root .tend-sticky.is-pulse {
+    animation: none;
+  }
 }
 
 .tend-root .tend-daylbl {
@@ -1596,18 +2143,31 @@
   color: var(--tend-faint);
 }
 
-/* 窄窗口：问候卡收到上方，时间轴独占剩余高度 */
+/* 窄分屏：保持左右并排，左栏收窄到 252px，问候卡紧凑（不改动顶栏 / 胶囊 / 横幅） */
 @container tend (max-width: 880px) {
   .tend-root .tend-home {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
-    overflow: auto;
+    grid-template-columns: 252px minmax(0, 1fr);
+    gap: 10px;
+  }
+  .tend-root .tend-greet {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .tend-root .tend-greet-hi {
+    font-size: 17px;
+  }
+  .tend-root .tend-greet-date {
+    font-size: 11px;
+  }
+  .tend-root .tend-metric {
+    padding: 0 6px;
+  }
+  .tend-root .tend-greet-motto {
+    font-size: 11.5px;
   }
   .tend-root .tend-sticky {
-    width: 150px;
-  }
-  .tend-root .tend-chips {
-    display: none;
+    width: 200px;
+    max-width: 70%;
   }
 }
 
@@ -7357,8 +7917,8 @@
   --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
   --tend-nowline: var(--tend-accent);
   --tend-r: 8px;
-  --tend-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif;
-  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-serif: var(--tend-sans);
+  --tend-sans: var(--font-interface, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif);
   --tend-hero-height: 44px;
   --tend-status-height: 26px;
   --tend-life-cell: 11px;
@@ -7455,8 +8015,8 @@
   --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
   --tend-nowline: var(--tend-accent);
   --tend-r: 8px;
-  --tend-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif;
-  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-serif: var(--tend-sans);
+  --tend-sans: var(--font-interface, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif);
   --tend-hero-height: 44px;
   --tend-status-height: 26px;
   --tend-life-cell: 11px;
@@ -7554,8 +8114,8 @@
   --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
   --tend-nowline: var(--tend-accent);
   --tend-r: 8px;
-  --tend-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif;
-  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-serif: var(--tend-sans);
+  --tend-sans: var(--font-interface, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif);
   --tend-hero-height: 44px;
   --tend-status-height: 26px;
   --tend-life-cell: 11px;
@@ -7652,8 +8212,8 @@
   --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
   --tend-nowline: var(--tend-accent);
   --tend-r: 8px;
-  --tend-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif;
-  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-serif: var(--tend-sans);
+  --tend-sans: var(--font-interface, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif);
   --tend-hero-height: 44px;
   --tend-status-height: 26px;
   --tend-life-cell: 11px;
@@ -7751,8 +8311,8 @@
   --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
   --tend-nowline: var(--tend-accent);
   --tend-r: 8px;
-  --tend-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif;
-  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-serif: var(--tend-sans);
+  --tend-sans: var(--font-interface, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif);
   --tend-hero-height: 44px;
   --tend-status-height: 26px;
   --tend-life-cell: 11px;
@@ -7849,8 +8409,8 @@
   --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
   --tend-nowline: var(--tend-accent);
   --tend-r: 8px;
-  --tend-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif;
-  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-serif: var(--tend-sans);
+  --tend-sans: var(--font-interface, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif);
   --tend-hero-height: 44px;
   --tend-status-height: 26px;
   --tend-life-cell: 11px;
@@ -11224,7 +11784,7 @@
   --tend-nowline: var(--tend-accent);
   --tend-r: 8px;
   --tend-serif: var(--tend-sans);
-  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-sans: var(--font-interface, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif);
   --tend-hero-height: 44px;
   --tend-status-height: 26px;
   --tend-life-cell: 11px;
@@ -11326,7 +11886,7 @@
   --tend-nowline: var(--tend-accent);
   --tend-r: 8px;
   --tend-serif: var(--tend-sans);
-  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-sans: var(--font-interface, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif);
   --tend-hero-height: 44px;
   --tend-status-height: 26px;
   --tend-life-cell: 11px;
@@ -11424,8 +11984,8 @@
   --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
   --tend-nowline: var(--tend-accent);
   --tend-r: 8px;
-  --tend-serif: var(--font-interface, var(--tend-sans));
-  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-serif: var(--tend-sans);
+  --tend-sans: var(--font-interface, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif);
   --tend-hero-height: 44px;
   --tend-status-height: 26px;
   --tend-life-cell: 11px;
@@ -11522,8 +12082,8 @@
   --tend-daycol: color-mix(in srgb, var(--tend-accent) 8%, transparent);
   --tend-nowline: var(--tend-accent);
   --tend-r: 8px;
-  --tend-serif: var(--font-interface, var(--tend-sans));
-  --tend-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --tend-serif: var(--tend-sans);
+  --tend-sans: var(--font-interface, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif);
   --tend-hero-height: 44px;
   --tend-status-height: 26px;
   --tend-life-cell: 11px;

@@ -5,7 +5,14 @@
  * 这样问候语分档、日期格式、✅ 统计与拖拽吸附都能用单测锁住。
  */
 import type { Note, Project, Task } from './types';
-import { addDays, formatDate, parseDate, todayLocal, weekdayOf } from '../storage/date';
+import {
+  addDays,
+  compareDates,
+  formatDate,
+  parseDate,
+  todayLocal,
+  weekdayOf,
+} from '../storage/date';
 import { t } from '../i18n';
 import { WEEKDAY_LABELS as LOCALIZED_WEEKDAYS, monthLabel } from '../i18n/datetime';
 
@@ -51,10 +58,17 @@ export function formatChineseDate(now: Date): string {
 
 /** `11月13日 周五`，用于时间轴今日列的日期标签（F-19）。 */
 export function formatMonthDay(now: Date): string {
+  return formatShortDate(todayLocal(now));
+}
+
+/** `YYYY-MM-DD` → `11月13日 周五`。 */
+export function formatShortDate(date: string): string {
+  const parts = parseDate(date);
+  if (!parts) return date;
   return t('date.short', {
-    month: monthLabel(now.getMonth()),
-    day: now.getDate(),
-    weekday: WEEKDAY_LABELS[now.getDay()],
+    month: monthLabel(parts.month - 1),
+    day: parts.day,
+    weekday: WEEKDAY_LABELS[weekdayOf(date)] ?? '',
   });
 }
 
@@ -154,8 +168,8 @@ export function countOverview(
 
 /** 一天 = 1440 分钟。 */
 export const MINUTES_PER_DAY = 24 * 60;
-/** 每小时在纵轴上的像素高度，与原型一致（22px → 24 小时 528px）。 */
-export const HOUR_HEIGHT = 22;
+/** 每小时在纵轴上的像素高度（36px → 24 小时 864px）。 */
+export const HOUR_HEIGHT = 36;
 /** 拖拽 / 新建的吸附粒度。 */
 export const SNAP_MINUTES = 15;
 
@@ -271,6 +285,90 @@ export function notesForDate(notes: readonly Note[], date: string): Note[] {
   return notes
     .filter((note) => note.date === date)
     .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+}
+
+// ---------- 全部便签列表（0.7.6） ----------
+
+/** 左侧「全部便签」的三段筛选。 */
+export type HomeNoteFilter = 'all' | 'today' | 'earlier';
+
+/** 便签正文摘要：首行标题之后的其余内容，压成一行。 */
+export function noteSummary(content: string): string {
+  const lines = content.split(/\r?\n/);
+  const titleIndex = lines.findIndex((line) => line.trim().length > 0);
+  if (titleIndex < 0) return '';
+  return lines
+    .slice(titleIndex + 1)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** 便签在列表右侧显示的时间标签（`HH:mm`）。 */
+export function noteTimeLabel(note: Pick<Note, 'startTime'>): string {
+  return minutesToTime(timeToMinutes(note.startTime));
+}
+
+/** 搜索词按标题 + 正文摘要匹配（大小写不敏感）。 */
+export function noteMatchesQuery(note: Pick<Note, 'content'>, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  const haystack = `${noteTitle(note.content)}\n${noteSummary(note.content)}`.toLowerCase();
+  return haystack.includes(needle);
+}
+
+/** 全部便签排序：日期倒序，同日按开始时间升序。 */
+export function compareHomeNotes(a: Note, b: Note): number {
+  const byDate = compareDates(b.date, a.date);
+  if (byDate !== 0) return byDate;
+  return timeToMinutes(a.startTime) - timeToMinutes(b.startTime);
+}
+
+/** 按搜索词与 all/today/earlier 筛选后排序。 */
+export function filterHomeNotes(
+  notes: readonly Note[],
+  today: string,
+  query = '',
+  filter: HomeNoteFilter = 'all',
+): Note[] {
+  const needle = query.trim().toLowerCase();
+  return notes
+    .filter((note) => {
+      if (filter === 'today' && note.date !== today) return false;
+      if (filter === 'earlier' && compareDates(note.date, today) >= 0) return false;
+      if (needle && !noteMatchesQuery(note, needle)) return false;
+      return true;
+    })
+    .sort(compareHomeNotes);
+}
+
+export interface HomeNoteGroup {
+  date: string;
+  notes: Note[];
+}
+
+/** 把已排序的便签按日期分组（保持输入顺序）。 */
+export function groupHomeNotes(notes: readonly Note[]): HomeNoteGroup[] {
+  const groups: HomeNoteGroup[] = [];
+  for (const note of notes) {
+    const last = groups[groups.length - 1];
+    if (last && last.date === note.date) last.notes.push(note);
+    else groups.push({ date: note.date, notes: [note] });
+  }
+  return groups;
+}
+
+/** 分组标题：今天 / 昨天 / 更早日期（带星期，全部走 i18n）。 */
+export function noteGroupLabel(date: string, today: string): string {
+  if (date === today) return t('home.notes.group.today');
+  if (date === addDays(today, -1)) return t('home.notes.group.yesterday');
+  return formatShortDate(date);
+}
+
+/** 便签日期相对今天的关系：用于时间线标题旁的标签与红线显隐。 */
+export function dateRelation(date: string, today: string): 'today' | 'past' | 'future' {
+  if (date === today) return 'today';
+  return compareDates(date, today) < 0 ? 'past' : 'future';
 }
 
 /** 今天的日期字符串，透出给视图统一用法。 */
