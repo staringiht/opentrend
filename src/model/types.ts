@@ -368,6 +368,10 @@ export interface RepositoryChange {
   entity: 'task' | 'note' | 'project' | 'recurrence' | 'goal';
   type: RepositoryChangeType;
   id: string;
+  /** 变更来源：用户直接编辑需要立即刷新；后台扫描 / 外部事件可节流合并。 */
+  source?: 'user' | 'background';
+  /** 合并通知时的原始变更明细（可选）。 */
+  changes?: RepositoryChange[];
 }
 
 /** 实体名 → 实体类型。 */

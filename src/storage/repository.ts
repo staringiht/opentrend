@@ -1,3 +1,4 @@
+import { cancelTimer, scheduleTimer, type TimerHandle } from './yieldToMain';
 /**
  * TendRepository 的 Markdown 实现。
  *
@@ -70,10 +71,12 @@ import {
   INDEX_CACHE_VERSION,
   computeScanScopeKey,
   parseIndexCache,
-  serializeIndexCache,
+  parseIndexCacheAsync,
+  serializeIndexCacheAsync,
   type IndexCacheData,
 } from './indexCache';
 import { VaultIndex, type TaskIndexChange } from './vaultIndex';
+import { createEmptyStartupMetrics, type StartupMetrics } from './startupMetrics';
 
 /** 无活动笔记时的默认落点（相对 Tend 根目录）。 */
 export const DEFAULT_INBOX = '收件箱.md';
@@ -119,7 +122,13 @@ export interface TendRepositoryOptions {
    * 只通过 `VaultPort.readDisk` / `writeDisk` 读写，绝不写入 data.json。
    */
   indexCachePath?: string;
+  /** 冷启动优先索引的路径（活动视图 / 今日笔记 / 当前文件）。 */
+  priorityPaths?: readonly string[];
 }
+
+/** 温缓存静默窗口与最长等待：连续写入合并，初始化绝不等待落盘。 */
+const CACHE_QUIET_MS = 2000;
+const CACHE_MAX_WAIT_MS = 10000;
 
 export class MarkdownTendRepository implements TendRepository {
   private readonly port: VaultPort;
@@ -134,11 +143,24 @@ export class MarkdownTendRepository implements TendRepository {
   /** 温缓存是否已经尝试读取过（只尝试一次，失败安静回退真实扫描）。 */
   private warmCacheAttempted = false;
   private cacheWriteQueue: Promise<unknown> = Promise.resolve();
-  private cachePersistScheduled = false;
+  private cacheQuietTimer: TimerHandle | null = null;
+  private cacheMaxTimer: TimerHandle | null = null;
   private rootFolder: string;
   private ready = false;
   private disposed = false;
   private building: Promise<void> | null = null;
+  /** 生命周期代次：作用域变化 / 卸载立即使旧初始化失效。 */
+  private buildToken = 0;
+  /** 是否至少完成过一轮完整扫描（区分冷启动早期快照与后续 rebuild）。 */
+  private everCompletedScan = false;
+  /** 冷启动早期只读快照已发布（listTasks 可先返回它，写回仍等完整扫描）。 */
+  private earlySnapshotReady = false;
+  /** 用户直接操作的变更计数：用于区分立即刷新与后台节流。 */
+  private userMutationDepth = 0;
+  /** 同一轮同步任务变更合并成一条订阅通知。 */
+  private pendingListenerChanges: RepositoryChange[] = [];
+  private pendingChangeFlushScheduled = false;
+  private readonly metrics: StartupMetrics = createEmptyStartupMetrics();
   /** metadata 就绪的等待者（打开库汇总用：未就绪时先不出数，避免闪 0）。 */
   private readonly metadataWaiters = new Set<() => void>();
   /** metadata 已就绪时置位，之后 `whenMetadataSettled()` 立即返回。 */
@@ -200,6 +222,8 @@ export class MarkdownTendRepository implements TendRepository {
       onChange: (change) => this.handleIndexChange(change),
       onScanProgress: () => this.notifyScanProgress(),
       onCacheDirty: () => this.scheduleIndexCachePersist(),
+      onEarlySnapshot: () => this.handleEarlySnapshot(),
+      priorityPaths: options.priorityPaths,
     });
     // 一开始就订阅：`resolved` 可能在横幅/补生成开始等待之前就到达；
     // 事件本身也要求索引按完整的文件列表再建一次。
@@ -331,25 +355,33 @@ export class MarkdownTendRepository implements TendRepository {
     for (const resolve of waiters) resolve();
   }
 
-  /** 全量建索引并注册增量监听。插件 onload 调用一次。 */
+  /** 全量建索引并注册增量监听。插件 onload 后台延迟调用。 */
   async initialize(): Promise<void> {
     // 卸载后不再建索引 / 订阅事件：插件禁用后不应再响应全库变化。
     if (this.disposed) throw new StorageDisposedError();
     if (this.ready && !this.indexStale && this.scanComplete) return;
-    if (!this.building) {
-      this.startedOnce = true;
-      const hadCompleteSnapshot = this.ready && this.scanComplete;
-      if (!hadCompleteSnapshot) this.ready = false;
-      this.building = (async () => {
+    if (this.building) {
+      await this.building;
+      return;
+    }
+    this.startedOnce = true;
+    const hadCompleteSnapshot = this.ready && this.scanComplete;
+    if (!hadCompleteSnapshot) this.ready = false;
+    const token = ++this.buildToken;
+    const isCurrent = (): boolean => !this.disposed && token === this.buildToken;
+    let run!: Promise<void>;
+    run = (async () => {
+      try {
         // 真实扫描之前先读温缓存（只用于首帧展示，scanComplete 仍保持 false）。
-        await this.tryHydrateWarmCache();
+        await this.tryHydrateWarmCache(token);
+        if (!isCurrent()) return;
         let didBuild = false;
-        while (!this.disposed && (this.indexStale || !this.ready)) {
+        while (isCurrent() && (this.indexStale || !this.ready)) {
           if (this.indexStale && this.ready && this.scanComplete) {
             // 已经有一份完整扫描快照：先核对当前文件清单与签名是否完全一致，
             // 一致就跳过这轮冗余重建（避免启动时连续扫两遍整库）。
             const unchanged = await this.index.matchesCurrentFiles();
-            if (this.disposed) return;
+            if (!isCurrent()) return;
             if (unchanged) {
               this.indexStale = false;
               this.notifyScanProgress();
@@ -359,24 +391,33 @@ export class MarkdownTendRepository implements TendRepository {
           // metadata resolved 可能在 build 期间到达：那一轮用的是偏小的
           // getMarkdownFiles() 快照；循环会再核对 / 增量重建一次。
           this.indexStale = false;
-          this.scanComplete = await this.index.build();
+          const complete = await this.index.build();
+          if (!isCurrent()) return;
+          this.scanComplete = complete;
           didBuild = true;
-          if (this.disposed) return;
           this.index.watch();
           this.ready = true;
+          if (complete) this.everCompletedScan = true;
+          this.earlySnapshotReady = false;
+          const stats = this.index.getScanStats();
+          this.metrics.parsedFiles = stats.parsedFiles;
+          this.metrics.cacheHitFiles = stats.cacheHitFiles;
+          this.metrics.droppedOutOfScopeEvents = stats.droppedOutOfScopeEvents;
           this.notifyScanProgress();
           // 读不全时不要在这里反复重扫：等真实的文件 / metadata 事件唤醒，
           // 否则空库或暂时读不到的文件会把初始化变成忙循环。
           if (!this.scanComplete) break;
         }
-        if (didBuild && this.ready && this.scanComplete && this.index.isCacheDirty()) {
-          await this.writeIndexCache();
+        // 缓存落盘完全异步：初始化绝不等待磁盘写入；由防抖定时器负责。
+        if (didBuild && isCurrent() && this.ready && this.scanComplete && !hadCompleteSnapshot) {
+          this.emit({ entity: 'task', type: 'update', id: '', source: 'background' });
         }
-      })().finally(() => {
-        this.building = null;
-      });
-    }
-    await this.building;
+      } finally {
+        if (this.building === run) this.building = null;
+      }
+    })();
+    this.building = run;
+    await run;
   }
 
   private currentScanScopeKey(): string {
@@ -391,7 +432,7 @@ export class MarkdownTendRepository implements TendRepository {
    * 读取插件目录内的温缓存并立即水合内存索引（scanComplete 仍为 false）。
    * 任何读取 / 解析失败都安静忽略，缓存永远不能拖垮 Tend 启动。
    */
-  private async tryHydrateWarmCache(): Promise<void> {
+  private async tryHydrateWarmCache(token: number): Promise<void> {
     if (this.warmCacheAttempted || !this.indexCachePath) return;
     if (this.index.hasSnapshot()) {
       this.warmCacheAttempted = true;
@@ -405,24 +446,61 @@ export class MarkdownTendRepository implements TendRepository {
     } catch {
       return;
     }
-    if (this.disposed) return;
-    const parsed = parseIndexCache(raw, this.currentScanScopeKey());
+    if (this.disposed || token !== this.buildToken) return;
+    // 小缓存同步校验（不额外插入微任务，保证首帧立即水合）；大库分片让出主线程。
+    const scopeKey = this.currentScanScopeKey();
+    const parsed =
+      raw.length <= 200_000
+        ? parseIndexCache(raw, scopeKey)
+        : await parseIndexCacheAsync(raw, scopeKey);
+    if (this.disposed || token !== this.buildToken) return;
     if (!parsed) return;
-    this.index.hydrateFromCache(parsed);
+    const hydrated = this.index.hydrateFromCache(parsed);
+    this.metrics.cacheHitFiles = hydrated;
+    this.earlySnapshotReady = true;
     // 通知已挂载视图：马上用展示快照画首帧（写回仍被 scanComplete 拦住）。
-    this.emit({ entity: 'task', type: 'update', id: '' });
+    this.emit({ entity: 'task', type: 'update', id: '', source: 'background' });
+  }
+
+  private handleEarlySnapshot(): void {
+    this.earlySnapshotReady = true;
+    this.metrics.parsedFiles = this.index.getScanStats().parsedFiles;
+    if (this.disposed) return;
+    this.emit({ entity: 'task', type: 'update', id: '', source: 'background' });
+  }
+
+  private clearCacheTimers(): void {
+    if (this.cacheQuietTimer !== null) {
+      cancelTimer(this.cacheQuietTimer);
+      this.cacheQuietTimer = null;
+    }
+    if (this.cacheMaxTimer !== null) {
+      cancelTimer(this.cacheMaxTimer);
+      this.cacheMaxTimer = null;
+    }
   }
 
   private scheduleIndexCachePersist(): void {
-    if (!this.indexCachePath || this.disposed || this.cachePersistScheduled) return;
-    this.cachePersistScheduled = true;
-    void Promise.resolve().then(() => {
-      this.cachePersistScheduled = false;
-      if (this.disposed) return;
-      if (!this.ready || !this.scanComplete) return;
-      if (!this.index.isCacheDirty()) return;
-      void this.writeIndexCache();
-    });
+    if (!this.indexCachePath || this.disposed) return;
+    if (this.cacheQuietTimer !== null) cancelTimer(this.cacheQuietTimer);
+    this.cacheQuietTimer = scheduleTimer(() => {
+      this.cacheQuietTimer = null;
+      this.flushScheduledCache();
+    }, CACHE_QUIET_MS);
+    if (this.cacheMaxTimer === null) {
+      this.cacheMaxTimer = scheduleTimer(() => {
+        this.cacheMaxTimer = null;
+        this.flushScheduledCache();
+      }, CACHE_MAX_WAIT_MS);
+    }
+  }
+
+  private flushScheduledCache(): void {
+    this.clearCacheTimers();
+    if (this.disposed) return;
+    if (!this.ready || !this.scanComplete) return;
+    if (!this.index.isCacheDirty()) return;
+    void this.writeIndexCache();
   }
 
   private writeIndexCache(): Promise<void> {
@@ -431,22 +509,75 @@ export class MarkdownTendRepository implements TendRepository {
     return run;
   }
 
+  private async writeCacheFile(path: string, raw: string): Promise<void> {
+    if (typeof this.port.writeDisk !== 'function') return;
+    if (typeof this.port.renameDisk === 'function') {
+      const tmpPath = `${path}.tmp`;
+      try {
+        await this.port.writeDisk(tmpPath, raw);
+        await this.port.renameDisk(tmpPath, path);
+        return;
+      } catch {
+        // 原子重命名不可用时退回直接写目标文件。
+      }
+    }
+    await this.port.writeDisk(path, raw);
+  }
+
   private async persistIndexCache(): Promise<void> {
     const path = this.indexCachePath;
     if (!path || typeof this.port.writeDisk !== 'function') return;
     if (!this.index.isCacheDirty()) return;
     const version = this.index.cacheVersion();
-    const data: IndexCacheData = {
-      version: INDEX_CACHE_VERSION,
-      scanScopeKey: this.currentScanScopeKey(),
-      files: this.index.cacheSnapshot(),
-    };
+    const scopeKey = this.currentScanScopeKey();
     try {
-      await this.port.writeDisk(path, serializeIndexCache(data));
+      const files = await this.index.cacheSnapshotAsync();
+      const data: IndexCacheData = {
+        version: INDEX_CACHE_VERSION,
+        scanScopeKey: scopeKey,
+        files,
+      };
+      const raw = await serializeIndexCacheAsync(data);
+      if (this.currentScanScopeKey() !== scopeKey) return;
+      await this.writeCacheFile(path, raw);
       this.index.markCacheClean(version);
+      this.metrics.cacheWrites += 1;
     } catch {
       // 缓存写入失败不影响插件正常工作；下次完整扫描再尝试。
     }
+  }
+
+  /** 立即冲刷待落盘的温缓存（测试 / 卸载前用）；初始化本身从不等待它。 */
+  async flushIndexCache(): Promise<void> {
+    this.clearCacheTimers();
+    if (this.indexCachePath && this.index.isCacheDirty()) {
+      await this.writeIndexCache();
+    } else {
+      await this.cacheWriteQueue;
+    }
+  }
+
+  /** 等待当前排队中的索引事件 / 构建结束（测试与读后写用）。 */
+  async idle(): Promise<void> {
+    if (this.building) await this.building;
+    await this.index.idle();
+  }
+
+  /** 设置冷启动优先索引路径（活动视图 / 当前文件）。 */
+  setPriorityPaths(paths: readonly string[]): void {
+    this.index.setPriorityPaths(paths);
+  }
+
+  /** 轻量启动诊断指标（只含数字，不含任何笔记正文 / 标题）。 */
+  getStartupMetrics(): StartupMetrics {
+    return {
+      ...this.metrics,
+      droppedOutOfScopeEvents: this.index.getScanStats().droppedOutOfScopeEvents,
+    };
+  }
+
+  updateStartupMetrics(patch: Partial<StartupMetrics>): void {
+    Object.assign(this.metrics, patch);
   }
 
   /** 只读地确保索引已建好（懒加载兜底）。 */
@@ -454,7 +585,11 @@ export class MarkdownTendRepository implements TendRepository {
     // 卸载后不再重建索引、不再读盘；读接口用卸载时的快照兜底，
     // 写接口由 VaultIndex / 下面的 assertActive 拒绝。
     if (this.disposed) return;
-    if (this.building) await this.building;
+    if (this.building) {
+      // 冷启动早期快照已可展示：活动视图先画出来，不阻塞等全库扫完。
+      if (this.earlySnapshotReady && !this.everCompletedScan) return;
+      await this.building;
+    }
     if (this.disposed || (this.ready && !this.indexStale)) return;
     await this.initialize();
   }
@@ -481,10 +616,15 @@ export class MarkdownTendRepository implements TendRepository {
    */
   dispose(): void {
     if (this.disposed) return;
+    this.clearCacheTimers();
     if (this.indexCachePath && this.index.isCacheDirty()) {
       void this.writeIndexCache();
     }
     this.disposed = true;
+    this.buildToken += 1;
+    this.building = null;
+    this.pendingListenerChanges = [];
+    this.pendingChangeFlushScheduled = false;
     this.index.dispose();
     this.store.dispose();
     this.noteCache.clear();
@@ -496,6 +636,14 @@ export class MarkdownTendRepository implements TendRepository {
     for (const resolve of [...this.scanWaiters]) resolve();
     this.scanWaiters.clear();
     this.port.dispose?.();
+  }
+
+  /** 取消当前在途初始化 / 扫描（作用域变化时立即调用）。 */
+  private cancelActiveBuild(): void {
+    this.buildToken += 1;
+    this.building = null;
+    this.earlySnapshotReady = false;
+    this.index.cancelPendingWork();
   }
 
   /** 卸载后拒绝写操作。 */
@@ -547,10 +695,18 @@ export class MarkdownTendRepository implements TendRepository {
     this.assertActive();
     const next = normalizePath(rootFolder || 'Tend');
     if (next === this.rootFolder) return;
+    this.cancelActiveBuild();
+    this.clearCacheTimers();
     this.rootFolder = next;
     this.store.setRootFolder(next);
+    this.index.setRootFolder(next);
     this.noteCache.clear();
     this.ruleCache.clear();
+    this.ready = false;
+    this.scanComplete = false;
+    this.indexStale = false;
+    this.warmCacheAttempted = false;
+    this.everCompletedScan = false;
     await this.rebuild();
   }
 
@@ -562,20 +718,34 @@ export class MarkdownTendRepository implements TendRepository {
    */
   async setScanRules(include: readonly string[], exclude: readonly string[]): Promise<void> {
     this.assertActive();
-    this.scanInclude = normalizeScanRules(include);
-    this.scanExclude = normalizeScanRules(exclude);
+    const nextInclude = normalizeScanRules(include);
+    const nextExclude = normalizeScanRules(exclude);
+    const changed =
+      nextInclude.join('\u0000') !== this.scanInclude.join('\u0000') ||
+      nextExclude.join('\u0000') !== this.scanExclude.join('\u0000');
+    this.cancelActiveBuild();
+    if (changed) this.clearCacheTimers();
+    this.scanInclude = nextInclude;
+    this.scanExclude = nextExclude;
     this.index.setScanRules(this.scanInclude, this.scanExclude);
+    this.ready = false;
+    this.scanComplete = false;
+    this.indexStale = false;
+    if (changed) this.warmCacheAttempted = false;
     await this.rebuild();
   }
 
   /** 重建任务索引（设置变更后或用户手动刷新时用）。 */
   async rebuild(): Promise<void> {
     this.assertActive();
+    this.cancelActiveBuild();
     this.ready = false;
+    this.scanComplete = false;
+    this.indexStale = false;
     await this.initialize();
     // 手动扫描可能补进/删掉增量监听没看到的行：成功后广播一次既有变更，
     // 让统计胶囊等 onChange 订阅者与本次索引保持一致。
-    this.emit({ entity: 'task', type: 'update', id: '' });
+    this.emit({ entity: 'task', type: 'update', id: '', source: 'background' });
   }
 
   // ---- 订阅 ----
@@ -585,6 +755,20 @@ export class MarkdownTendRepository implements TendRepository {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  /** 同步任务快照版本号（供统计 / 汇总 / 视图共享）。 */
+  get snapshotVersion(): number {
+    return this.index.snapshotVersion;
+  }
+
+  getSnapshotVersion(): number {
+    return this.index.snapshotVersion;
+  }
+
+  /** 版本化只读排序任务快照；无快照时返回 null。 */
+  getTaskSnapshot(): { version: number; tasks: readonly Task[] } | null {
+    return this.index.getTaskSnapshot();
   }
 
   private emit(change: RepositoryChange): void {
@@ -597,12 +781,83 @@ export class MarkdownTendRepository implements TendRepository {
     }
   }
 
-  private handleIndexChange(change: TaskIndexChange): void {
+  private queueListenerChange(change: RepositoryChange): void {
+    if (this.disposed) return;
+    this.pendingListenerChanges.push(change);
+    if (this.pendingChangeFlushScheduled) return;
+    this.pendingChangeFlushScheduled = true;
+    queueMicrotask(() => {
+      this.pendingChangeFlushScheduled = false;
+      if (!this.disposed) this.flushListenerChanges();
+    });
+  }
+
+  private withSource(
+    change: RepositoryChange,
+    source: 'user' | 'background',
+  ): RepositoryChange {
+    Object.defineProperty(change, 'source', {
+      value: source,
+      enumerable: false,
+      configurable: true,
+    });
+    return change;
+  }
+
+  private flushListenerChanges(): void {
+    if (!this.pendingListenerChanges.length) return;
+    const changes = this.pendingListenerChanges;
+    this.pendingListenerChanges = [];
+    const hasUser = changes.some((change) => change.source === 'user');
+    const source: 'user' | 'background' = hasUser ? 'user' : 'background';
+    if (changes.length === 1) {
+      const single = { ...changes[0] };
+      delete single.changes;
+      this.emit(this.withSource(single, source));
+      return;
+    }
     this.emit({
+      entity: 'task',
+      type: changes.every((change) => change.type === changes[0].type)
+        ? changes[0].type
+        : 'update',
+      id: '',
+      source,
+      changes,
+    });
+  }
+
+  private async withUserMutation<T>(work: () => Promise<T>): Promise<T> {
+    this.userMutationDepth += 1;
+    try {
+      return await work();
+    } finally {
+      this.userMutationDepth = Math.max(0, this.userMutationDepth - 1);
+      if (this.userMutationDepth === 0) this.flushListenerChanges();
+    }
+  }
+
+  private handleIndexChange(change: TaskIndexChange): void {
+    const source: 'user' | 'background' = this.userMutationDepth > 0 ? 'user' : 'background';
+    this.queueListenerChange({
       entity: 'task',
       type: change.type,
       id: change.taskId,
+      source,
     });
+    // 批量变更的明细只保留原始条目，不必把嵌套数组继续往下传。
+    if (change.changes?.length) {
+      for (const nested of change.changes) {
+        if (nested.type !== change.type || nested.taskId !== change.taskId) {
+          this.queueListenerChange({
+            entity: 'task',
+            type: nested.type,
+            id: nested.taskId,
+            source,
+          });
+        }
+      }
+    }
   }
 
   private handleEntityInvalidation(kind: EntityKind, path: string): void {
@@ -621,6 +876,8 @@ export class MarkdownTendRepository implements TendRepository {
   peekTasks(): Task[] | null {
     return this.index.peekTasks();
   }
+
+  /** 同步只读快照查询（供加载态 / 首帧用）。 */
 
   /** 是否已有任务快照（温缓存水合或完整扫描完成后为 true）。 */
   hasTaskSnapshot(): boolean {
@@ -662,7 +919,7 @@ export class MarkdownTendRepository implements TendRepository {
       tags: input.tags,
       blockId: input.blockId,
     });
-    return this.index.appendTask(filePath, line);
+    return this.withUserMutation(() => this.index.appendTask(filePath, line));
   }
 
   /**
@@ -690,28 +947,30 @@ export class MarkdownTendRepository implements TendRepository {
       completedAt = null;
     }
 
-    const updated = await this.index.updateTask(id, {
-      status,
-      title: patch.title,
-      dueDate: patch.dueDate,
-      scheduledDate: patch.scheduledDate,
-      startDate: patch.startDate,
-      completedAt,
-      createdAt: patch.createdAt,
-      estimatedMinutes: patch.estimatedMinutes,
-      quadrant: patch.quadrant,
-      projectId: patch.projectId,
-      priority: patch.priority,
-      recurrence: patch.recurrence,
-      description: patch.description,
-      linkedNote: patch.linkedNote,
-      taskColor: patch.taskColor,
-      taskIcon: patch.taskIcon,
-      taskType: patch.taskType,
-      result: patch.result,
-      tags: patch.tags && normalizeTags(patch.tags),
-      blockId: patch.blockId,
-    }, expectedRaw);
+    const updated = await this.withUserMutation(() =>
+      this.index.updateTask(id, {
+        status,
+        title: patch.title,
+        dueDate: patch.dueDate,
+        scheduledDate: patch.scheduledDate,
+        startDate: patch.startDate,
+        completedAt,
+        createdAt: patch.createdAt,
+        estimatedMinutes: patch.estimatedMinutes,
+        quadrant: patch.quadrant,
+        projectId: patch.projectId,
+        priority: patch.priority,
+        recurrence: patch.recurrence,
+        description: patch.description,
+        linkedNote: patch.linkedNote,
+        taskColor: patch.taskColor,
+        taskIcon: patch.taskIcon,
+        taskType: patch.taskType,
+        result: patch.result,
+        tags: patch.tags && normalizeTags(patch.tags),
+        blockId: patch.blockId,
+      }, expectedRaw),
+    );
 
     // `when done` 的完成写回：完成一条实例后当场补齐下一条。仍在既有
     // generationQueue 里串行，不是后台定时器；失败不推翻已经成功的勾选。
@@ -728,8 +987,7 @@ export class MarkdownTendRepository implements TendRepository {
   async deleteTask(id: string): Promise<void> {
     this.assertActive();
     await this.ensureWritable();
-    await this.index.removeTask(id);
-    this.emit({ entity: 'task', type: 'delete', id });
+    await this.withUserMutation(() => this.index.removeTask(id));
   }
 
   /**
@@ -742,7 +1000,9 @@ export class MarkdownTendRepository implements TendRepository {
     if (!updates.length) return [];
     this.assertActive();
     await this.ensureWritable();
-    return this.index.updateTasks(updates.map((update) => this.toLinePatch(update)));
+    return this.withUserMutation(() =>
+      this.index.updateTasks(updates.map((update) => this.toLinePatch(update))),
+    );
   }
 
   /**
@@ -767,8 +1027,9 @@ export class MarkdownTendRepository implements TendRepository {
           expectedRaw: options?.expectedRaw,
         }).patch
       : undefined;
-    const moved = await this.index.moveTask(id, targetPath, patch, options?.expectedRaw);
-    this.emit({ entity: 'task', type: 'update', id: moved.id });
+    const moved = await this.withUserMutation(() =>
+      this.index.moveTask(id, targetPath, patch, options?.expectedRaw),
+    );
     return moved;
   }
 
@@ -823,7 +1084,7 @@ export class MarkdownTendRepository implements TendRepository {
     this.assertActive();
     await this.ensureWritable();
     if (!this.index.peekUndo()) return false;
-    await this.index.undo();
+    await this.withUserMutation(() => this.index.undo());
     return true;
   }
 

@@ -1,3 +1,4 @@
+import { cancelTimer, scheduleTimer, type TimerHandle } from './yieldToMain';
 /**
  * 任务索引 + 安全写回。
  *
@@ -28,6 +29,8 @@ import type { VaultFileInfo, VaultPort, VaultUnsubscribe } from './vaultPort';
 import { isMarkdownPath, normalizePath as normalizeVaultPath } from './vaultPort';
 import { isPathInScanScope, normalizeScanRules } from './scanScope';
 import type { IndexCacheData, IndexCacheFileEntry } from './indexCache';
+import { todayLocal } from './date';
+import { createTimeSlicer } from './yieldToMain';
 
 /** 冲突原因。 */
 export type TaskConflictReason =
@@ -111,6 +114,8 @@ export interface UndoEntry {
 export interface TaskIndexChange {
   type: 'create' | 'update' | 'delete';
   taskId: string;
+  /** 批量合并时的原始变更（单条变更时不带）。 */
+  changes?: TaskIndexChange[];
 }
 
 export interface VaultIndexOptions {
@@ -143,6 +148,22 @@ export interface VaultIndexOptions {
   scanExclude?: readonly string[];
   /** 温缓存内容变脏（增量更新 / 完整扫描结束）时通知仓储落盘。 */
   onCacheDirty?: () => void;
+  /** 冷启动优先索引的路径（活动视图当日笔记 / 当前文件等）。 */
+  priorityPaths?: readonly string[];
+  /** 冷启动优先批次完成、已有只读展示快照时通知（scanComplete 仍为 false）。 */
+  onEarlySnapshot?: () => void;
+  /** 事件合批窗口（默认 160ms）与最大等待（默认 500ms），测试可注入。 */
+  eventDebounceMs?: number;
+  eventMaxWaitMs?: number;
+}
+
+/** 单次扫描的轻量计数。 */
+export interface VaultIndexScanStats {
+  parsedFiles: number;
+  reusedFiles: number;
+  failedFiles: number;
+  cacheHitFiles: number;
+  droppedOutOfScopeEvents: number;
 }
 
 /** 根据解析结果生成稳定的任务 id。 */
@@ -310,27 +331,63 @@ export class VaultIndex {
   private readonly undoLimit: number;
   private readonly onScanProgress?: () => void;
   private readonly onCacheDirty?: () => void;
+  private readonly onEarlySnapshot?: () => void;
+  private readonly eventDebounceMs: number;
+  private readonly eventMaxWaitMs: number;
   private scanInclude: string[];
   private scanExclude: string[];
+  private priorityPaths: string[];
 
-  readonly rootFolder: string;
+  rootFolder: string;
 
   private tasks = new Map<string, Task>();
   private idsByPath = new Map<string, Set<string>>();
   /** 每个文件最近一次成功索引 / 温缓存水合时的 (mtime, size) 签名。 */
   private fileStats = new Map<string, FileSignature>();
+  /** 最近一次文件清单的 O(1) 路径签名索引（避免单文件查找线性扫全库）。 */
+  private fileInfoByPath = new Map<string, FileMeta>();
   private readonly undoStack: UndoEntry[] = [];
   private readonly disposers: VaultUnsubscribe[] = [];
   /**
-   * 待重索引的文件（同一路径在一次 flush 前只排一次）。
-   *
-   * 一次落盘会同时触发 `modify` 与 metadataCache `changed`，真机上还要再算上
-   * 宿主自己的缓存延迟。每个事件都排一次全文件重索引，等于把单次写回的成本
-   * 乘上事件数；这里按路径合并，flush 时读到的已经是文件最新内容，语义不变。
+   * 待处理的增量事件。modify/create/metadata 合并到 pendingIndex，
+   * delete/rename 源路径合并到 pendingDrops；在 150–200ms 静默窗口
+   * （最长等待 500ms）内合并成一次处理。
    */
   private readonly pendingIndex = new Set<string>();
-  private flushQueued = false;
+  private readonly pendingDrops = new Set<string>();
+  private eventQuietTimer: TimerHandle | null = null;
+  private eventMaxTimer: TimerHandle | null = null;
+  private eventFlushQueued = false;
+  private eventsBufferedDuringBuild = false;
+  private activeBuilds = 0;
   private queue: Promise<void> = Promise.resolve();
+  /** 当前扫描 / 排队代次：作用域变更或卸载时自增，旧任务据此立即退出。 */
+  private lifecycleGeneration = 0;
+  private cancelBuildWaiters: Array<() => void> = [];
+  private retryTimers = new Map<string, TimerHandle>();
+  private retryAttempts = new Map<string, number>();
+  private lastScanStats = {
+    parsedFiles: 0,
+    reusedFiles: 0,
+    failedFiles: 0,
+    cacheHitFiles: 0,
+    droppedOutOfScopeEvents: 0,
+  };
+  private droppedOutOfScopeEvents = 0;
+  /**
+   * 单次同步操作内累积的变更：外部一次重索引 200 条任务只向仓储
+   * 发一条合并通知，避免订阅者被 O(N) 事件打爆。
+   */
+  private pendingChanges: TaskIndexChange[] = [];
+  private changeBatching = 0;
+  /** 版本化排序快照缓存：同一份内容只排序一次，供多个 UI / 统计共享。 */
+  private readonly sortedTaskCache: { version: number; tasks: readonly Task[] } = {
+    version: 0,
+    tasks: [],
+  };
+  private sortedCacheValid = false;
+  private snapshotVersionCounter = 0;
+  private cacheHydratedFileCount = 0;
   /**
    * 写回串行队列。
    *
@@ -379,20 +436,152 @@ export class VaultIndex {
     this.undoLimit = Math.max(1, options.undoLimit ?? 20);
     this.onScanProgress = options.onScanProgress;
     this.onCacheDirty = options.onCacheDirty;
+    this.onEarlySnapshot = options.onEarlySnapshot;
+    this.eventDebounceMs = Math.max(0, options.eventDebounceMs ?? 160);
+    this.eventMaxWaitMs = Math.max(this.eventDebounceMs, options.eventMaxWaitMs ?? 500);
     this.scanInclude = normalizeScanRules(options.scanInclude ?? []);
     this.scanExclude = normalizeScanRules(options.scanExclude ?? []);
+    this.priorityPaths = (options.priorityPaths ?? []).map((path) => normalizeVaultPath(path));
+  }
+
+  /** 更新活动视图优先路径（冷启动先索引这些文件）。 */
+  setPriorityPaths(paths: readonly string[]): void {
+    this.priorityPaths = paths.map((path) => normalizeVaultPath(path)).filter(Boolean);
   }
 
   /** 更新扫描规则。调用方（仓储设置变更）负责随后 rebuild。 */
   setScanRules(include: readonly string[], exclude: readonly string[]): void {
-    this.scanInclude = normalizeScanRules(include);
-    this.scanExclude = normalizeScanRules(exclude);
+    const nextInclude = normalizeScanRules(include);
+    const nextExclude = normalizeScanRules(exclude);
+    const changed =
+      nextInclude.join('\u0000') !== this.scanInclude.join('\u0000') ||
+      nextExclude.join('\u0000') !== this.scanExclude.join('\u0000');
+    this.scanInclude = nextInclude;
+    this.scanExclude = nextExclude;
+    this.cancelPendingWork();
     // 被新规则排除的文件不再保留签名；新纳入的文件没有签名，会在下一轮
     // build() 里重新读取。仍被包含的未变更文件继续复用。
     for (const path of [...this.fileStats.keys()]) {
       if (!this.isScanned(path)) this.fileStats.delete(path);
     }
-    this.markCacheDirty();
+    for (const path of [...this.fileInfoByPath.keys()]) {
+      if (!this.isScanned(path)) this.fileInfoByPath.delete(path);
+    }
+    if (changed) this.markCacheDirty();
+  }
+
+  /** 改根目录：取消在途扫描、清空旧快照与队列；调用方随后 rebuild。 */
+  setRootFolder(rootFolder: string): void {
+    const next = normalizeVaultPath(rootFolder || 'Tend');
+    if (next === this.rootFolder) return;
+    this.rootFolder = next;
+    this.cancelPendingWork();
+    this.tasks = new Map();
+    this.idsByPath = new Map();
+    this.fileStats = new Map();
+    this.fileInfoByPath = new Map();
+    this.baselines = new Map();
+    this.idAliases = new Map();
+    this.hasSnapshotFlag = false;
+    this.cacheDirty = false;
+    this.cacheVersionCounter += 1;
+    this.bumpSnapshotVersion();
+    this.lastScanStats = {
+      parsedFiles: 0,
+      reusedFiles: 0,
+      failedFiles: 0,
+      cacheHitFiles: 0,
+      droppedOutOfScopeEvents: this.droppedOutOfScopeEvents,
+    };
+  }
+
+  getScanStats(): VaultIndexScanStats {
+    return {
+      parsedFiles: this.lastScanStats.parsedFiles,
+      reusedFiles: this.lastScanStats.reusedFiles,
+      failedFiles: this.lastScanStats.failedFiles,
+      cacheHitFiles: this.cacheHydratedFileCount,
+      droppedOutOfScopeEvents: this.droppedOutOfScopeEvents,
+    };
+  }
+
+  private clearEventTimers(): void {
+    if (this.eventQuietTimer !== null) {
+      cancelTimer(this.eventQuietTimer);
+      this.eventQuietTimer = null;
+    }
+    if (this.eventMaxTimer !== null) {
+      cancelTimer(this.eventMaxTimer);
+      this.eventMaxTimer = null;
+    }
+    this.eventFlushQueued = false;
+  }
+
+  private clearRetryTimers(): void {
+    for (const timer of this.retryTimers.values()) cancelTimer(timer);
+    this.retryTimers.clear();
+    this.retryAttempts.clear();
+  }
+
+  /**
+   * 立即取消在途扫描 / 排队事件与重试定时器（作用域变化或卸载时调用）。
+   * 旧代次的 build 会在下一个检查点 / Promise 竞速点返回，不会写回新状态。
+   */
+  cancelPendingWork(): void {
+    this.lifecycleGeneration += 1;
+    const waiters = this.cancelBuildWaiters;
+    this.cancelBuildWaiters = [];
+    for (const resolve of waiters) resolve();
+    this.clearEventTimers();
+    this.clearRetryTimers();
+    this.pendingIndex.clear();
+    this.pendingDrops.clear();
+    this.pendingChanges = [];
+    this.changeBatching = 0;
+    this.eventsBufferedDuringBuild = false;
+    this.queue = Promise.resolve();
+  }
+
+  private isLifecycleCurrent(generation: number): boolean {
+    return !this.disposed && generation === this.lifecycleGeneration;
+  }
+
+  /** 将异步读/解析与取消信号竞速：作用域变化或卸载时立刻放行。 */
+  private raceWithCancel<T>(
+    promise: Promise<T>,
+    generation: number,
+  ): Promise<{ cancelled: true } | { cancelled: false; value: T }> {
+    if (!this.isLifecycleCurrent(generation)) {
+      void promise.catch(() => undefined);
+      return Promise.resolve({ cancelled: true });
+    }
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const remove = (): void => {
+        const index = this.cancelBuildWaiters.indexOf(cancel);
+        if (index >= 0) this.cancelBuildWaiters.splice(index, 1);
+      };
+      const cancel = (): void => {
+        if (settled) return;
+        settled = true;
+        resolve({ cancelled: true });
+      };
+      this.cancelBuildWaiters.push(cancel);
+      promise.then(
+        (value) => {
+          if (settled) return;
+          settled = true;
+          remove();
+          resolve({ cancelled: false, value });
+        },
+        (error: unknown) => {
+          if (settled) return;
+          settled = true;
+          remove();
+          reject(error instanceof Error ? error : new Error(String(error)));
+        },
+      );
+    });
   }
 
   /** 文件是否在索引范围内。 */
@@ -408,7 +597,7 @@ export class VaultIndex {
    * 首次出示 / 写回，必须等文件事件或直读成功后再建一轮。
    */
   /** 收集本轮要扫描的文件清单（快照 + 目录直列并集），每个文件带签名。 */
-  private async collectFiles(): Promise<Map<string, FileMeta>> {
+  private async collectFiles(generation = this.lifecycleGeneration): Promise<Map<string, FileMeta>> {
     // 打开库时 `vault.getMarkdownFiles()` 可能还没包含磁盘上已有的文件
     //（正式窗口漏过中文名 `每日站会.md`）。有目录直列能力时取并集，递归
     // 走完 Tend 根，保证子目录里的任务也进入这一轮建索引。
@@ -425,6 +614,7 @@ export class VaultIndex {
     if (typeof this.port.listMarkdownFilesInFolder === 'function') {
       try {
         const listed = await this.port.listMarkdownFilesInFolder(this.rootFolder);
+        if (!this.isLifecycleCurrent(generation)) return new Map();
         for (const file of listed) addFile(file);
       } catch {
         // 目录列举失败时保留快照结果；调用方仍能按已有列表工作。
@@ -436,11 +626,58 @@ export class VaultIndex {
   /** 当前磁盘文件清单与最近一次 build 的完整快照是否路径、签名都一致。 */
   async matchesCurrentFiles(): Promise<boolean> {
     const files = await this.collectFiles();
+    if (!files.size && this.fileStats.size) return false;
     if (files.size !== this.fileStats.size) return false;
     for (const [path, file] of files) {
       const stat = this.fileStats.get(path);
       if (!stat) return false;
       if (stat.mtime !== file.mtime || stat.size !== file.size) return false;
+    }
+    return true;
+  }
+
+  /** 冷启动优先级：活动视图路径 / 今日笔记 / 收件箱 / Tend 根目录优先。 */
+  private priorityFor(path: string, today: string): number {
+    if (this.priorityPaths.includes(path)) return 0;
+    if (path === `${this.rootFolder}/收件箱.md`) return 1;
+    if (path === `${this.rootFolder}/任务/${today}.md` || path.includes(today)) return 2;
+    if (path === this.rootFolder || path.startsWith(`${this.rootFolder}/`)) {
+      const rest = path.slice(this.rootFolder.length + 1);
+      return rest.includes('/') ? 4 : 3;
+    }
+    return 5;
+  }
+
+  private sortEntriesForColdStart(entries: FileMeta[]): FileMeta[] {
+    const today = todayLocal(this.now());
+    return [...entries].sort((a, b) => {
+      const diff = this.priorityFor(a.path, today) - this.priorityFor(b.path, today);
+      return diff !== 0 ? diff : a.path.localeCompare(b.path);
+    });
+  }
+
+  /** 同一文件的旧任务与 staging 新任务是否等价（用于决定是否弄脏缓存）。 */
+  private fileTasksMatchStaging(
+    path: string,
+    staging: { idsByPath: Map<string, Set<string>>; tasks: Map<string, Task> },
+  ): boolean {
+    const prevIds = this.idsByPath.get(path);
+    const nextIds = staging.idsByPath.get(path);
+    if (!prevIds || !nextIds) return !prevIds && !nextIds;
+    if (prevIds.size !== nextIds.size) return false;
+    for (const id of nextIds) {
+      const prev = this.tasks.get(id);
+      const next = staging.tasks.get(id);
+      if (!prev || !next) return false;
+      if (
+        prev.raw !== next.raw ||
+        prev.line !== next.line ||
+        prev.status !== next.status ||
+        prev.title !== next.title ||
+        prev.filePath !== next.filePath
+      ) {
+        return false;
+      }
     }
     return true;
   }
@@ -453,39 +690,116 @@ export class VaultIndex {
    * 读取完成后一次性同步换入，因此 build 期间 peekTasks() / list() 始终看到
    * 一份完整一致的旧快照或新快照，不会闪成 0。
    *
+   * 冷启动（尚无快照）时先按活动视图 / 今日 / 根目录优先级索引一小批，
+   * 立刻发布只读展示快照，再继续扫完整个库；完整扫描完成前返回值仍为 false
+   * 用于标记不完整（scanComplete 由仓储控制）。
+   *
    * 返回这一轮是否**完整**：文件清单（快照 + 递归目录直列）里的每个路径都真的
    * 读到了可信正文。为 false 时调用方不能把当前内存快照当成「整库真相」放行
    * 首次出示 / 写回，必须等文件事件或直读成功后再建一轮。
    */
   async build(): Promise<boolean> {
+    if (this.disposed) return false;
+    const generation = this.lifecycleGeneration;
+    const hadSnapshot = this.hasSnapshotFlag;
+    const coldStart = !hadSnapshot;
+    this.activeBuilds += 1;
     this.suppressEvents = true;
+    this.clearEventTimers();
+    if (this.pendingIndex.size || this.pendingDrops.size) {
+      this.eventsBufferedDuringBuild = true;
+    }
     let complete = true;
+    let changed = coldStart;
+    const parsedPaths = new Set<string>();
+    const failedPaths: string[] = [];
     const nextTasks = new Map<string, Task>();
     const nextIdsByPath = new Map<string, Set<string>>();
     const nextFileStats = new Map<string, FileSignature>();
     const nextBaselines = new Map<string, string>();
+    const nextBaselinesRef = nextBaselines;
+    const staging = {
+      tasks: nextTasks,
+      idsByPath: nextIdsByPath,
+      fileStats: nextFileStats,
+      baselines: nextBaselinesRef,
+    };
+    const slicer = createTimeSlicer({ budgetMs: 8, maxItems: 32 });
+    let earlyCommitted = false;
     try {
-      const files = await this.collectFiles();
-      // 有界并发 worker 池：并发读取 / 解析，同时限制在合理上限内，
-      // 避免一次性打满文件句柄或让大型 vault 占满主线程。
-      const entries = [...files.values()];
-      let cursor = 0;
-      const worker = async (): Promise<void> => {
-        while (cursor < entries.length) {
-          const file = entries[cursor];
-          cursor++;
-          if (!file) break;
-          const indexed = await this.indexFileIntoStaging(file, {
-            tasks: nextTasks,
-            idsByPath: nextIdsByPath,
-            fileStats: nextFileStats,
-            baselines: nextBaselines,
-          });
-          if (!indexed) complete = false;
-        }
+      const files = await this.collectFiles(generation);
+      if (!this.isLifecycleCurrent(generation)) return false;
+      const rawEntries = [...files.values()];
+      const entries = coldStart ? this.sortEntriesForColdStart(rawEntries) : rawEntries;
+
+      const commitEarlySnapshot = (): void => {
+        if (earlyCommitted || nextFileStats.size === 0) return;
+        // 冷启动早期只读快照：先让活动视图用这一小批数据画出来。
+        this.tasks = nextTasks;
+        this.idsByPath = nextIdsByPath;
+        this.fileStats = nextFileStats;
+        this.baselines = nextBaselinesRef;
+        this.hasSnapshotFlag = true;
+        this.bumpSnapshotVersion();
+        earlyCommitted = true;
+        this.onEarlySnapshot?.();
       };
-      const workers = Math.min(BUILD_CONCURRENCY, entries.length);
-      await Promise.all(Array.from({ length: workers }, () => worker()));
+
+      const runEntries = async (list: FileMeta[], trackChange: boolean): Promise<void> => {
+        let cursor = 0;
+        const worker = async (): Promise<void> => {
+          while (cursor < list.length) {
+            if (!this.isLifecycleCurrent(generation)) return;
+            const file = list[cursor];
+            cursor++;
+            if (!file) break;
+            const outcome = await this.indexFileIntoStaging(file, staging, generation);
+            if (!this.isLifecycleCurrent(generation)) return;
+            if (outcome === 'failed') {
+              complete = false;
+              failedPaths.push(file.path);
+            } else if (outcome === 'parsed') {
+              parsedPaths.add(file.path);
+              if (trackChange) {
+                const prevStat = this.fileStats.get(file.path);
+                if (!prevStat || prevStat.mtime !== file.mtime || prevStat.size !== file.size) {
+                  changed = true;
+                } else if (!this.fileTasksMatchStaging(file.path, staging)) {
+                  changed = true;
+                }
+              }
+            }
+            await slicer.maybeYield(1);
+          }
+        };
+        const workers = Math.min(BUILD_CONCURRENCY, list.length);
+        await Promise.all(Array.from({ length: workers }, () => worker()));
+      };
+
+      if (coldStart && entries.length > 0) {
+        // 先单独索引最高优先级文件（活动视图 / 今日 / 根目录）并立刻发布
+        // 早期只读快照，不等其它文件（包括可能很慢的无关文件）。
+        await runEntries([entries[0]], false);
+        if (!this.isLifecycleCurrent(generation)) return false;
+        commitEarlySnapshot();
+        if (entries.length > 1) await runEntries(entries.slice(1), true);
+        if (!this.isLifecycleCurrent(generation)) return false;
+        commitEarlySnapshot();
+      } else {
+        await runEntries(entries, true);
+      }
+      if (!this.isLifecycleCurrent(generation)) return false;
+      if (!earlyCommitted && coldStart) changed = true;
+
+      // 检查文件集合是否少了条目（删除 / 规则变化）→ 缓存必须更新。
+      if (this.fileStats.size || this.idsByPath.size) {
+        for (const path of this.fileStats.keys()) {
+          if (!nextFileStats.has(path)) {
+            changed = true;
+            break;
+          }
+        }
+      }
 
       // 保留仍指向现存任务的旧 id 别名（供视图手里的旧任务快照写回）。
       const nextIdAliases = new Map<string, string>();
@@ -493,19 +807,51 @@ export class VaultIndex {
         if (nextTasks.has(target)) nextIdAliases.set(alias, target);
       }
 
+      // 旧任务集合里有新集合没有的 id（删文件 / 规则排除）也必须视为变化。
+      if (!changed) {
+        if (this.tasks.size !== nextTasks.size) {
+          changed = true;
+        } else {
+          for (const id of nextTasks.keys()) {
+            if (!this.tasks.has(id)) {
+              changed = true;
+              break;
+            }
+          }
+        }
+      }
       // 原子换入：同一个同步块里替换全部引用，外部不会看到半成品。
       this.tasks = nextTasks;
       this.idsByPath = nextIdsByPath;
       this.fileStats = nextFileStats;
       this.idAliases = nextIdAliases;
-      this.baselines = nextBaselines;
+      this.baselines = nextBaselinesRef;
       this.hasSnapshotFlag = true;
-      if (complete) this.markCacheDirty();
+      if (changed || earlyCommitted || coldStart) {
+        this.bumpSnapshotVersion();
+      }
+      this.fileInfoByPath = new Map(files);
+      this.lastScanStats = {
+        parsedFiles: parsedPaths.size,
+        reusedFiles: Math.max(0, entries.length - parsedPaths.size - failedPaths.length),
+        failedFiles: failedPaths.length,
+        cacheHitFiles: this.cacheHydratedFileCount,
+        droppedOutOfScopeEvents: this.droppedOutOfScopeEvents,
+      };
+      if (complete && changed) this.markCacheDirty();
     } finally {
-      this.suppressEvents = false;
-      this.onScanProgress?.();
+      this.activeBuilds = Math.max(0, this.activeBuilds - 1);
+      this.suppressEvents = this.activeBuilds > 0;
+      if (this.isLifecycleCurrent(generation)) {
+        this.onScanProgress?.();
+        if (this.activeBuilds === 0 && this.eventsBufferedDuringBuild) {
+          this.eventsBufferedDuringBuild = false;
+          await this.startEventFlush();
+        }
+        for (const path of failedPaths) this.scheduleFileRetry(path);
+      }
     }
-    return complete;
+    return complete && this.isLifecycleCurrent(generation);
   }
 
   private async indexFileIntoStaging(
@@ -516,7 +862,8 @@ export class VaultIndex {
       fileStats: Map<string, FileSignature>;
       baselines: Map<string, string>;
     },
-  ): Promise<boolean> {
+    generation = this.lifecycleGeneration,
+  ): Promise<'parsed' | 'reused' | 'failed'> {
     const path = file.path;
     const prevStat = this.fileStats.get(path);
     const prevIds = this.idsByPath.get(path);
@@ -538,41 +885,61 @@ export class VaultIndex {
       }
       staging.idsByPath.set(path, ids);
       staging.fileStats.set(path, { mtime: prevStat.mtime, size: prevStat.size });
-      return true;
+      return 'reused';
     }
 
-    const read = await this.readForIndex(path, file);
-    if (!read) {
-      // 暂时读不到：保留旧任务用于展示，但不记录签名，下一轮必须重新读取。
-      if (prevIds) {
-        const ids = new Set<string>();
-        for (const id of prevIds) {
-          const task = this.tasks.get(id);
-          if (!task) continue;
-          staging.tasks.set(id, task);
-          staging.baselines.set(id, this.baselines.get(id) ?? task.raw);
-          ids.add(id);
-        }
-        staging.idsByPath.set(path, ids);
+    try {
+      const raced = await this.raceWithCancel(this.readForIndex(path, file), generation);
+      if (raced.cancelled) return 'failed';
+      const read = raced.value;
+      if (!read) {
+        this.preservePreviousFileTasks(path, staging);
+        return 'failed';
       }
-      return false;
-    }
 
-    const next = this.parseTasksFromContent(path, read.content, read.mtime);
+      const next = this.parseTasksFromContent(path, read.content, read.mtime);
+      const ids = new Set<string>();
+      for (const [id, task] of next) {
+        staging.tasks.set(id, task);
+        staging.baselines.set(
+          id,
+          this.tasks.has(id) && this.baselines.has(id)
+            ? (this.baselines.get(id) ?? task.raw)
+            : task.raw,
+        );
+        ids.add(id);
+      }
+      staging.idsByPath.set(path, ids);
+      staging.fileStats.set(path, { mtime: read.mtime, size: read.size });
+      this.fileInfoByPath.set(path, { path, mtime: read.mtime, size: read.size });
+      return 'parsed';
+    } catch {
+      // 单文件读取 / 解析失败不能拖垮整轮扫描：保留旧任务展示，
+      // 不写签名，本轮返回不完整，由重试 / 文件事件补齐。
+      this.preservePreviousFileTasks(path, staging);
+      return 'failed';
+    }
+  }
+
+  private preservePreviousFileTasks(
+    path: string,
+    staging: {
+      tasks: Map<string, Task>;
+      idsByPath: Map<string, Set<string>>;
+      baselines: Map<string, string>;
+    },
+  ): void {
+    const prevIds = this.idsByPath.get(path);
+    if (!prevIds) return;
     const ids = new Set<string>();
-    for (const [id, task] of next) {
+    for (const id of prevIds) {
+      const task = this.tasks.get(id);
+      if (!task) continue;
       staging.tasks.set(id, task);
-      staging.baselines.set(
-        id,
-        this.tasks.has(id) && this.baselines.has(id)
-          ? (this.baselines.get(id) ?? task.raw)
-          : task.raw,
-      );
+      staging.baselines.set(id, this.baselines.get(id) ?? task.raw);
       ids.add(id);
     }
     staging.idsByPath.set(path, ids);
-    staging.fileStats.set(path, { mtime: read.mtime, size: read.size });
-    return true;
   }
 
   private parseTasksFromContent(path: string, content: string, mtime: number): Map<string, Task> {
@@ -609,33 +976,113 @@ export class VaultIndex {
     if (this.disposed || this.disposers.length) return;
     this.disposers.push(
       this.port.onFileEvent((event, path, oldPath) => {
-        if (!isMarkdownPath(path) && !(oldPath && isMarkdownPath(oldPath))) return;
+        if (this.disposed) return;
+        if (event === 'rename' && oldPath) {
+          const oldRelevant = isMarkdownPath(oldPath) && this.isScanned(oldPath);
+          const newRelevant = isMarkdownPath(path) && this.isScanned(path);
+          if (!oldRelevant && !newRelevant) {
+            this.droppedOutOfScopeEvents += 1;
+            return;
+          }
+          if (oldRelevant) {
+            this.pendingIndex.delete(oldPath);
+            this.pendingDrops.add(oldPath);
+          }
+          if (newRelevant) {
+            this.pendingDrops.delete(path);
+            this.pendingIndex.add(path);
+          } else {
+            this.pendingIndex.delete(path);
+          }
+          this.scheduleEventFlush();
+          return;
+        }
+        if (!isMarkdownPath(path) || !this.isScanned(path)) {
+          this.droppedOutOfScopeEvents += 1;
+          return;
+        }
         if (event === 'delete') {
           this.pendingIndex.delete(path);
-          this.schedule(async () => this.dropFile(path));
-          return;
+          this.pendingDrops.add(path);
+        } else {
+          this.pendingDrops.delete(path);
+          this.pendingIndex.add(path);
         }
-        if (event === 'rename' && oldPath) {
-          this.pendingIndex.delete(oldPath);
-          this.pendingIndex.delete(path);
-          this.schedule(() => this.renameFile(oldPath, path));
-          return;
-        }
-        this.scheduleIndex(path);
+        this.scheduleEventFlush();
       }),
     );
     this.disposers.push(
       this.port.onMetadataChange((change) => {
-        if (!isMarkdownPath(change.path)) return;
-        this.scheduleIndex(change.path);
+        if (this.disposed) return;
+        if (!isMarkdownPath(change.path) || !this.isScanned(change.path)) {
+          this.droppedOutOfScopeEvents += 1;
+          return;
+        }
+        this.pendingDrops.delete(change.path);
+        this.pendingIndex.add(change.path);
+        this.scheduleEventFlush();
       }),
     );
   }
 
   dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
+    this.cancelPendingWork();
     this.pendingIndex.clear();
-    for (const off of this.disposers.splice(0)) off();
+    this.pendingDrops.clear();
+    for (const off of this.disposers.splice(0)) {
+      try {
+        off();
+      } catch {
+        // 卸载时取消订阅可能已失效，忽略。
+      }
+    }
+  }
+
+  /** 立即让出事件处理（测试 / 读后写）；受活跃 build 保护不会并发重入。 */
+  private scheduleEventFlush(): void {
+    if (this.disposed) return;
+    if (this.activeBuilds > 0) {
+      this.eventsBufferedDuringBuild = true;
+      return;
+    }
+    if (this.eventQuietTimer !== null) cancelTimer(this.eventQuietTimer);
+    this.eventQuietTimer = scheduleTimer(() => {
+      void this.startEventFlush();
+    }, this.eventDebounceMs);
+    if (this.eventMaxTimer === null) {
+      this.eventMaxTimer = scheduleTimer(() => {
+        void this.startEventFlush();
+      }, this.eventMaxWaitMs);
+    }
+    this.eventFlushQueued = true;
+  }
+
+  private startEventFlush(): Promise<void> {
+    this.clearEventTimers();
+    if (this.disposed) return Promise.resolve();
+    if (this.activeBuilds > 0) {
+      this.eventsBufferedDuringBuild = true;
+      return Promise.resolve();
+    }
+    const drops = [...this.pendingDrops];
+    const indexes = [...this.pendingIndex];
+    this.pendingDrops.clear();
+    this.pendingIndex.clear();
+    if (!drops.length && !indexes.length) return Promise.resolve();
+    const generation = this.lifecycleGeneration;
+    return this.schedule(async () => {
+      if (!this.isLifecycleCurrent(generation)) return;
+      for (const path of drops) {
+        if (!this.isLifecycleCurrent(generation)) return;
+        this.dropFile(path);
+      }
+      for (const path of indexes) {
+        if (!this.isLifecycleCurrent(generation)) return;
+        await this.indexFile(path);
+      }
+    });
   }
 
   /**
@@ -678,9 +1125,37 @@ export class VaultIndex {
     return this.hasSnapshotFlag;
   }
 
+  /** 当前快照版本号：任何任务内容 / 集合变化时自增。 */
+  get snapshotVersion(): number {
+    return this.snapshotVersionCounter;
+  }
+
+  private bumpSnapshotVersion(): void {
+    this.sortedCacheValid = false;
+    this.snapshotVersionCounter += 1;
+  }
+
   /** 同步快照：有快照时返回当前任务列表，否则返回 null。 */
   peekTasks(): Task[] | null {
     return this.hasSnapshotFlag ? this.list() : null;
+  }
+
+  /** 同步只读排序快照（同一版本共享同一数组，供统计 / 汇总 / 视图复用）。 */
+  getTaskSnapshot(): { version: number; tasks: readonly Task[] } | null {
+    if (!this.hasSnapshotFlag) return null;
+    return { version: this.snapshotVersionCounter, tasks: this.getSortedTasksReadonly() };
+  }
+
+  private getSortedTasksReadonly(): readonly Task[] {
+    if (!this.sortedCacheValid) {
+      const sorted = [...this.tasks.values()].sort(
+        (a, b) => a.filePath.localeCompare(b.filePath) || a.line - b.line,
+      );
+      this.sortedTaskCache.version = this.snapshotVersionCounter;
+      this.sortedTaskCache.tasks = Object.freeze(sorted);
+      this.sortedCacheValid = true;
+    }
+    return this.sortedTaskCache.tasks;
   }
 
   /** 温缓存是否还有未落盘的变更。 */
@@ -707,11 +1182,13 @@ export class VaultIndex {
    * 用温缓存数据水合内存快照：只建立展示用的任务 / 签名映射，不读取文件。
    * 是否完整扫描仍由调用方（仓储）单独用 `scanComplete` 控制。
    */
-  hydrateFromCache(data: IndexCacheData): void {
+  hydrateFromCache(data: IndexCacheData): number {
     const nextTasks = new Map<string, Task>();
     const nextIdsByPath = new Map<string, Set<string>>();
     const nextFileStats = new Map<string, FileSignature>();
     const nextBaselines = new Map<string, string>();
+    const nextFileInfo = new Map<string, FileMeta>();
+    let hydrated = 0;
     for (const [rawPath, entry] of Object.entries(data.files)) {
       const path = normalizeVaultPath(rawPath);
       if (path !== rawPath || !isMarkdownPath(path) || !this.isScanned(path)) continue;
@@ -723,41 +1200,69 @@ export class VaultIndex {
       }
       nextIdsByPath.set(path, ids);
       nextFileStats.set(path, { mtime: entry.mtime, size: entry.size });
+      nextFileInfo.set(path, { path, mtime: entry.mtime, size: entry.size });
+      hydrated += 1;
     }
     this.tasks = nextTasks;
     this.idsByPath = nextIdsByPath;
     this.fileStats = nextFileStats;
+    this.fileInfoByPath = nextFileInfo;
     this.baselines = nextBaselines;
     this.idAliases = new Map();
     this.hasSnapshotFlag = true;
+    this.cacheHydratedFileCount = hydrated;
+    this.lastScanStats = {
+      parsedFiles: 0,
+      reusedFiles: 0,
+      failedFiles: 0,
+      cacheHitFiles: hydrated,
+      droppedOutOfScopeEvents: this.droppedOutOfScopeEvents,
+    };
+    this.bumpSnapshotVersion();
+    return hydrated;
+  }
+
+  private buildCacheEntryFile(
+    path: string,
+    files: Record<string, IndexCacheFileEntry>,
+  ): void {
+    const stat = this.fileStats.get(path);
+    if (!stat) return;
+    const ids = this.idsByPath.get(path);
+    const tasks: Task[] = [];
+    if (ids) {
+      for (const id of ids) {
+        const task = this.tasks.get(id);
+        if (task) tasks.push(task);
+      }
+      tasks.sort((a, b) => a.line - b.line);
+    }
+    files[path] = { mtime: stat.mtime, size: stat.size, tasks };
   }
 
   /** 导出当前内存索引的温缓存快照（只包含最近一次成功索引的文件签名）。 */
   cacheSnapshot(): Record<string, IndexCacheFileEntry> {
     const files: Record<string, IndexCacheFileEntry> = {};
     const paths = [...this.fileStats.keys()].sort((a, b) => a.localeCompare(b));
+    for (const path of paths) this.buildCacheEntryFile(path, files);
+    return files;
+  }
+
+  /** 异步快照：大库按时间片让出主线程，输出与 {@link cacheSnapshot} 一致。 */
+  async cacheSnapshotAsync(): Promise<Record<string, IndexCacheFileEntry>> {
+    const files: Record<string, IndexCacheFileEntry> = {};
+    const paths = [...this.fileStats.keys()].sort((a, b) => a.localeCompare(b));
+    const slicer = createTimeSlicer({ budgetMs: 8, maxItems: 32 });
     for (const path of paths) {
-      const stat = this.fileStats.get(path);
-      if (!stat) continue;
-      const ids = this.idsByPath.get(path);
-      const tasks: Task[] = [];
-      if (ids) {
-        for (const id of ids) {
-          const task = this.tasks.get(id);
-          if (task) tasks.push(task);
-        }
-        tasks.sort((a, b) => a.line - b.line);
-      }
-      files[path] = { mtime: stat.mtime, size: stat.size, tasks };
+      this.buildCacheEntryFile(path, files);
+      await slicer.maybeYield();
     }
     return files;
   }
 
-  /** 列出当前索引中的任务（按路径、行号排序）。 */
+  /** 列出当前索引中的任务（按路径、行号排序；复用版本化排序缓存）。 */
   list(): Task[] {
-    const tasks = [...this.tasks.values()].sort(
-      (a, b) => a.filePath.localeCompare(b.filePath) || a.line - b.line,
-    );
+    const tasks = [...this.getSortedTasksReadonly()];
     for (const task of tasks) this.rememberBaseline(task);
     return tasks;
   }
@@ -785,41 +1290,67 @@ export class VaultIndex {
 
   // ---- 索引维护 ----
 
-  private schedule(work: () => Promise<void>): void {
-    if (this.disposed) return;
-    this.queue = this.queue.then(work).catch((error) => {
+  private schedule(work: () => Promise<void>): Promise<void> {
+    if (this.disposed) return Promise.resolve();
+    const run = this.queue.then(work).catch((error) => {
       console.error('Tend: 任务索引更新失败', error);
     });
+    this.queue = run;
+    return run;
   }
 
-  /**
-   * 登记一次「这个文件需要重索引」，合并同一路径的多次事件。
-   *
-   * 入队时再真正 flush：一个 tick 里连续到来的 modify + metadata changed
-   * 只会产生一次读盘/重扫，而不是两次；也不会漏掉最后一次事件，
-   * 因为 flush 读的是当时磁盘上的最新内容。
-   */
-  private scheduleIndex(path: string): void {
-    if (this.disposed) return;
-    this.pendingIndex.add(path);
-    if (this.flushQueued) return;
-    this.flushQueued = true;
-    this.schedule(async () => {
-      this.flushQueued = false;
-      if (this.disposed) return;
-      const paths = [...this.pendingIndex];
-      this.pendingIndex.clear();
-      for (const pending of paths) await this.indexFile(pending);
-    });
+  private queueChange(change: TaskIndexChange): void {
+    if (this.suppressEvents) return;
+    this.pendingChanges.push(change);
+    if (this.changeBatching === 0) this.flushChanges();
+  }
+
+  private flushChanges(): void {
+    if (!this.pendingChanges.length) return;
+    const changes = this.pendingChanges;
+    this.pendingChanges = [];
+    if (changes.length === 1) {
+      this.onChange?.(changes[0]);
+      return;
+    }
+    this.onChange?.({ type: 'update', taskId: changes[0].taskId, changes });
+  }
+
+  private async withAsyncChangeBatch<T>(work: () => Promise<T>): Promise<T> {
+    this.changeBatching += 1;
+    try {
+      return await work();
+    } finally {
+      this.changeBatching -= 1;
+      if (this.changeBatching === 0) this.flushChanges();
+    }
   }
 
   /** 等待当前排队中的索引任务全部跑完（测试与读后写用）。 */
   async idle(): Promise<void> {
-    await this.queue;
+    for (let round = 0; round < 8; round += 1) {
+      if (this.activeBuilds > 0) break;
+      if (this.eventFlushQueued || this.pendingIndex.size || this.pendingDrops.size) {
+        this.clearEventTimers();
+        this.eventFlushQueued = false;
+        void this.startEventFlush();
+      }
+      const current = this.queue;
+      await current;
+      if (
+        current === this.queue &&
+        !this.eventFlushQueued &&
+        !this.pendingIndex.size &&
+        !this.pendingDrops.size
+      ) {
+        break;
+      }
+    }
   }
 
+  /** O(1) 文件签名查询：优先用最近一次清单映射，绝不线性扫全库。 */
   private fileInfo(path: string): FileSignature {
-    const found = this.port.listMarkdownFiles().find((file) => file.path === path);
+    const found = this.fileInfoByPath.get(path);
     return {
       mtime: found?.mtime ?? 0,
       size: normalizeSize(found?.size),
@@ -829,6 +1360,57 @@ export class VaultIndex {
   /** 单文件增量更新（watch / 写回刷新）回退用；全量 build 走收集好的元数据。 */
   private fileMtime(path: string): number {
     return this.fileInfo(path).mtime;
+  }
+
+  /** 事件重索引前获取单文件最新签名；端口不支持 O(1) stat 时返回 null。 */
+  private async resolveFileSignature(
+    path: string,
+  ): Promise<{ mtime: number; size: number } | null> {
+    if (typeof this.port.statFile === 'function') {
+      try {
+        const stat = await this.port.statFile(path);
+        if (stat) return { mtime: stat.mtime, size: normalizeSize(stat.size) };
+      } catch {
+        // 继续尝试 statDisk。
+      }
+    }
+    if (typeof this.port.statDisk === 'function') {
+      try {
+        const stat = await this.port.statDisk(path);
+        if (stat) return { mtime: stat.mtime, size: normalizeSize(stat.size) };
+      } catch {
+        // 文件不存在 / 不可读；不跳过读取。
+      }
+    }
+    return null;
+  }
+
+  private resetRetry(path: string): void {
+    const timer = this.retryTimers.get(path);
+    if (timer) cancelTimer(timer);
+    this.retryTimers.delete(path);
+    this.retryAttempts.delete(path);
+  }
+
+  /** 单文件失败的有界重试：最多 3 次，100/200/400ms 指数退避。 */
+  private scheduleFileRetry(path: string): void {
+    if (this.disposed || !this.isScanned(path)) return;
+    if (this.retryTimers.has(path)) return;
+    const attempts = this.retryAttempts.get(path) ?? 0;
+    if (attempts >= 3) return;
+    const generation = this.lifecycleGeneration;
+    const delay = 100 * 2 ** attempts;
+    const timer = scheduleTimer(() => {
+      this.retryTimers.delete(path);
+      if (!this.isLifecycleCurrent(generation)) return;
+      this.retryAttempts.set(path, attempts + 1);
+      void this.schedule(async () => {
+        if (!this.isLifecycleCurrent(generation)) return;
+        const ok = await this.indexFile(path);
+        if (ok) this.resetRetry(path);
+      });
+    }, delay);
+    this.retryTimers.set(path, timer);
   }
 
   /**
@@ -847,15 +1429,57 @@ export class VaultIndex {
       this.onScanProgress?.();
       return true;
     }
+    this.changeBatching += 1;
     try {
-      const read = await this.readForIndex(path, meta);
-      if (!read) return false;
-      const next = this.parseTasksFromContent(path, read.content, read.mtime);
-      this.replaceFileTasks(path, next);
-      this.fileStats.set(path, { mtime: read.mtime, size: read.size });
-      this.markCacheDirty();
+      let signature: { mtime: number; size: number } | null = meta
+        ? { mtime: meta.mtime, size: meta.size }
+        : await this.resolveFileSignature(path);
+      if (!meta && signature) {
+        const prev = this.fileStats.get(path);
+        const usable = Boolean(prev && (prev.mtime > 0 || prev.size > 0));
+        if (
+          usable &&
+          prev &&
+          prev.mtime === signature.mtime &&
+          prev.size === signature.size &&
+          this.idsByPath.has(path)
+        ) {
+          // 签名未变：跳过读盘（早启动时 0/0 占位签名不走这里，保留空读直读兜底）。
+          this.resetRetry(path);
+          this.fileInfoByPath.set(path, { path, mtime: signature.mtime, size: signature.size });
+          return true;
+        }
+      }
+      if (!signature) signature = { mtime: 0, size: 0 };
+      const fileMeta: FileMeta = { path, ...signature };
+      const read = await this.raceWithCancel(
+        this.readForIndex(path, fileMeta),
+        this.lifecycleGeneration,
+      );
+      if (read.cancelled) return false;
+      const value = read.value;
+      if (!value) {
+        this.scheduleFileRetry(path);
+        return false;
+      }
+      const next = this.parseTasksFromContent(path, value.content, value.mtime);
+      const prevStat = this.fileStats.get(path);
+      const tasksChanged = this.replaceFileTasks(path, next);
+      const statChanged =
+        !prevStat ||
+        prevStat.mtime !== value.mtime ||
+        prevStat.size !== value.size;
+      this.fileStats.set(path, { mtime: value.mtime, size: value.size });
+      this.fileInfoByPath.set(path, { path, mtime: value.mtime, size: value.size });
+      if (tasksChanged || statChanged) this.markCacheDirty();
+      this.resetRetry(path);
       return true;
+    } catch {
+      this.scheduleFileRetry(path);
+      return false;
     } finally {
+      this.changeBatching = Math.max(0, this.changeBatching - 1);
+      if (this.changeBatching === 0) this.flushChanges();
       this.onScanProgress?.();
     }
   }
@@ -935,10 +1559,10 @@ export class VaultIndex {
    * 若把它算作变化，等于又回到「一次写回广播全文件」，而 `updatedAt` 目前
    * 没有渲染消费者。真正被改的那一条由 `updateTask` / `removeTask` 自己发事件。
    */
-  private replaceFileTasks(path: string, next: Map<string, Task>): void {
+  private replaceFileTasks(path: string, next: Map<string, Task>): boolean {
     const previousIds = this.idsByPath.get(path) ?? new Set<string>();
-    const emit = !this.suppressEvents;
     const ids = new Set<string>();
+    let changed = false;
     for (const [id, task] of next) {
       const previous = this.tasks.get(id);
       this.tasks.set(id, task);
@@ -946,50 +1570,55 @@ export class VaultIndex {
       // 用户操作时手里的原文（否则 B4 的 content-changed 会被稀释成成功）。
       if (!previous) this.rememberBaseline(task);
       ids.add(id);
-      if (!emit) continue;
       if (!previous) {
-        this.onChange?.({ type: 'create', taskId: id });
+        changed = true;
+        this.queueChange({ type: 'create', taskId: id });
       } else if (
         previous.raw !== task.raw ||
         previous.line !== task.line ||
         previous.status !== task.status
       ) {
-        this.onChange?.({ type: 'update', taskId: id });
+        changed = true;
+        this.queueChange({ type: 'update', taskId: id });
       }
     }
     for (const id of previousIds) {
       if (ids.has(id)) continue;
       this.tasks.delete(id);
       this.baselines.delete(id);
-      if (emit) this.onChange?.({ type: 'delete', taskId: id });
+      changed = true;
+      this.queueChange({ type: 'delete', taskId: id });
     }
     this.idsByPath.set(path, ids);
+    if (changed) this.bumpSnapshotVersion();
+    return changed;
   }
 
   private dropFile(path: string): void {
     const ids = this.idsByPath.get(path);
     const hadStat = this.fileStats.has(path);
+    let removed = false;
     if (ids) {
       for (const id of ids) {
         this.tasks.delete(id);
         this.baselines.delete(id);
-        this.onChange?.({ type: 'delete', taskId: id });
+        removed = true;
+        this.queueChange({ type: 'delete', taskId: id });
       }
     }
     this.idsByPath.delete(path);
     this.fileStats.delete(path);
+    this.fileInfoByPath.delete(path);
+    if (removed) this.bumpSnapshotVersion();
     if (ids || hadStat) this.markCacheDirty();
-  }
-
-  private async renameFile(oldPath: string, newPath: string): Promise<void> {
-    this.dropFile(oldPath);
-    await this.indexFile(newPath);
   }
 
   /** 供 repository 在写入前后调用。 */
   async reindexFile(path: string): Promise<void> {
-    await this.indexFile(path);
-    this.onChange?.({ type: 'update', taskId: path });
+    await this.withAsyncChangeBatch(async () => {
+      await this.indexFile(path);
+      this.queueChange({ type: 'update', taskId: path });
+    });
   }
 
   // ---- 写回 ----
@@ -1051,7 +1680,9 @@ export class VaultIndex {
    * 索引记录的「上一次交给调用方的原文」，仍不是刚被外部事件刷新的 raw。
    */
   async updateTask(id: string, patch: TaskLinePatch, expectedRaw?: string): Promise<Task> {
-    return this.enqueueWrite(() => this.applyUpdateTask(id, patch, expectedRaw));
+    return this.enqueueWrite(() =>
+      this.withAsyncChangeBatch(() => this.applyUpdateTask(id, patch, expectedRaw)),
+    );
   }
 
   /**
@@ -1069,7 +1700,9 @@ export class VaultIndex {
     updates: ReadonlyArray<{ id: string; patch: TaskLinePatch; expectedRaw?: string }>,
   ): Promise<Task[]> {
     if (!updates.length) return [];
-    return this.enqueueWrite(() => this.applyUpdateTasks(updates));
+    return this.enqueueWrite(() =>
+      this.withAsyncChangeBatch(() => this.applyUpdateTasks(updates)),
+    );
   }
 
   private async applyUpdateTasks(
@@ -1154,7 +1787,7 @@ export class VaultIndex {
         at: this.now().getTime(),
         steps,
       });
-      for (const task of refreshed) this.onChange?.({ type: 'update', taskId: task.id });
+      for (const task of refreshed) this.queueChange({ type: 'update', taskId: task.id });
     }
     return refreshed;
   }
@@ -1175,7 +1808,9 @@ export class VaultIndex {
     patch?: TaskLinePatch,
     expectedRaw?: string,
   ): Promise<Task> {
-    return this.enqueueWrite(() => this.applyMoveTask(id, targetPath, patch, expectedRaw));
+    return this.enqueueWrite(() =>
+      this.withAsyncChangeBatch(() => this.applyMoveTask(id, targetPath, patch, expectedRaw)),
+    );
   }
 
   private async applyMoveTask(
@@ -1242,6 +1877,7 @@ export class VaultIndex {
       if (!this.idsByPath.has(target)) this.idsByPath.set(target, new Set());
       this.idsByPath.get(target)!.add(moved.id);
     }
+    this.bumpSnapshotVersion();
     this.markCacheDirty();
 
     this.pushUndo({
@@ -1259,10 +1895,12 @@ export class VaultIndex {
       },
     });
 
-    this.onChange?.({ type: 'delete', taskId: id });
-    if (this.isScanned(target)) this.onChange?.({ type: 'create', taskId: moved.id });
+    this.queueChange({ type: 'delete', taskId: id });
+    if (this.isScanned(target)) this.queueChange({ type: 'create', taskId: moved.id });
     return moved;
   }
+
+
 
   private async applyUpdateTask(
     id: string,
@@ -1305,13 +1943,15 @@ export class VaultIndex {
 
     const refreshed = this.refreshTaskAfterWrite(task, located.line, nextLine);
     this.rememberBaseline(refreshed);
-    this.onChange?.({ type: 'update', taskId: refreshed.id });
+    this.queueChange({ type: 'update', taskId: refreshed.id });
     return refreshed;
   }
 
   /** 删除任务行（只删这一行，不碰文件其它内容）。 */
   async removeTask(id: string, expectedRaw?: string): Promise<void> {
-    return this.enqueueWrite(() => this.applyRemoveTask(id, expectedRaw));
+    return this.enqueueWrite(() =>
+      this.withAsyncChangeBatch(() => this.applyRemoveTask(id, expectedRaw)),
+    );
   }
 
   private async applyRemoveTask(id: string, expectedRaw?: string): Promise<void> {
@@ -1338,7 +1978,7 @@ export class VaultIndex {
     this.idsByPath.get(task.filePath)?.delete(task.id);
     this.shiftTasksAfterLineRemoval(task.filePath, located.line);
     this.markCacheDirty();
-    this.onChange?.({ type: 'delete', taskId: id });
+    this.queueChange({ type: 'delete', taskId: id });
   }
 
   /**
@@ -1371,14 +2011,16 @@ export class VaultIndex {
         this.idAliases.set(oldId, nextId);
       }
     }
+    if (affected.length) this.bumpSnapshotVersion();
     this.markCacheDirty();
   }
 
   /** 追加一行任务到指定文件（文件不存在时创建）。 */
   async appendTask(filePath: string, line: string): Promise<Task> {
     if (!isTaskLine(line)) throw new Error('不是合法的任务行');
-    return this.enqueueWrite(async () => {
-      let content = '';
+    return this.enqueueWrite(() =>
+      this.withAsyncChangeBatch(async () => {
+        let content = '';
       if (this.port.exists(filePath)) content = await this.port.read(filePath);
       const nextContent = appendLine(content, line);
       await this.port.write(filePath, nextContent);
@@ -1399,11 +2041,13 @@ export class VaultIndex {
         this.rememberBaseline(task);
         if (!this.idsByPath.has(filePath)) this.idsByPath.set(filePath, new Set());
         this.idsByPath.get(filePath)?.add(task.id);
-        this.onChange?.({ type: 'create', taskId: task.id });
+        this.bumpSnapshotVersion();
+        this.queueChange({ type: 'create', taskId: task.id });
       }
       this.markCacheDirty();
       return task;
-    });
+      }),
+    );
   }
 
   private refreshTaskAfterWrite(previous: Task, line: number, raw: string): Task {
@@ -1423,12 +2067,14 @@ export class VaultIndex {
           if (targetId === previous.id) this.idAliases.set(alias, next.id);
         }
         this.idAliases.set(previous.id, next.id);
-        this.onChange?.({ type: 'update', taskId: next.id });
+        this.queueChange({ type: 'update', taskId: next.id });
       }
+      this.bumpSnapshotVersion();
       this.markCacheDirty();
       return next;
     }
     this.tasks.set(previous.id, { ...next, id: previous.id });
+    this.bumpSnapshotVersion();
     this.markCacheDirty();
     return this.tasks.get(previous.id)!;
   }
@@ -1453,7 +2099,9 @@ export class VaultIndex {
    * 撤销最近一次写回。若文件当前行与撤销记录不符（又被改过）则拒绝，保持栈不变。
    */
   async undo(): Promise<UndoEntry> {
-    return this.enqueueWrite(() => this.applyUndo());
+    return this.enqueueWrite(() =>
+      this.withAsyncChangeBatch(() => this.applyUndo()),
+    );
   }
 
   private async applyUndo(): Promise<UndoEntry> {

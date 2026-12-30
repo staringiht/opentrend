@@ -24,6 +24,7 @@ import {
 } from '../model/attention';
 import { todayLocal } from '../storage/date';
 import type { TendClock } from './clock';
+import { subscribeRepositoryRefresh } from './refreshThrottle';
 
 export interface AttentionBannerOptions {
   /** 横幅挂载点（主视图内容区，插在最前面）。 */
@@ -339,7 +340,9 @@ export function mountAttentionBanner(options: AttentionBannerOptions): Attention
         }
       }
       const inboxPath = repository.getInboxPath?.() ?? '';
-      const tasks = await repository.listTasks();
+      const snapshot =
+        typeof repository.getTaskSnapshot === 'function' ? repository.getTaskSnapshot() : null;
+      const tasks = snapshot ? [...snapshot.tasks] : await repository.listTasks();
       if (disposed) return;
       digest = buildVaultDigest(tasks, todayLocal(currentNow()), inboxPath);
       lastToday = todayLocal(currentNow());
@@ -381,12 +384,7 @@ export function mountAttentionBanner(options: AttentionBannerOptions): Attention
   };
 
   // 仓库每次真实变化都重算：metadata 补全、外部编辑、安排面板写回都会走到这里。
-  const unsubscribeRepository =
-    typeof repository.onChange === 'function'
-      ? repository.onChange(() => {
-          void refresh();
-        })
-      : () => {};
+  const unsubscribeRepository = subscribeRepositoryRefresh(repository, refresh);
 
   // 跨日时必须重算：到期 / 逾期是按「今天」分类的，任务本身没变数字也会变。
   const unsubscribeClock =

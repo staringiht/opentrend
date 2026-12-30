@@ -21,6 +21,7 @@ import {
 } from './frontmatterFormat';
 import type { FrontMatterRecord, VaultPort } from './vaultPort';
 import { isMarkdownPath, normalizePath, withMarkdownExt } from './vaultPort';
+import { createTimeSlicer } from './yieldToMain';
 
 /** 实体分类。 */
 export type EntityKind = 'project' | 'goal' | 'note' | 'recurrence';
@@ -76,6 +77,10 @@ export class FrontmatterStore {
   private readonly listCaches = new Map<EntityKind, StoredEntity[]>();
   /** 被文件 / metadata 事件标脏、等待下轮 list() 重算的分类。 */
   private readonly dirtyKinds = new Set<EntityKind>();
+  /** 并发 list() 去重：同分类同时只跑一条加载链，多个调用方共享同一 Promise。 */
+  private readonly inflightLists = new Map<EntityKind, Promise<StoredEntity[]>>();
+  /** 每类失效代次：加载过程中若被事件标脏，完成后不写入陈旧列表缓存。 */
+  private readonly kindGenerations = new Map<EntityKind, number>();
   private readonly disposers: Array<() => void> = [];
 
   constructor(options: FrontmatterStoreOptions) {
@@ -110,10 +115,15 @@ export class FrontmatterStore {
     this.pathCaches.clear();
     this.listCaches.clear();
     this.dirtyKinds.clear();
+    this.inflightLists.clear();
+    for (const kind of Object.keys(ENTITY_FOLDERS) as EntityKind[]) {
+      this.kindGenerations.set(kind, (this.kindGenerations.get(kind) ?? 0) + 1);
+    }
   }
 
   /** 释放事件订阅（仓储 dispose 时调用）。 */
   dispose(): void {
+    this.inflightLists.clear();
     for (const off of this.disposers.splice(0)) {
       try {
         off();
@@ -155,6 +165,7 @@ export class FrontmatterStore {
   private markKindDirty(kind: EntityKind): void {
     this.dirtyKinds.add(kind);
     this.listCaches.delete(kind);
+    this.kindGenerations.set(kind, (this.kindGenerations.get(kind) ?? 0) + 1);
   }
 
   private invalidatePath(path: string): void {
@@ -215,24 +226,43 @@ export class FrontmatterStore {
     return cloneEntity(entity);
   }
 
-  /** 列出某类实体（跳过标记不符的文件）。 */
-  async list(kind: EntityKind): Promise<StoredEntity[]> {
+  /** 列出某类实体（跳过标记不符的文件）。并发调用共享同一条加载 Promise。 */
+  list(kind: EntityKind): Promise<StoredEntity[]> {
     const cached = this.listCaches.get(kind);
-    if (cached && !this.dirtyKinds.has(kind)) return cached.map(cloneEntity);
-    const paths = await this.listCandidatePaths(kind);
-    const pathSet = new Set(paths);
-    const cache = this.pathCache(kind);
-    for (const cachedPath of [...cache.keys()]) {
-      if (!pathSet.has(cachedPath)) cache.delete(cachedPath);
+    if (cached && !this.dirtyKinds.has(kind)) {
+      return Promise.resolve(cached.map(cloneEntity));
     }
-    const result: StoredEntity[] = [];
-    for (const path of paths) {
-      const entity = await this.readEntity(kind, path);
-      if (entity) result.push(entity);
-    }
-    this.listCaches.set(kind, result);
-    this.dirtyKinds.delete(kind);
-    return result.map(cloneEntity);
+    const existing = this.inflightLists.get(kind);
+    if (existing) return existing;
+    const generation = this.kindGenerations.get(kind) ?? 0;
+    const run = (async (): Promise<StoredEntity[]> => {
+      const paths = await this.listCandidatePaths(kind);
+      const pathSet = new Set(paths);
+      const cache = this.pathCache(kind);
+      for (const cachedPath of [...cache.keys()]) {
+        if (!pathSet.has(cachedPath)) cache.delete(cachedPath);
+      }
+      const result: StoredEntity[] = [];
+      const slicer = createTimeSlicer({ budgetMs: 8, maxItems: 32 });
+      for (const path of paths) {
+        const entity = await this.readEntity(kind, path);
+        if (entity) result.push(entity);
+        await slicer.maybeYield();
+      }
+      if ((this.kindGenerations.get(kind) ?? 0) === generation) {
+        this.listCaches.set(kind, result);
+        this.dirtyKinds.delete(kind);
+      } else {
+        this.dirtyKinds.add(kind);
+      }
+      return result.map(cloneEntity);
+    })();
+    this.inflightLists.set(kind, run);
+    const cleanup = (): void => {
+      if (this.inflightLists.get(kind) === run) this.inflightLists.delete(kind);
+    };
+    void run.then(cleanup, cleanup);
+    return run;
   }
 
   /**

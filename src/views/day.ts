@@ -48,6 +48,7 @@ import { setIcon, setIconText, createDivIn, createElIn, createSpanIn } from '../
 import { t } from '../i18n';
 import type { ViewRenderer } from './types';
 import { createLoadingState, peekProjects, peekTasks } from './loading';
+import { subscribeRepositoryRefresh } from '../ui/refreshThrottle';
 
 const CHECK_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" ' +
@@ -784,12 +785,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
   // ---- 订阅与清理 ----
 
-  const unsubscribe =
-    typeof repository?.onChange === 'function'
-      ? repository.onChange(() => {
-          void refresh();
-        })
-      : () => {};
+  const unsubscribe = subscribeRepositoryRefresh(repository, refresh);
 
   const unsubscribeClock = ctx.clock.subscribe(() => {
     if (state.disposed) return;

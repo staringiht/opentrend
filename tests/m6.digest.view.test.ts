@@ -526,6 +526,7 @@ describe('打开库汇总横幅', () => {
       root.querySelector<HTMLElement>('[data-tend-attention-plan]')!.click();
     });
     port.externalEdit(INBOX, `${TASKS}- [ ] 面板打开瞬间新增的任务\n`);
+    await repo.idle();
     await flush(10);
     off();
 
@@ -536,11 +537,12 @@ describe('打开库汇总横幅', () => {
   });
 
   it('安排面板与磁盘收件箱一致：新增一行后打开面板也出现新行', async () => {
-    const { root, port } = await mount('home');
+    const { root, port, repo } = await mount('home');
     const plan = root.querySelector<HTMLElement>('[data-tend-attention-plan]');
     expect(plan?.textContent).toBe('给 4 项补计划日');
 
     port.externalEdit(INBOX, `${TASKS}- [ ] 后来新增的收件箱任务\n`);
+    await repo.idle();
     await flush(6);
     expect(root.querySelector('[data-tend-attention-plan]')?.textContent).toBe(
       '给 5 项补计划日',

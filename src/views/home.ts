@@ -18,6 +18,7 @@ import {
 import { t } from '../i18n';
 import type { ViewRenderer } from './types';
 import { createLoadingState, peekNotes, peekTasks } from './loading';
+import { subscribeRepositoryRefresh } from '../ui/refreshThrottle';
 import type { Note, Task } from '../model/types';
 import { takeHomeNoteJump } from '../model/jumpIntent';
 import {
@@ -117,6 +118,9 @@ export const render: ViewRenderer = (container, ctx) => {
     query: '',
     filter: 'all' as HomeNoteFilter,
   };
+  /** 左侧「全部便签」分页渲染上限：首屏 50 条，滚动到底再 +50。 */
+  let noteRenderLimit = 50;
+  let refreshToken = 0;
 
   const root = createDivIn(doc);
   root.className = 'tend-home';
@@ -205,6 +209,7 @@ export const render: ViewRenderer = (container, ctx) => {
     button.textContent = t(FILTER_LABEL_KEYS[filter]);
     button.addEventListener('click', () => {
       state.filter = filter;
+      noteRenderLimit = 50;
       renderNotesList();
     });
     segButtons.set(filter, button);
@@ -215,6 +220,18 @@ export const render: ViewRenderer = (container, ctx) => {
 
   const notesListEl = createDivIn(doc);
   notesListEl.className = 'tend-notes-list';
+  const onNotesScroll = (): void => {
+    if (state.disposed) return;
+    const nearBottom =
+      notesListEl.scrollTop + notesListEl.clientHeight >= notesListEl.scrollHeight - 80;
+    if (!nearBottom) return;
+    const today = todayOf(ctx.clock.now());
+    const total = filterHomeNotes(state.notes, today, state.query, state.filter).length;
+    if (noteRenderLimit >= total) return;
+    noteRenderLimit += 50;
+    renderNotesList();
+  };
+  notesListEl.addEventListener('scroll', onNotesScroll);
 
   notesCard.append(notesHead, notesListEl);
   side.append(greet, notesCard);
@@ -381,12 +398,21 @@ export const render: ViewRenderer = (container, ctx) => {
     state.query = '';
     state.filter = 'all';
     searchInput.value = '';
+    noteRenderLimit = 50;
     renderNotesList();
+  }
+
+  function ensureNoteRendered(note: Note): void {
+    const today = todayOf(ctx.clock.now());
+    const filtered = filterHomeNotes(state.notes, today, state.query, state.filter);
+    const index = filtered.findIndex((item) => item.id === note.id);
+    if (index >= noteRenderLimit) noteRenderLimit = index + 1;
   }
 
   function renderNotesList(): void {
     const today = todayOf(ctx.clock.now());
     const filtered = filterHomeNotes(state.notes, today, state.query, state.filter);
+    const visible = filtered.slice(0, noteRenderLimit);
     const isFiltered = state.query.trim() !== '' || state.filter !== 'all';
     notesCount.textContent = isFiltered
       ? `${filtered.length} / ${state.notes.length}`
@@ -416,7 +442,7 @@ export const render: ViewRenderer = (container, ctx) => {
       return;
     }
 
-    for (const group of groupHomeNotes(filtered)) {
+    for (const group of groupHomeNotes(visible)) {
       const groupHead = createDivIn(doc);
       groupHead.className = 'tend-notes-group';
       const label = createElIn(doc, 'b');
@@ -486,12 +512,13 @@ export const render: ViewRenderer = (container, ctx) => {
       loadingState.clear();
       return;
     }
+    const token = ++refreshToken;
     try {
       const [notes, tasks] = await Promise.all([
         repository.listNotes(),
         repository.listTasks(),
       ]);
-      if (state.disposed) return;
+      if (state.disposed || token !== refreshToken) return;
       state.notes = notes;
       state.tasks = tasks;
       paintAll();
@@ -502,9 +529,10 @@ export const render: ViewRenderer = (container, ctx) => {
         if (state.displayedDate === todayOf(ctx.clock.now())) centerNow(false);
       }
     } catch (error) {
+      if (state.disposed || token !== refreshToken) return;
       ctx.toast.show(t('home.loadFailed', { error: (error as Error).message }));
     } finally {
-      loadingState.clear();
+      if (!state.disposed && token === refreshToken) loadingState.clear();
     }
   };
 
@@ -639,6 +667,7 @@ export const render: ViewRenderer = (container, ctx) => {
     state.selectedId = id;
     state.displayedDate = note.date;
     ensureNoteVisibleInList(note);
+    ensureNoteRendered(note);
     renderNotesList();
     renderTimeline();
     scrollSelectedIntoList();
@@ -675,6 +704,7 @@ export const render: ViewRenderer = (container, ctx) => {
     state.selectedId = note.id;
     state.displayedDate = note.date;
     ensureNoteVisibleInList(note);
+    ensureNoteRendered(note);
     renderNotesList();
     renderTimeline();
     scrollSelectedIntoList();
@@ -884,11 +914,13 @@ export const render: ViewRenderer = (container, ctx) => {
 
   searchInput.addEventListener('input', () => {
     state.query = searchInput.value;
+    noteRenderLimit = 50;
     renderNotesList();
   });
   searchClear.addEventListener('click', () => {
     state.query = '';
     searchInput.value = '';
+    noteRenderLimit = 50;
     renderNotesList();
     searchInput.focus();
   });
@@ -1071,12 +1103,10 @@ export const render: ViewRenderer = (container, ctx) => {
 
   // ---- 订阅 ----
 
-  const unsubscribeRepository =
-    typeof ctx.plugin.repository?.onChange === 'function'
-      ? ctx.plugin.repository.onChange(() => {
-          void refresh();
-        })
-      : () => {};
+  const unsubscribeRepository = subscribeRepositoryRefresh(
+    ctx.plugin.repository,
+    refresh,
+  );
 
   const unsubscribeClock = ctx.clock.subscribe((now) => {
     if (state.disposed) return;
@@ -1104,8 +1134,10 @@ export const render: ViewRenderer = (container, ctx) => {
 
   ctx.onDispose(() => {
     state.disposed = true;
+    refreshToken += 1;
     for (const timer of pulseTimers) window.clearTimeout(timer);
     pulseTimers.clear();
+    notesListEl.removeEventListener('scroll', onNotesScroll);
     unsubscribeRepository();
     unsubscribeClock();
     unsubscribeSettings();

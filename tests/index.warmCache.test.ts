@@ -77,6 +77,7 @@ async function createWarmCache(
     scanExclude: extra.scanExclude,
   });
   await repo.initialize();
+  await repo.flushIndexCache();
   const raw = await port.readDisk(CACHE);
   repo.dispose();
   return raw;
@@ -138,7 +139,8 @@ describe('温缓存：冷启动水合与增量对账', () => {
     expect(port.readCounts.get(A)).toBeUndefined();
     expect(port.readCounts.get(C)).toBeUndefined();
 
-    // 完整 build 之后缓存被更新为最新文件集合。
+    // 完整 build 之后缓存（经防抖）被更新为最新文件集合。
+    await repo.flushIndexCache();
     const persisted = await port.readDisk(CACHE);
     const parsed = parseIndexCache(
       persisted,
@@ -226,6 +228,7 @@ describe('温缓存降级与持久化', () => {
     const port = new TrackPort(INITIAL);
     const repo = new MarkdownTendRepository({ port, now: NOW, indexCachePath: CACHE });
     await repo.initialize();
+    await repo.flushIndexCache();
 
     expect(port.writePaths).toEqual([]);
     expect(port.diskWrites.length).toBeGreaterThan(0);
@@ -244,8 +247,9 @@ describe('温缓存降级与持久化', () => {
     await repo.initialize();
 
     port.externalEdit(A, '- [ ] 甲改后\n');
-    await delay(20);
+    await repo.idle();
     await repo.initialize();
+    await repo.flushIndexCache();
     const raw = await port.readDisk(CACHE);
     expect(raw).toContain('甲改后');
     expect(raw).not.toContain('甲一');

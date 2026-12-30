@@ -1,3 +1,4 @@
+import { cancelTimer, scheduleTimer, type TimerHandle } from './storage/yieldToMain';
 /**
  * Tend 主视图壳：顶部分组导航 + 内容区 + 底部状态栏。
  *
@@ -790,9 +791,25 @@ export function mountTendShell(options: TendShellOptions): TendShell {
   setView(initialView);
 
   // ---- 新版本首次打开自动弹一次更新内容说明 ----
-  // 先把已看版本写入设置并持久化，再弹框；同一版本后续打开不再自动弹。
+  // 先把已看版本写入设置并持久化；弹框推迟到首帧之后（rAF / 宏任务），
+  // 避免启动瞬间同步构造大块模态阻塞 onload 后的首次绘制。
   const currentVersionRaw = host.getVersion();
   const currentVersion = typeof currentVersionRaw === 'string' ? currentVersionRaw.trim() : '';
+  let destroyed = false;
+  let releaseNotesTimer: TimerHandle | null = null;
+  let releaseNotesRaf: number | null = null;
+  const cancelReleaseNotesTimer = (): void => {
+    if (releaseNotesTimer !== null) {
+      cancelTimer(releaseNotesTimer);
+      releaseNotesTimer = null;
+    }
+    if (releaseNotesRaf !== null) {
+      if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(releaseNotesRaf);
+      }
+      releaseNotesRaf = null;
+    }
+  };
   if (currentVersion && host.settings.lastSeenReleaseNotesVersion !== currentVersion) {
     host.settings.lastSeenReleaseNotesVersion = currentVersion;
     if (typeof host.saveSettings === 'function') {
@@ -804,7 +821,13 @@ export function mountTendShell(options: TendShellOptions): TendShell {
         console.error(error);
       }
     }
-    openReleaseNotes();
+    const showDeferredReleaseNotes = (): void => {
+      releaseNotesTimer = null;
+      releaseNotesRaf = null;
+      if (!destroyed) openReleaseNotes();
+    };
+    // 宏任务推迟到首帧之后；不依赖 rAF（后台窗口里 rAF 可能被挂起）。
+    releaseNotesTimer = scheduleTimer(showDeferredReleaseNotes, 0);
   }
 
   return {
@@ -825,6 +848,8 @@ export function mountTendShell(options: TendShellOptions): TendShell {
     openNewNote,
     openInboxPlanner: openPlannerPanel,
     destroy(): void {
+      destroyed = true;
+      cancelReleaseNotesTimer();
       closePanels();
       clearTaskLocate();
       clearJumpIntents();

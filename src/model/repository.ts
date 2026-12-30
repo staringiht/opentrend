@@ -73,6 +73,10 @@ export interface TendRepository {
   peekTasks?(): Task[] | null;
   /** 是否已有可同步展示的任务快照。 */
   hasTaskSnapshot?(): boolean;
+  /** 当前同步任务快照版本号（任何任务内容变化时自增）。 */
+  readonly snapshotVersion?: number;
+  /** 版本化只读排序任务快照；同版本在多个消费者之间共享。 */
+  getTaskSnapshot?(): { version: number; tasks: readonly Task[] } | null;
   getTask(id: string): Promise<Task | null>;
   createTask(input: NewTask): Promise<Task>;
   /**

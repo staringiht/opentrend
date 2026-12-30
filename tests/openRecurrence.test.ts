@@ -258,6 +258,7 @@ describe('打开库补生成：时序、提示与并发', () => {
     });
 
     // 拦住宿主的任务扫描：横幅首轮 refresh 会停在这里，模拟界面尚未出示。
+    repo.getTaskSnapshot = () => null;
     const originalList = repo.listTasks.bind(repo);
     let scanStarted!: () => void;
     const started = new Promise<void>((resolve) => {

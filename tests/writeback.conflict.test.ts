@@ -233,7 +233,8 @@ describe('写回安全：文件被外部改动后拒绝写回', () => {
 
     // 外部把这一行改掉，触发 modify + metadata 事件链
     port.externalEdit(FILE, '- [ ] 外部会改掉的任务（外部改） #Q2\n- [ ] 另一条\n');
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await repo.idle();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(changes).toContainEqual({ type: 'update', id: task!.id });
 
     const error = await capture(repo.updateTask(task!.id, { status: 'done' }));

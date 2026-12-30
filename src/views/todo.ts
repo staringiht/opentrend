@@ -58,6 +58,7 @@ import { t } from '../i18n';
 import { normalizeQuadrantFlags } from '../settings';
 import type { ViewRenderer } from './types';
 import { createLoadingState, peekProjects, peekTasks } from './loading';
+import { subscribeRepositoryRefresh } from '../ui/refreshThrottle';
 
 const CHECK_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" ' +
@@ -1329,12 +1330,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
   // ---- 订阅与清理 ----
 
-  const unsubscribe =
-    typeof ctx.plugin.repository?.onChange === 'function'
-      ? ctx.plugin.repository.onChange(() => {
-          void refresh();
-        })
-      : () => {};
+  const unsubscribe = subscribeRepositoryRefresh(ctx.plugin.repository, refresh);
 
   // 命令 / 横幅切到某个固定列表：视图已经挂载时也要立刻切换，不重建壳。
   const onListIntent = (event: Event): void => {

@@ -1,3 +1,4 @@
+import { cancelTimer, scheduleTimer, type TimerHandle } from './src/storage/yieldToMain';
 /**
  * Tend 插件入口（第 1 阶段：骨架 + 存储层）。
  *
@@ -56,6 +57,7 @@ import type { TendRepository } from './src/model/repository';
 import { MarkdownTendRepository } from './src/storage/repository';
 import { ObsidianVaultPort, normalizePath } from './src/storage/vaultPort';
 import { timeLocal, todayLocal } from './src/storage/date';
+import { createEmptyStartupMetrics, type StartupMetrics } from './src/storage/startupMetrics';
 import { normalizeTodoListId, type TodoListId } from './src/model/smartList';
 import type { Quadrant } from './src/model/types';
 import { resolveTaskLanding as resolveLanding, type TaskLanding } from './src/model/landing';
@@ -97,6 +99,16 @@ const BANNER_HOST_GRACE_MS = 200;
  * 避免打开库补生成被一个死 leaf 永久卡住。
  */
 const BANNER_HOST_WAIT_LIMIT_MS = 8000;
+
+/** 后台索引在首帧 + layout 就绪后的延迟（500–1000ms 区间内避免与首屏抢主线程）。 */
+const DEFERRED_INDEX_DELAY_MS = 600;
+
+function nowMs(): number {
+  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+    return performance.now();
+  }
+  return Date.now();
+}
 
 /** 从 workspace 布局判断「本会话会恢复 Tend 主视图」的三态结果。 */
 type BannerLayoutState = 'present' | 'absent' | 'unknown';
@@ -205,26 +217,45 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
   private readonly bannerWaiters = new Set<() => void>();
   /** 打开库补生成任务；测试用它确认没有迟到的写回。 */
   private openGenerationTask: Promise<void> | null = null;
+  /** 配置 / 初始化异常时进入降级模式：不写回 data.json，不跑循环补生成。 */
+  configDegraded = false;
+  private unloaded = false;
+  private startupStartedAt = 0;
+  private onloadMs = 0;
+  private layoutReadyMs = 0;
+  private firstPaintReadyMs = 0;
+  /** 后台索引是否已经启动（延迟定时器或视图提前打开触发）。 */
+  private indexingTriggered = false;
+  private deferredIndexTimer: TimerHandle | null = null;
+  private deferredFirstPaintTimer: TimerHandle | null = null;
+  private deferredFirstPaintRaf: number | null = null;
+  private retryCommandRegistered = false;
+  private readonly indexStartWaiters = new Set<() => void>();
 
   async onload(): Promise<void> {
-    this.settings = mergeSettings(await this.loadData());
+    const startedAt = nowMs();
+    this.startupStartedAt = startedAt;
+    this.unloaded = false;
+    this.indexingTriggered = false;
+    this.configDegraded = false;
+    this.onloadMs = 0;
+    this.layoutReadyMs = 0;
+    this.firstPaintReadyMs = 0;
 
-    const pluginDir =
-      this.manifest.dir ||
-      normalizePath(`${this.app.vault.configDir}/plugins/${this.manifest.id}`);
-    const indexCachePath = normalizePath(`${pluginDir}/index-cache.json`);
-    this.store = new MarkdownTendRepository({
-      port: new ObsidianVaultPort(this.app),
-      rootFolder: this.settings.rootFolder,
-      scanInclude: this.settings.scanInclude,
-      scanExclude: this.settings.scanExclude,
-      indexCachePath,
-    });
-    this.repository = this.store;
-    // 不阻塞插件加载：索引在后台建，视图第 1 阶段不读数据。
-    void this.store.initialize().catch((error) => {
+    // P0.1：onload 只读 data.json 设置 + 轻量构造 + 注册视图 / 命令 / 设置页；
+    // 不读 index-cache / 笔记，不写盘，不 await 索引。任何配置异常都不允许
+    // 抛出 onload 导致 Obsidian 禁用插件。
+    try {
+      await this.loadPluginSettings();
+    } catch (error) {
+      this.enterDegradedMode(error);
+    }
+    try {
+      this.initializeStore();
+    } catch (error) {
       console.error(t('main.notice.indexInitFailed'), error);
-    });
+      this.enterDegradedMode(error);
+    }
 
     this.registerView(VIEW_TYPE, (leaf: WorkspaceLeaf) => {
       // 工厂已经跑过就说明本会话有横幅宿主，哪怕 onOpen / attachShell 还没完成。
@@ -239,9 +270,13 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
       this.notifyBannerHostSignal();
     });
 
-    // 打开库补生成：只登记回调，真正的写回在 layout / metadata / 横幅都就绪后。
-    // 不能在 onload 里直接写盘：那时主视图和 metadataCache 都可能还没准备好。
+    // 首帧 + 延迟后启动后台索引；恢复的 Tend 视图 / 打开视图会提前触发。
     this.app.workspace.onLayoutReady(() => {
+      if (this.unloaded) return;
+      this.layoutReadyMs = nowMs() - this.startupStartedAt;
+      this.store?.updateStartupMetrics({ layoutReadyMs: this.layoutReadyMs });
+      this.scheduleFirstPaintAndDeferredIndex();
+      if (this.configDegraded) return;
       const task = this.generateRecurrenceInstancesOnOpen();
       this.openGenerationTask = task;
       // 内部已经按路径提示失败；这里只兜住 Promise，避免宿主控制台出现未处理拒绝。
@@ -277,6 +312,8 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
         void this.generateRecurrenceInstances();
       },
     });
+
+    if (this.configDegraded) this.ensureRetryCommand();
 
     this.addCommand({
       id: 'open-daily-review',
@@ -340,9 +377,13 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     this.register(() => {
       this.store?.dispose();
     });
+    this.onloadMs = nowMs() - startedAt;
+    this.store?.updateStartupMetrics({ onloadMs: this.onloadMs });
   }
 
   onunload(): void {
+    this.unloaded = true;
+    this.clearDeferredTimers();
     this.cancelOpenGeneration();
     if (this.layoutChangeRef) {
       this.app.workspace.offref(this.layoutChangeRef);
@@ -353,6 +394,207 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     this.storageEl = null;
     this.listeners.clear();
     this.store?.dispose();
+  }
+
+  private async loadPluginSettings(): Promise<void> {
+    const raw: unknown = await this.loadData();
+    if (
+      raw !== null &&
+      raw !== undefined &&
+      (typeof raw !== 'object' || Array.isArray(raw))
+    ) {
+      throw new Error('Invalid configuration data');
+    }
+    this.settings = mergeSettings(raw);
+  }
+
+  private ensureRetryCommand(): void {
+    if (this.retryCommandRegistered) return;
+    this.retryCommandRegistered = true;
+    try {
+      this.addCommand({
+        id: 'retry-initialization',
+        name: t('main.command.retryInit'),
+        callback: () => {
+          void this.retryInitialization();
+        },
+      });
+    } catch {
+      // 宿主命令注册尚不可用时忽略；onload 后续还会再尝试。
+      this.retryCommandRegistered = false;
+    }
+  }
+
+  private enterDegradedMode(error: unknown, resetSettings = true): void {
+    this.configDegraded = true;
+    if (resetSettings) this.settings = mergeSettings(null);
+    const message = error instanceof Error ? error.message : String(error);
+    const notice = t('main.notice.configDegraded', { error: message });
+    console.error(notice, error);
+    try {
+      new Notice(notice);
+    } catch {
+      // 宿主尚未挂好 DOM 时 Notice 可能不可用，不能反过来影响 onload。
+    }
+    this.ensureRetryCommand();
+  }
+
+  private initializeStore(): void {
+    const pluginDir =
+      this.manifest.dir ||
+      normalizePath(`${this.app.vault.configDir}/plugins/${this.manifest.id}`);
+    const indexCachePath = normalizePath(`${pluginDir}/index-cache.json`);
+    const previous = this.store;
+    this.store = new MarkdownTendRepository({
+      port: new ObsidianVaultPort(this.app),
+      rootFolder: this.settings.rootFolder,
+      scanInclude: this.settings.scanInclude,
+      scanExclude: this.settings.scanExclude,
+      indexCachePath,
+      priorityPaths: this.currentPriorityPaths(),
+    });
+    this.repository = this.store;
+    previous?.dispose();
+  }
+
+  /** 冷启动优先索引：收件箱、今日任务文件、当前活动笔记。 */
+  private currentPriorityPaths(): string[] {
+    const root = this.settings.rootFolder || 'Tend';
+    const today = todayLocal();
+    const dailyFolder = this.settings.dailyTaskFolder
+      ? normalizePath(this.settings.dailyTaskFolder)
+      : normalizePath(`${root}/任务`);
+    const paths = [
+      normalizePath(`${root}/收件箱.md`),
+      normalizePath(`${dailyFolder}/${today}.md`),
+    ];
+    try {
+      const active = this.app.workspace.getActiveFile?.() ?? null;
+      if (active?.path) paths.push(normalizePath(active.path));
+    } catch {
+      // 活动文件不可用时只保留默认优先路径。
+    }
+    return paths;
+  }
+
+  private clearDeferredTimers(): void {
+    if (this.deferredIndexTimer !== null) {
+      cancelTimer(this.deferredIndexTimer);
+      this.deferredIndexTimer = null;
+    }
+    if (this.deferredFirstPaintTimer !== null) {
+      cancelTimer(this.deferredFirstPaintTimer);
+      this.deferredFirstPaintTimer = null;
+    }
+    if (this.deferredFirstPaintRaf !== null) {
+      if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(this.deferredFirstPaintRaf);
+      }
+      this.deferredFirstPaintRaf = null;
+    }
+  }
+
+  /** layoutReady 后等首帧（宏任务），再延迟 600ms 启动后台索引。 */
+  private scheduleFirstPaintAndDeferredIndex(): void {
+    if (this.unloaded) return;
+    const onFirstPaint = (): void => {
+      this.deferredFirstPaintTimer = null;
+      this.deferredFirstPaintRaf = null;
+      if (this.unloaded) return;
+      this.firstPaintReadyMs = nowMs() - this.startupStartedAt;
+      this.store?.updateStartupMetrics({ firstPaintReadyMs: this.firstPaintReadyMs });
+      this.scheduleDeferredIndexTimer();
+    };
+    // 宏任务推迟到当前布局 / 视图绘制之后；不依赖 rAF（后台窗口里 rAF 会被挂起）。
+    this.deferredFirstPaintTimer = scheduleTimer(onFirstPaint, 0);
+  }
+
+  private scheduleDeferredIndexTimer(): void {
+    if (this.unloaded || this.indexingTriggered || this.configDegraded) return;
+    if (this.deferredIndexTimer !== null) cancelTimer(this.deferredIndexTimer);
+    this.deferredIndexTimer = scheduleTimer(() => {
+      this.deferredIndexTimer = null;
+      this.beginBackgroundIndexing();
+    }, DEFERRED_INDEX_DELAY_MS);
+  }
+
+  /** 启动后台索引（延迟到点 / 用户提前打开 Tend 视图时立即触发）。 */
+  private beginBackgroundIndexing(): void {
+    if (this.indexingTriggered || this.unloaded) return;
+    this.indexingTriggered = true;
+    this.clearDeferredTimers();
+    this.resolveIndexStartWaiters();
+    const store = this.store;
+    if (!store) return;
+    store.setPriorityPaths(this.currentPriorityPaths());
+    const indexStartMs = nowMs() - this.startupStartedAt;
+    this.store?.updateStartupMetrics({ indexStartMs });
+    void store
+      .initialize()
+      .then(() => {
+        if (this.unloaded) return;
+        const indexCompleteMs = nowMs() - this.startupStartedAt;
+        store.updateStartupMetrics({ indexCompleteMs });
+      })
+      .catch((error) => {
+        if (this.unloaded) return;
+        this.enterDegradedMode(error, false);
+      });
+  }
+
+  private removeIndexStartWaiter(resolve: () => void): void {
+    this.indexStartWaiters.delete(resolve);
+  }
+
+  private waitForIndexStart(): Promise<void> {
+    if (this.indexingTriggered || this.unloaded) return Promise.resolve();
+    return new Promise((resolve) => {
+      const waiter = (): void => {
+        this.removeIndexStartWaiter(waiter);
+        resolve();
+      };
+      this.indexStartWaiters.add(waiter);
+    });
+  }
+
+  private resolveIndexStartWaiters(): void {
+    const waiters = [...this.indexStartWaiters];
+    this.indexStartWaiters.clear();
+    for (const resolve of waiters) resolve();
+  }
+
+  /** 命令：配置降级 / 索引初始化失败后重试读取配置并重建存储。 */
+  async retryInitialization(): Promise<void> {
+    if (this.unloaded) return;
+    try {
+      await this.loadPluginSettings();
+      this.configDegraded = false;
+      this.indexingTriggered = false;
+      this.cancelOpenGeneration();
+      this.initializeStore();
+      this.emit();
+      this.beginBackgroundIndexing();
+      if (this.app.workspace.layoutReady) {
+        const task = this.generateRecurrenceInstancesOnOpen();
+        this.openGenerationTask = task;
+        void task.catch((error) => {
+          console.error(t('main.notice.openGenerationFailed'), error);
+        });
+      }
+    } catch (error) {
+      this.enterDegradedMode(error);
+    }
+  }
+
+  /** P1.3 启动诊断指标：只含数字，不含任何笔记正文 / 标题。 */
+  getStartupMetrics(): StartupMetrics {
+    const base = this.store?.getStartupMetrics() ?? createEmptyStartupMetrics();
+    return {
+      ...base,
+      onloadMs: this.onloadMs,
+      layoutReadyMs: this.layoutReadyMs || base.layoutReadyMs,
+      firstPaintReadyMs: this.firstPaintReadyMs || base.firstPaintReadyMs,
+    };
   }
 
   // ---- TendPluginHost ----
@@ -737,7 +979,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
 
   /** 命令：按循环规则生成到今天为止的实例（幂等）。 */
   async generateRecurrenceInstances(): Promise<void> {
-    if (!this.store) {
+    if (!this.store || this.configDegraded) {
       new Notice(NOTICE_STORAGE_NOT_READY);
       return;
     }
@@ -777,9 +1019,14 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
       new Notice(NOTICE_STORAGE_NOT_READY);
       return;
     }
+    if (this.configDegraded) return;
+    // 后台索引可能还在延迟窗口里：缓存的写回必须排在完整扫描之后，
+    // 但也不能因为用户没打开 Tend 视图就永远不补生成。
+    await this.waitForIndexStart();
+    if (!this.isOpenGenerationActive(token) || this.configDegraded) return;
     try {
       await waitForMetadata(store);
-      if (!this.isOpenGenerationActive(token)) return;
+      if (!this.isOpenGenerationActive(token) || this.configDegraded) return;
 
       // 短宽限只用来确认「本会话不会挂横幅宿主」；窗口内出现任何宿主信号
       //（含 workspace 布局里恢复的 `tend-main`），都必须取消无宿主写盘，
@@ -790,13 +1037,14 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
       );
       if (!this.isOpenGenerationActive(token)) return;
 
+      if (this.configDegraded) return;
       if (expectsBannerHost) {
         // 先等壳（事件驱动 + 8 秒安全上限），再等首次出示尝试完成。
         await this.waitForShellAttached(BANNER_HOST_WAIT_LIMIT_MS);
-        if (!this.isOpenGenerationActive(token)) return;
+        if (!this.isOpenGenerationActive(token) || this.configDegraded) return;
         // 有横幅宿主时必须等它完成首次出示尝试，保证首次汇总用写回前快照。
         if (this.shell) await this.waitForBannerFirstAttempt();
-        if (!this.isOpenGenerationActive(token)) return;
+        if (!this.isOpenGenerationActive(token) || this.configDegraded) return;
       }
 
       const result = await store.generateRecurrenceInstances();
@@ -878,14 +1126,14 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     return new Promise((resolve) => {
       let settled = false;
       let graceElapsed = false;
-      let graceTimer: number | null = null;
-      let limitTimer: number | null = null;
+      let graceTimer: TimerHandle | null = null;
+      let limitTimer: TimerHandle | null = null;
       const finish = (found: boolean): void => {
         if (settled) return;
         settled = true;
         this.bannerHostWaiters.delete(check);
-        if (graceTimer !== null) window.clearTimeout(graceTimer);
-        if (limitTimer !== null) window.clearTimeout(limitTimer);
+        if (graceTimer !== null) cancelTimer(graceTimer);
+        if (limitTimer !== null) cancelTimer(limitTimer);
         resolve(found);
       };
       const check = (forced?: boolean): void => {
@@ -901,11 +1149,11 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
         if (graceElapsed && this.canRuleOutBannerHost()) finish(false);
       };
       this.bannerHostWaiters.add(check);
-      graceTimer = window.setTimeout(() => {
+      graceTimer = scheduleTimer(() => {
         graceElapsed = true;
         check();
       }, Math.max(0, graceMs));
-      limitTimer = window.setTimeout(() => finish(false), Math.max(0, limitMs));
+      limitTimer = scheduleTimer(() => finish(false), Math.max(0, limitMs));
       if (graceMs <= 0) {
         graceElapsed = true;
         check();
@@ -922,14 +1170,14 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
   private waitForShellAttached(limitMs: number): Promise<void> {
     if (this.shell) return Promise.resolve();
     return new Promise((resolve) => {
-      let timer: number | null = null;
+      let timer: TimerHandle | null = null;
       const finish = (): void => {
         this.shellWaiters.delete(finish);
-        if (timer !== null) window.clearTimeout(timer);
+        if (timer !== null) cancelTimer(timer);
         resolve();
       };
       this.shellWaiters.add(finish);
-      timer = window.setTimeout(finish, limitMs);
+      timer = scheduleTimer(finish, limitMs);
     });
   }
 
@@ -962,6 +1210,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
   /** 卸载时作废迟到的自动生成，并放行仍在等待的步骤。 */
   private cancelOpenGeneration(): void {
     this.openGenerationToken += 1;
+    this.resolveIndexStartWaiters();
     for (const check of [...this.bannerHostWaiters]) check(false);
     this.bannerHostWaiters.clear();
     for (const resolve of [...this.shellWaiters]) resolve();
@@ -977,6 +1226,8 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
 
   /** 预览与测试之外的唯一入口：挂载/复用主视图壳。 */
   attachShell(container: HTMLElement): TendShell {
+    // 用户打开 Tend：立即启动索引，取消延迟定时器。
+    this.beginBackgroundIndexing();
     if (this.shell) return this.shell;
     this.shell = mountTendShell({
       container,
@@ -1022,8 +1273,15 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
   }
 
   async saveSettings(): Promise<void> {
+    // 降级模式绝不覆盖原始 data.json（默认设置写回去会抹掉用户配置）。
+    if (this.configDegraded) return;
     // 只存 UI 偏好与计时状态。绝不在这里落任务正文或实体。
     await this.saveData(serializeSettings(this.settings));
+  }
+
+  override async saveData(data: unknown): Promise<void> {
+    if (this.configDegraded) return;
+    await super.saveData(data);
   }
 
   /**
@@ -1053,6 +1311,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
   }
 
   async activateView(): Promise<void> {
+    if (!this.configDegraded) this.beginBackgroundIndexing();
     const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE);
     let leaf = existing[0];
     if (!leaf) {
@@ -1094,6 +1353,8 @@ class TendMainView extends ItemView {
     this.contentEl.addClass('tend-leaf');
     this.plugin.attachShell(this.contentEl);
   }
+
+  /** 恢复的标签页先显示轻量加载骨架，视图数据在后台索引 / 刷新后填入。 */
 
   async onClose(): Promise<void> {
     this.plugin.releaseShell();

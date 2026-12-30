@@ -20,6 +20,7 @@ import {
 import { t } from '../i18n';
 import type { ViewRenderer } from './types';
 import { createLoadingState, peekNotes, peekProjects, peekTasks } from './loading';
+import { subscribeRepositoryRefresh } from '../ui/refreshThrottle';
 import type { ModalHandle } from '../ui/modal';
 import type { TodoListId } from '../model/smartList';
 import type { Note, Project, Quadrant, Task } from '../model/types';
@@ -134,6 +135,7 @@ export const render: ViewRenderer = (container, ctx) => {
     lastDate: todayOf(ctx.clock.now()),
   };
 
+  let refreshToken = 0;
   let latestData: DashboardData | null = null;
   let latestSummary = completionSummary([], ctx.clock.now());
   let latestHeatmap: DailyHeatmapData | null = null;
@@ -1492,6 +1494,7 @@ export const render: ViewRenderer = (container, ctx) => {
       loadingState.clear();
       return;
     }
+    const token = ++refreshToken;
     try {
       const [notes, tasks, projects] = await Promise.all([
         repository.listNotes(),
@@ -1500,7 +1503,7 @@ export const render: ViewRenderer = (container, ctx) => {
           ? repository.listProjects()
           : Promise.resolve([] as Project[]),
       ]);
-      if (state.disposed) return;
+      if (state.disposed || token !== refreshToken) return;
       state.notes = notes;
       state.tasks = tasks;
       state.projects = projects;
@@ -1512,9 +1515,10 @@ export const render: ViewRenderer = (container, ctx) => {
         canvas.scrollTop = Math.max(0, target);
       }
     } catch (error) {
+      if (state.disposed || token !== refreshToken) return;
       ctx.toast.show(t('home.loadFailed', { error: (error as Error).message }));
     } finally {
-      loadingState.clear();
+      if (!state.disposed && token === refreshToken) loadingState.clear();
     }
   };
 
@@ -1886,24 +1890,12 @@ export const render: ViewRenderer = (container, ctx) => {
 
   // ---- 订阅 ----
 
-  // 索引在一次写回 / 重建时会按任务逐条广播；合并同一轮同步变更，避免首页
-  // 为几百条任务逐条重绘整套 Dashboard。
-  let refreshScheduled = false;
-  const scheduleRefresh = (): void => {
-    if (state.disposed || refreshScheduled) return;
-    refreshScheduled = true;
-    queueMicrotask(() => {
-      refreshScheduled = false;
-      if (!state.disposed) void refresh();
-    });
-  };
-
-  const unsubscribeRepository =
-    typeof ctx.plugin.repository?.onChange === 'function'
-      ? ctx.plugin.repository.onChange(() => {
-          scheduleRefresh();
-        })
-      : () => {};
+  // 后台索引 / 外部事件 100–150ms 节流合并，避免几百条任务逐条重绘整套 Dashboard；
+  // 用户直接编辑（source='user'）仍立即刷新。
+  const unsubscribeRepository = subscribeRepositoryRefresh(
+    ctx.plugin.repository,
+    refresh,
+  );
 
   const unsubscribeClock = ctx.clock.subscribe((now) => {
     if (state.disposed) return;
@@ -1927,6 +1919,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
   ctx.onDispose(() => {
     state.disposed = true;
+    refreshToken += 1;
     heatmapResizeObserver?.disconnect();
     doc.removeEventListener('click', onDocumentClick);
     doc.removeEventListener('keydown', onDocumentKeydown);

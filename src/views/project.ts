@@ -79,6 +79,7 @@ import { createDatePicker, type DatePickerHandle } from '../ui/datePicker';
 import { appendIcon, setIcon, setIconText, createDivIn, createElIn, createSpanIn } from '../ui/dom';
 import type { ViewContext, ViewRenderer } from './types';
 import { createLoadingState, peekGoals, peekProjects, peekTasks } from './loading';
+import { subscribeRepositoryRefresh } from '../ui/refreshThrottle';
 
 /** 三个 Tab（F-79）。 */
 type ProjectTab = 'tasks' | 'goals' | 'info';
@@ -2723,12 +2724,7 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   // ---- 订阅与清理 ----
-  const unsubscribe =
-    typeof ctx.plugin.repository?.onChange === 'function'
-      ? ctx.plugin.repository.onChange(() => {
-          void refresh();
-        })
-      : () => {};
+  const unsubscribe = subscribeRepositoryRefresh(ctx.plugin.repository, refresh);
 
   // 跨日重算「该回顾」计数与列表：项目文件没变，日期条件变了也要更新。
   const unsubscribeClock = ctx.clock.subscribe(() => {

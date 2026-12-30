@@ -103,6 +103,8 @@ describe('preview: 插件入口到视图壳', () => {
     plugin = new TendPlugin(app as never, manifest);
     await plugin.onload();
     await plugin.activateView();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     const leaves = app.workspace.getLeavesOfType(VIEW_TYPE);
     const mount = createDiv();

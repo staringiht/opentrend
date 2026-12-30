@@ -98,6 +98,11 @@ function mount(host: TestHost, initialView: 'home' | 'calendar' | 'life' = 'cale
   return { shell, root: shell.root };
 }
 
+async function flushReleaseNotes(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 describe('探索菜单：更新内容说明子菜单', () => {
   it('探索菜单末尾有「更新内容说明」项，带图标与说明，点击只弹框不切视图', () => {
     const host = createHost({ lastSeenReleaseNotesVersion: '0.7.6', lastView: 'life' });
@@ -187,9 +192,10 @@ describe('探索菜单：更新内容说明子菜单', () => {
 });
 
 describe('新版本首次自动弹出与持久化', () => {
-  it('首次打开自动弹窗、立即写入并保存当前版本号', () => {
+  it('首次打开自动弹窗、立即写入并保存当前版本号', async () => {
     const host = createHost({}, '0.7.6');
     const { root } = mount(host);
+    await flushReleaseNotes();
 
     expect(host.settings.lastSeenReleaseNotesVersion).toBe('0.7.6');
     expect(host.saved).toBe(1);
@@ -199,9 +205,10 @@ describe('新版本首次自动弹出与持久化', () => {
     expect(root.querySelector('.tend-release-notes')).not.toBeNull();
   });
 
-  it('同版本第二次打开不再自动弹出（切视图 / 重开标签页）', () => {
+  it('同版本第二次打开不再自动弹出（切视图 / 重开标签页）', async () => {
     const host = createHost({}, '0.7.6');
     const first = mount(host);
+    await flushReleaseNotes();
     expect(first.root.querySelector('.tend-modal')).not.toBeNull();
     first.shell.destroy();
     shell = null;
@@ -214,6 +221,7 @@ describe('新版本首次自动弹出与持久化', () => {
       '0.7.6',
     );
     const second = mount(secondHost);
+    await flushReleaseNotes();
     expect(second.root.querySelector('.tend-modal')).toBeNull();
     expect(secondHost.saved).toBe(0);
 
@@ -223,9 +231,10 @@ describe('新版本首次自动弹出与持久化', () => {
     expect(second.root.querySelector('.tend-modal')).toBeNull();
   });
 
-  it('版本升级（0.7.5 → 0.7.6）后首次打开再次自动弹出一次', () => {
+  it('版本升级（0.7.5 → 0.7.6）后首次打开再次自动弹出一次', async () => {
     const host = createHost({ lastSeenReleaseNotesVersion: '0.7.5' }, '0.7.6');
     const first = mount(host);
+    await flushReleaseNotes();
     expect(host.settings.lastSeenReleaseNotesVersion).toBe('0.7.6');
     expect(host.saved).toBe(1);
     expect(first.root.querySelector('.tend-modal')).not.toBeNull();
@@ -236,23 +245,26 @@ describe('新版本首次自动弹出与持久化', () => {
     first.root.remove();
     container = null;
     const same = mount(createHost({ lastSeenReleaseNotesVersion: host.settings.lastSeenReleaseNotesVersion }, '0.7.6'));
+    await flushReleaseNotes();
     expect(same.root.querySelector('.tend-modal')).toBeNull();
 
-    // 未来再升到 0.7.7 又弹一次
+    // 未来再升到 0.7.8 又弹一次
     same.shell.destroy();
     shell = null;
     same.root.remove();
     container = null;
-    const upgradedHost = createHost({ lastSeenReleaseNotesVersion: '0.7.6' }, '0.7.7');
+    const upgradedHost = createHost({ lastSeenReleaseNotesVersion: '0.7.7' }, '0.7.8');
     const upgraded = mount(upgradedHost);
-    expect(upgradedHost.settings.lastSeenReleaseNotesVersion).toBe('0.7.7');
+    await flushReleaseNotes();
+    expect(upgradedHost.settings.lastSeenReleaseNotesVersion).toBe('0.7.8');
     expect(upgradedHost.saved).toBe(1);
-    expect(upgraded.root.querySelector('.tend-modal-sub')?.textContent).toBe('v0.7.7');
+    expect(upgraded.root.querySelector('.tend-modal-sub')?.textContent).toBe('v0.7.8');
   });
 
-  it('版本号为空时不自动弹窗也不写入设置', () => {
+  it('版本号为空时不自动弹窗也不写入设置', async () => {
     const host = createHost({}, '');
     const { root } = mount(host);
+    await flushReleaseNotes();
     expect(root.querySelector('.tend-modal')).toBeNull();
     expect(host.settings.lastSeenReleaseNotesVersion).toBe('');
     expect(host.saved).toBe(0);
@@ -260,8 +272,9 @@ describe('新版本首次自动弹出与持久化', () => {
 });
 
 describe('12 种语言更新日志完整性与语言切换', () => {
-  it('12 种语言、14 个版本分组、35 条说明全部非空且无缺漏', () => {
+  it('12 种语言、15 个版本分组、38 条说明全部非空且无缺漏', () => {
     expect(RELEASE_NOTES_GROUPS.map((group) => group.version)).toEqual([
+      '0.7.8',
       '0.7.7',
       '0.7.6',
       '0.7.5',
@@ -277,60 +290,69 @@ describe('12 种语言更新日志完整性与语言切换', () => {
       '0.6.0–0.6.2',
       '0.5.0',
     ]);
-    expect(RELEASE_NOTES_ITEM_COUNT).toBe(35);
-    expect(RELEASE_NOTES_GROUPS[0]).toEqual({ version: '0.7.7', count: 2 });
-    expect(RELEASE_NOTES_GROUPS[1]).toEqual({ version: '0.7.6', count: 2 });
+    expect(RELEASE_NOTES_ITEM_COUNT).toBe(38);
+    expect(RELEASE_NOTES_GROUPS[0]).toEqual({ version: '0.7.8', count: 3 });
+    expect(RELEASE_NOTES_GROUPS[1]).toEqual({ version: '0.7.7', count: 2 });
+    expect(RELEASE_NOTES_GROUPS[2]).toEqual({ version: '0.7.6', count: 2 });
     expect(RELEASE_NOTES_GROUPS.some((group) => group.version === '0.7.5')).toBe(true);
     expect(RELEASE_NOTES_GROUPS.some((group) => group.version === '0.7.4')).toBe(true);
-    expect(RELEASE_NOTES['zh'][0].items).toHaveLength(2);
-    expect(RELEASE_NOTES['zh'][0].items.join(' ')).toContain('每日投入热力图');
-    expect(RELEASE_NOTES['zh'][0].items.join(' ')).toContain('16–52');
-    expect(RELEASE_NOTES['zh'][0].items.join(' ')).toContain('Dashboard 图表与可视化配色全面联动当前主题与浅/深色模式');
-    expect(RELEASE_NOTES['en'][0].items.join(' ').toLowerCase()).toContain('heatmap');
-    expect(RELEASE_NOTES['en'][0].items.join(' ').toLowerCase()).toContain('16–52');
-    expect(Object.keys(RELEASE_NOTES_TEXTS).sort()).toEqual([...ALL_LANGUAGES].sort());
+    expect(RELEASE_NOTES['zh'][0].items).toHaveLength(3);
+    expect(RELEASE_NOTES['zh'][0].items.join(' ')).toContain('onload()');
+    expect(RELEASE_NOTES['zh'][0].items.join(' ')).toContain('防抖');
+    expect(RELEASE_NOTES['zh'][0].items.join(' ')).toContain('main.js');
+    expect(RELEASE_NOTES['en'][0].items).toHaveLength(3);
+    expect(RELEASE_NOTES['en'][0].items.join(' ').toLowerCase()).toContain('onload()');
+    expect(RELEASE_NOTES['en'][0].items.join(' ').toLowerCase()).toContain('debounced');
+    expect(RELEASE_NOTES['en'][0].items.join(' ').toLowerCase()).toContain('main.js');
     expect(RELEASE_NOTES['zh'][1].items).toHaveLength(2);
-    expect(RELEASE_NOTES['zh'][1].items.join(' ')).toContain('全部便签');
-    expect(RELEASE_NOTES['zh'][1].items.join(' ')).toContain('双向联动');
-    expect(RELEASE_NOTES['en'][1].items.join(' ').toLowerCase()).toContain('all notes');
-    expect(RELEASE_NOTES['en'][1].items.join(' ').toLowerCase()).toContain('pulse');
-    expect(RELEASE_NOTES['zh'][2].items).toHaveLength(6);
-    expect(RELEASE_NOTES['zh'][2].items.join(' ')).toContain('导出与导入');
-    expect(RELEASE_NOTES['en'][2].items.join(' ')).toContain('Export & import');
-    expect(RELEASE_NOTES['zh'][2].items.join(' ')).toContain('脉络');
-    expect(RELEASE_NOTES['zh'][2].items.join(' ')).toContain('快照');
-    expect(RELEASE_NOTES['zh'][2].items.join(' ')).toContain('额外全库扫描');
-    expect(RELEASE_NOTES['zh'][2].items.join(' ')).toContain('壳层');
-    expect(RELEASE_NOTES['zh'][2].items.join(' ')).toContain('@container');
-    expect(RELEASE_NOTES['zh'][2].items.join(' ')).toContain('暖纸');
-    expect(RELEASE_NOTES['zh'][2].items.join(' ')).toContain('原生');
-    expect(RELEASE_NOTES['en'][2].items.join(' ').toLowerCase()).toContain('timeline');
-    expect(RELEASE_NOTES['en'][2].items.join(' ').toLowerCase()).toContain('snapshot');
-    expect(RELEASE_NOTES['en'][2].items.join(' ').toLowerCase()).toContain('scan');
-    expect(RELEASE_NOTES['en'][2].items.join(' ')).toContain('Native');
-    expect(RELEASE_NOTES['en'][2].items.join(' ')).toContain('Warm Paper');
-    expect(RELEASE_NOTES['en'][2].items.join(' ')).toContain('@container');
-    expect(RELEASE_NOTES['zh'][3].items).toHaveLength(3);
-    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('温缓存');
-    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('加载');
-    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('空白屏');
-    expect(RELEASE_NOTES['en'][3].items.join(' ').toLowerCase()).toContain('cache');
-    expect(RELEASE_NOTES['en'][3].items.join(' ').toLowerCase()).toContain('loading');
-    expect(RELEASE_NOTES['en'][3].items.join(' ').toLowerCase()).toContain('blank');
-    expect(RELEASE_NOTES['zh'][4].items).toHaveLength(2);
-    expect(RELEASE_NOTES['zh'][4].items.join(' ')).toContain('1.6.6');
-    expect(RELEASE_NOTES['zh'][4].items.join(' ')).toContain('类型断言');
-    expect(RELEASE_NOTES['en'][4].items.join(' ').toLowerCase()).toContain('1.6.6');
-    expect(RELEASE_NOTES['en'][4].items.join(' ').toLowerCase()).toContain('type assertion');
-    expect(RELEASE_NOTES['zh'][5].items).toHaveLength(3);
-    expect(RELEASE_NOTES['zh'][5].items.join(' ')).toContain('最小化');
-    expect(RELEASE_NOTES['zh'][5].items.join(' ')).toContain('最大化');
-    expect(RELEASE_NOTES['zh'][5].items.join(' ')).toContain('隐藏');
-    expect(RELEASE_NOTES['zh'][5].items.join(' ')).toContain('显示');
-    expect(RELEASE_NOTES['en'][5].items.join(' ').toLowerCase()).toContain('minimize');
-    expect(RELEASE_NOTES['en'][5].items.join(' ').toLowerCase()).toContain('maximize');
-    expect(RELEASE_NOTES['en'][5].items.join(' ').toLowerCase()).toContain('hide');
-    expect(RELEASE_NOTES['en'][5].items.join(' ').toLowerCase()).toContain('show');
+    expect(RELEASE_NOTES['zh'][1].items.join(' ')).toContain('每日投入热力图');
+    expect(RELEASE_NOTES['zh'][1].items.join(' ')).toContain('16–52');
+    expect(RELEASE_NOTES['zh'][1].items.join(' ')).toContain('Dashboard 图表与可视化配色全面联动当前主题与浅/深色模式');
+    expect(RELEASE_NOTES['en'][1].items.join(' ').toLowerCase()).toContain('heatmap');
+    expect(RELEASE_NOTES['en'][1].items.join(' ').toLowerCase()).toContain('16–52');
+    expect(Object.keys(RELEASE_NOTES_TEXTS).sort()).toEqual([...ALL_LANGUAGES].sort());
+    expect(RELEASE_NOTES['zh'][2].items).toHaveLength(2);
+    expect(RELEASE_NOTES['zh'][2].items.join(' ')).toContain('全部便签');
+    expect(RELEASE_NOTES['zh'][2].items.join(' ')).toContain('双向联动');
+    expect(RELEASE_NOTES['en'][2].items.join(' ').toLowerCase()).toContain('all notes');
+    expect(RELEASE_NOTES['en'][2].items.join(' ').toLowerCase()).toContain('pulse');
+    expect(RELEASE_NOTES['zh'][3].items).toHaveLength(6);
+    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('导出与导入');
+    expect(RELEASE_NOTES['en'][3].items.join(' ')).toContain('Export & import');
+    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('脉络');
+    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('快照');
+    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('额外全库扫描');
+    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('壳层');
+    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('@container');
+    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('暖纸');
+    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('原生');
+    expect(RELEASE_NOTES['en'][3].items.join(' ').toLowerCase()).toContain('timeline');
+    expect(RELEASE_NOTES['en'][3].items.join(' ').toLowerCase()).toContain('snapshot');
+    expect(RELEASE_NOTES['en'][3].items.join(' ').toLowerCase()).toContain('scan');
+    expect(RELEASE_NOTES['en'][3].items.join(' ')).toContain('Native');
+    expect(RELEASE_NOTES['en'][3].items.join(' ')).toContain('Warm Paper');
+    expect(RELEASE_NOTES['en'][3].items.join(' ')).toContain('@container');
+    expect(RELEASE_NOTES['zh'][4].items).toHaveLength(3);
+    expect(RELEASE_NOTES['zh'][4].items.join(' ')).toContain('温缓存');
+    expect(RELEASE_NOTES['zh'][4].items.join(' ')).toContain('加载');
+    expect(RELEASE_NOTES['zh'][4].items.join(' ')).toContain('空白屏');
+    expect(RELEASE_NOTES['en'][4].items.join(' ').toLowerCase()).toContain('cache');
+    expect(RELEASE_NOTES['en'][4].items.join(' ').toLowerCase()).toContain('loading');
+    expect(RELEASE_NOTES['en'][4].items.join(' ').toLowerCase()).toContain('blank');
+    expect(RELEASE_NOTES['zh'][5].items).toHaveLength(2);
+    expect(RELEASE_NOTES['zh'][5].items.join(' ')).toContain('1.6.6');
+    expect(RELEASE_NOTES['zh'][5].items.join(' ')).toContain('类型断言');
+    expect(RELEASE_NOTES['en'][5].items.join(' ').toLowerCase()).toContain('1.6.6');
+    expect(RELEASE_NOTES['en'][5].items.join(' ').toLowerCase()).toContain('type assertion');
+    expect(RELEASE_NOTES['zh'][6].items).toHaveLength(3);
+    expect(RELEASE_NOTES['zh'][6].items.join(' ')).toContain('最小化');
+    expect(RELEASE_NOTES['zh'][6].items.join(' ')).toContain('最大化');
+    expect(RELEASE_NOTES['zh'][6].items.join(' ')).toContain('隐藏');
+    expect(RELEASE_NOTES['zh'][6].items.join(' ')).toContain('显示');
+    expect(RELEASE_NOTES['en'][6].items.join(' ').toLowerCase()).toContain('minimize');
+    expect(RELEASE_NOTES['en'][6].items.join(' ').toLowerCase()).toContain('maximize');
+    expect(RELEASE_NOTES['en'][6].items.join(' ').toLowerCase()).toContain('hide');
+    expect(RELEASE_NOTES['en'][6].items.join(' ').toLowerCase()).toContain('show');
 
     for (const lang of ALL_LANGUAGES) {
       const texts = RELEASE_NOTES_TEXTS[lang];
@@ -426,7 +448,7 @@ describe('12 种语言更新日志完整性与语言切换', () => {
   });
 });
 
-describe('0.7.7 版本号与首页样式规范', () => {
+describe('0.7.8 版本号与首页样式规范', () => {
   const rootDir = process.cwd();
 
   function readJson(fileName: string): Record<string, unknown> {
@@ -435,7 +457,7 @@ describe('0.7.7 版本号与首页样式规范', () => {
     ) as Record<string, unknown>;
   }
 
-  it('manifest / package / versions 与 12 语种 releaseNotes 一致为 0.7.7', () => {
+  it('manifest / package / versions 与 12 语种 releaseNotes 一致为 0.7.8', () => {
     const manifest = readJson('manifest.json');
     const pkg = readJson('package.json');
     const lock = readJson('package-lock.json') as {
@@ -444,18 +466,22 @@ describe('0.7.7 版本号与首页样式规范', () => {
     };
     const versions = readJson('versions.json');
 
-    expect(manifest.version).toBe('0.7.7');
+    expect(manifest.version).toBe('0.7.8');
     expect(manifest.minAppVersion).toBe('1.6.6');
-    expect(pkg.version).toBe('0.7.7');
-    expect(lock.version).toBe('0.7.7');
-    expect(lock.packages?.['']?.version).toBe('0.7.7');
+    expect(manifest.author).toBe('Eason Li');
+    expect(manifest.authorUrl).toBe('https://github.com/staringiht');
+    expect(manifest.isDesktopOnly).toBe(false);
+    expect(pkg.version).toBe('0.7.8');
+    expect(lock.version).toBe('0.7.8');
+    expect(lock.packages?.['']?.version).toBe('0.7.8');
     expect(versions['0.7.6']).toBe('1.6.6');
     expect(versions['0.7.7']).toBe('1.6.6');
+    expect(versions['0.7.8']).toBe('1.6.6');
 
     for (const lang of ALL_LANGUAGES) {
       const latest = getReleaseNotes(lang)[0];
-      expect(latest.version, lang).toBe('0.7.7');
-      expect(latest.items, lang).toHaveLength(2);
+      expect(latest.version, lang).toBe('0.7.8');
+      expect(latest.items, lang).toHaveLength(3);
       for (const item of latest.items) {
         expect(item.trim(), lang).not.toBe('');
       }

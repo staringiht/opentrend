@@ -13,6 +13,7 @@ import { todayLocal } from '../storage/date';
 import type { TendClock } from './clock';
 import { t } from '../i18n';
 import { createElIn, createSpanIn } from './dom';
+import { subscribeRepositoryRefresh } from './refreshThrottle';
 
 
 export interface MessagesChipOptions {
@@ -75,7 +76,9 @@ export function mountMessagesChip(
     const repository = options.repository;
     if (!repository || typeof repository.listTasks !== 'function') return;
     try {
-      const tasks = await repository.listTasks();
+      const snapshot =
+        typeof repository.getTaskSnapshot === 'function' ? repository.getTaskSnapshot() : null;
+      const tasks = snapshot ? [...snapshot.tasks] : await repository.listTasks();
       if (disposed) return;
       const inboxPath = repository.getInboxPath?.() ?? '';
       const today = todayLocal(currentNow());
@@ -105,12 +108,7 @@ export function mountMessagesChip(
     return pending;
   };
 
-  const unsubscribe =
-    typeof options.repository.onChange === 'function'
-      ? options.repository.onChange(() => {
-          void refresh();
-        })
-      : () => {};
+  const unsubscribe = subscribeRepositoryRefresh(options.repository, refresh);
 
   // 跨日：任务没变，但今日到期 / 逾期会换类，数字必须跟着重算。
   const unsubscribeClock =

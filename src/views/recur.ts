@@ -44,6 +44,7 @@ import { setIcon, setIconText, createDivIn, createElIn, createSpanIn } from '../
 import { t } from '../i18n';
 import type { ViewRenderer } from './types';
 import { createLoadingState, peekRecurrenceRules } from './loading';
+import { subscribeRepositoryRefresh } from '../ui/refreshThrottle';
 
 /** 循环频率点选项：本地化标签 → 现有解析器接受的英文表达式。 */
 const RECUR_FREQUENCIES = [
@@ -1116,12 +1117,7 @@ export const render: ViewRenderer = (container, ctx) => {
   if (rulesSnapshot === null) loadingState.show();
 
   // ---- 订阅与清理 ----
-  const unsubscribe =
-    typeof ctx.plugin.repository?.onChange === 'function'
-      ? ctx.plugin.repository.onChange(() => {
-          void refresh();
-        })
-      : () => {};
+  const unsubscribe = subscribeRepositoryRefresh(ctx.plugin.repository, refresh);
 
   ctx.onDispose(() => {
     state.disposed = true;

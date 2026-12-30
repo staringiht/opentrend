@@ -9,6 +9,7 @@ import type { Task } from '../model/types';
 import { QUADRANTS, TASK_RESULTS, isTaskColor } from '../model/types';
 import { normalizeScanRules } from './scanScope';
 import { normalizePath } from './vaultPort';
+import { createTimeSlicer, type TimeSlicer } from './yieldToMain';
 
 export const INDEX_CACHE_VERSION = 1;
 export const INDEX_CACHE_FILENAME = 'index-cache.json';
@@ -117,10 +118,29 @@ function parseCachedTask(value: unknown, expectedPath: string): Task | null {
 }
 
 /**
- * 解析并校验缓存 JSON。版本或扫描范围指纹不符、结构损坏、空串都返回 null，
- * 调用方据此安静回退到真实扫描。
+ * 校验单个文件条目。任何一条任务损坏 / 非对象 / 字段校验失败都让整个文件
+ * 条目作废（不能只丢掉坏任务却保留文件签名，否则该文件的真实任务会被缓存
+ * 永久遮蔽）。返回 null 表示该文件不能使用缓存，必须重读原始 Markdown。
  */
-export function parseIndexCache(raw: string, expectedScopeKey: string): IndexCacheData | null {
+function parseIndexFileEntry(path: string, entry: unknown): IndexCacheFileEntry | null {
+  if (!isRecord(entry)) return null;
+  const mtime = optionalNumber(entry.mtime);
+  const size = optionalNumber(entry.size);
+  if (mtime === undefined || size === undefined) return null;
+  if (!Array.isArray(entry.tasks)) return null;
+  const tasks: Task[] = [];
+  for (const rawTask of entry.tasks) {
+    const task = parseCachedTask(rawTask, path);
+    if (!task) return null;
+    tasks.push(task);
+  }
+  return { mtime, size, tasks };
+}
+
+function parseIndexCacheHeader(
+  raw: string,
+  expectedScopeKey: string,
+): Record<string, unknown> | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -131,20 +151,51 @@ export function parseIndexCache(raw: string, expectedScopeKey: string): IndexCac
   if (parsed.version !== INDEX_CACHE_VERSION) return null;
   if (parsed.scanScopeKey !== expectedScopeKey) return null;
   if (!isRecord(parsed.files)) return null;
+  return parsed;
+}
 
+/**
+ * 解析并校验缓存 JSON。版本或扫描范围指纹不符、结构损坏、空串都返回 null，
+ * 调用方据此安静回退到真实扫描。
+ */
+export function parseIndexCache(raw: string, expectedScopeKey: string): IndexCacheData | null {
+  const parsed = parseIndexCacheHeader(raw, expectedScopeKey);
+  if (!parsed) return null;
+  const source = parsed.files as Record<string, unknown>;
   const files: Record<string, IndexCacheFileEntry> = {};
-  for (const [path, entry] of Object.entries(parsed.files)) {
-    if (!isRecord(entry)) continue;
-    const mtime = optionalNumber(entry.mtime);
-    const size = optionalNumber(entry.size);
-    if (mtime === undefined || size === undefined) continue;
-    if (!Array.isArray(entry.tasks)) continue;
-    const tasks: Task[] = [];
-    for (const rawTask of entry.tasks) {
-      const task = parseCachedTask(rawTask, path);
-      if (task) tasks.push(task);
+  for (const [path, entry] of Object.entries(source)) {
+    const valid = parseIndexFileEntry(path, entry);
+    if (!valid) continue;
+    files[path] = valid;
+  }
+  return {
+    version: INDEX_CACHE_VERSION,
+    scanScopeKey: expectedScopeKey,
+    files,
+  };
+}
+
+/**
+ * 异步版本：大缓存校验时按时间片让出主线程（小缓存不额外产生宏任务）。
+ */
+export async function parseIndexCacheAsync(
+  raw: string,
+  expectedScopeKey: string,
+  slicer: TimeSlicer = createTimeSlicer(),
+): Promise<IndexCacheData | null> {
+  const parsed = parseIndexCacheHeader(raw, expectedScopeKey);
+  if (!parsed) return null;
+  const source = parsed.files as Record<string, unknown>;
+  const files: Record<string, IndexCacheFileEntry> = {};
+  let count = 0;
+  for (const [path, entry] of Object.entries(source)) {
+    const valid = parseIndexFileEntry(path, entry);
+    if (valid) files[path] = valid;
+    count += 1;
+    if (count >= 32) {
+      await slicer.maybeYield(count);
+      count = 0;
     }
-    files[path] = { mtime, size, tasks };
   }
   return {
     version: INDEX_CACHE_VERSION,
@@ -156,4 +207,28 @@ export function parseIndexCache(raw: string, expectedScopeKey: string): IndexCac
 /** 序列化缓存数据（保持紧凑 JSON，便于大库快速读写）。 */
 export function serializeIndexCache(data: IndexCacheData): string {
   return JSON.stringify(data);
+}
+
+/**
+ * 异步序列化：逐文件条目拼接 JSON，并按时间片让出主线程。
+ * 输出与 {@link serializeIndexCache} 等价的紧凑 JSON。
+ */
+export async function serializeIndexCacheAsync(
+  data: IndexCacheData,
+  slicer: TimeSlicer = createTimeSlicer(),
+): Promise<string> {
+  const parts: string[] = [];
+  let count = 0;
+  for (const [path, entry] of Object.entries(data.files)) {
+    parts.push(`${JSON.stringify(path)}:${JSON.stringify(entry)}`);
+    count += 1;
+    if (count >= 32) {
+      await slicer.maybeYield(count);
+      count = 0;
+    }
+  }
+  const header =
+    `{"version":${JSON.stringify(data.version)},` +
+    `"scanScopeKey":${JSON.stringify(data.scanScopeKey)},"files":{`;
+  return `${header}${parts.join(',')}}}`;
 }

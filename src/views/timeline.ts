@@ -16,6 +16,7 @@ import { monthLabel } from '../i18n/datetime';
 import type { Goal, Note, Project, Task } from '../model/types';
 import type { ViewRenderer } from './types';
 import { createLoadingState, peekGoals, peekNotes, peekProjects, peekTasks } from './loading';
+import { subscribeRepositoryRefresh } from '../ui/refreshThrottle';
 import {
   DATE_COLUMN_WIDTH,
   PAGE_SIZE,
@@ -1273,14 +1274,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
   // ---- 仓库 / 时钟订阅 ----
   const repository = ctx.plugin.repository;
-  const scheduleRefresh = (): void => {
-    if (state.disposed) return;
-    void refresh();
-  };
-  const unsubscribeRepository =
-    typeof repository?.onChange === 'function'
-      ? repository.onChange(() => scheduleRefresh())
-      : () => {};
+  const unsubscribeRepository = subscribeRepositoryRefresh(repository, refresh);
 
   const unsubscribeClock = ctx.clock.subscribe((now) => {
     if (state.disposed) return;

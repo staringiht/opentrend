@@ -339,6 +339,16 @@ export class MemoryVaultPort implements VaultPort {
     for (const listener of this.metaListeners) listener(change);
   }
 
+  /** 测试注入：直接触发一次 vault 文件事件（不修改文件内容）。 */
+  emitFileEvent(event: VaultFileEvent, path: string, oldPath?: string): void {
+    this.notifyFile(event, path, oldPath);
+  }
+
+  /** 测试注入：直接触发一次 metadataCache 变更事件。 */
+  emitMetadataChange(path: string): void {
+    this.notifyMeta(path);
+  }
+
   private refreshMetadata(path: string): void {
     const file = this.files.get(path);
     if (!file) return;

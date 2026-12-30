@@ -430,6 +430,7 @@ describe('收件箱安排：补计划日 + 移出', () => {
 
     // 磁盘新增一行、索引跟上之后，同一次扫描立即包含它，不会停在旧快照。
     port.externalEdit(INBOX, `${TASKS}- [ ] 磁盘后来新增的任务\n`);
+    await repo.idle();
     await flush(6);
     const after = selectInboxTasks(await repo.listTasks(), repo.getInboxPath());
     expect(after).toHaveLength(5);

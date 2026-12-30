@@ -13,6 +13,7 @@ import type { Project, Quadrant, Task } from '../model/types';
 import { QUADRANTS } from '../model/types';
 import type { ViewRenderer } from './types';
 import { createLoadingState, peekProjects, peekTasks } from './loading';
+import { subscribeRepositoryRefresh } from '../ui/refreshThrottle';
 import {
   buildTableGroups,
   computeSubtaskProgress,
@@ -1577,20 +1578,10 @@ export const render: ViewRenderer = (container, ctx) => {
     }
   };
 
-  let refreshScheduled = false;
-  const scheduleRefresh = (): void => {
-    if (state.disposed || refreshScheduled) return;
-    refreshScheduled = true;
-    queueMicrotask(() => {
-      refreshScheduled = false;
-      if (!state.disposed) void refresh();
-    });
-  };
-
-  const unsubscribeRepository =
-    typeof ctx.plugin.repository?.onChange === 'function'
-      ? ctx.plugin.repository.onChange(() => scheduleRefresh())
-      : () => {};
+  const unsubscribeRepository = subscribeRepositoryRefresh(
+    ctx.plugin.repository,
+    refresh,
+  );
 
   const unsubscribeClock = ctx.clock.subscribe((now) => {
     if (state.disposed) return;

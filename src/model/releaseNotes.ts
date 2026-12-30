@@ -21,6 +21,7 @@ export interface ReleaseNotesGroupSpec {
 
 /** 版本分组（从新到旧）与每组条目数。 */
 export const RELEASE_NOTES_GROUPS: readonly ReleaseNotesGroupSpec[] = [
+  { version: '0.7.8', count: 3 },
   { version: '0.7.7', count: 2 },
   { version: '0.7.6', count: 2 },
   { version: '0.7.5', count: 6 },
@@ -46,6 +47,9 @@ export const RELEASE_NOTES_ITEM_COUNT = RELEASE_NOTES_GROUPS.reduce(
 /** 12 种语言的更新日志条目，顺序与 `RELEASE_NOTES_GROUPS` 完全对应。 */
 export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
   zh: [
+    '启动更快：后台任务索引延迟到首帧之后执行，最小化 onload()，消除慢插件启动阻塞',
+    '温缓存写盘改为防抖合并（内容未变时零写入），事件风暴自动合并、活动视图优先冷启动、扫描时间片让出主线程，首页便签分页渲染',
+    '配置 / 缓存 / 单文件解析异常相互隔离，坏数据不再拖垮插件；同时精简 main.js 体积',
     "新增首页 Dashboard「每日投入热力图」：嵌在问候卡格言下方，按完成日与便签日期统计近 16–52 周每日投入节律，支持悬停查看明细、点击固定浮层与响应式周数",
     "Dashboard 图表与可视化配色全面联动当前主题与浅/深色模式",
     '首页 / 小便签新增左侧「全部便签」历史列表：按日期倒序分组，支持实时搜索（标题与正文摘要高亮匹配）及「全部 / 今天 / 更早」组合筛选',
@@ -83,6 +87,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     '首个完整工作台版本：首页便签与 24 小时时间线、四象限待办、日/周/月/年规划、项目与目标、循环任务、日历与人生热力图，全量纯 Markdown 安全写回',
   ],
   'zh-TW': [
+    '啟動更快：背景任務索引延後至首幀之後執行，最小化 onload()，消除慢外掛啟動阻塞',
+    '溫快取寫盤改為防抖合併（內容未變時零寫入），事件風暴自動合併、活動檢視優先冷啟動、掃描時間片讓出主執行緒，首頁便箋分頁渲染',
+    '設定／快取／單檔解析異常相互隔離，壞資料不再拖垮外掛；同時精簡 main.js 體積',
     "新增首頁 Dashboard「每日投入熱力圖」：嵌在問候卡格言下方，依完成日與便箋日期統計近 16–52 週每日投入節律，支援滑鼠移入查看明細、點擊固定浮層與響應式週數",
     "Dashboard 圖表與視覺化配色全面連動目前主題與淺／深色模式",
     '首頁 / 小便箋新增左側「全部便箋」歷史列表：依日期倒序分組，支援即時搜尋（標題與正文摘要高亮符合）及「全部 / 今天 / 更早」組合篩選',
@@ -120,6 +127,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     '首個完整工作台版本：首頁便箋與 24 小時時間軸、四象限待辦、日／週／月／年規劃、專案與目標、循環任務、日曆與人生熱力圖，全量純 Markdown 安全寫回',
   ],
   en: [
+    'Faster Obsidian startup: background indexing is deferred until after the first frame with a minimal onload(), eliminating slow-plugin startup blocking',
+    'Debounced index-cache writes (zero disk writes when unchanged), event-storm coalescing, active-view-first cold start, time-sliced scanning, and Home notes pagination',
+    'Fault isolation for corrupted settings, cache, and single-file parse errors, plus a smaller main.js bundle',
     "Added a “Daily investment heatmap” to the Dashboard: embedded beneath the greeting motto, it charts 16–52 weeks of daily activity from completion dates and notes, with hover details, click-to-pin tooltip, and responsive week counts",
     "Dashboard charts and visuals now fully follow the active theme and light/dark mode",
     "Home / notes now has an \"All notes\" history list on the left, grouped by date in descending order with live search (highlighted title and body matches) and combinable All / Today / Earlier filters",
@@ -157,6 +167,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "First complete workspace release: home notes with a 24-hour timeline, four-quadrant to-dos, day/week/month/year planning, projects and goals, recurring tasks, calendar and life grid, all safely written back as plain Markdown",
   ],
   tr: [
+    'Daha hızlı Obsidian başlangıcı: arka plan dizinleme ilk kareden sonraya ertelenir ve onload() en aza indirilir; yavaş eklentilerin başlangıcı engellemesi ortadan kalkar',
+    'Dizin önbelleği yazımlarında debounce (değişiklik yoksa sıfır disk yazımı), olay fırtınalarının birleştirilmesi, etkin görünüm öncelikli soğuk başlatma, zaman dilimli tarama ve Ana Sayfa notlarında sayfalama',
+    'Bozuk ayarlar, önbellek ve tek dosya ayrıştırma hataları için hata izolasyonu; ayrıca daha küçük main.js paketi',
     "Dashboard’a “Günlük emek ısı haritası” eklendi: selamlama sözünün altına yerleşir, tamamlanma tarihleri ve notlardan son 16–52 haftanın günlük etkinliğini gösterir; üzerine gelince ayrıntı, tıklayınca sabitlenen ipucu ve duyarlı hafta sayısı sunar",
     "Dashboard grafikleri ve görselleri artık etkin temayı ve açık/koyu modu tamamen takip ediyor",
     "Ana sayfa / notlar artık solda tarihe göre yeniden eskiye gruplanan bir \"Tüm notlar\" geçmiş listesi gösteriyor; canlı arama (başlık ve içerik eşleşmeleri vurgulanır) ve Tümü / Bugün / Daha önce filtreleri birlikte kullanılabilir",
@@ -194,6 +207,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "İlk eksiksiz çalışma alanı sürümü: ana sayfa notları ve 24 saatlik zaman çizelgesi, dört kadranlı yapılacaklar, gün/hafta/ay/yıl planlama, projeler ve hedefler, yinelenen görevler, takvim ve yaşam ısı haritası; tümü düz Markdown olarak güvenle geri yazılır",
   ],
   de: [
+    'Schnellerer Obsidian-Start: Hintergrundindizierung wird nach dem ersten Frame verzögert und onload() minimal gehalten, sodass langsame Plugins den Start nicht mehr blockieren',
+    'Entprellte Schreibvorgänge für den Index-Cache (keine Schreibzugriffe bei unveränderten Daten), Zusammenfassen von Event-Stürmen, Cold Start mit aktivem View zuerst, zeitgeschnittene Scans und Paginierung der Home-Notizen',
+    'Fehlerisolierung bei beschädigten Einstellungen, Cache- und Einzeldatei-Parsefehlern sowie ein kleineres main.js-Bundle',
     "Neue „Tägliche Einsatz-Heatmap“ im Dashboard: unter dem Begrüßungsspruch eingebettet, zeigt sie 16–52 Wochen täglicher Aktivität aus Abschlussdaten und Notizen – mit Hover-Details, angeheftetem Tooltip per Klick und responsiver Wochenanzahl",
     "Dashboard-Diagramme und Visualisierungen folgen jetzt vollständig dem aktiven Thema sowie dem hellen/dunklen Modus",
     "Startseite / Notizen haben links jetzt eine Verlaufsliste „Alle Notizen“, nach Datum absteigend gruppiert, mit Live-Suche (hervorgehobene Treffer in Titel und Inhalt) und kombinierbaren Filtern Alle / Heute / Früher",
@@ -231,6 +247,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Erste vollständige Arbeitsbereich-Version: Startseitennotizen mit 24-Stunden-Zeitleiste, Vier-Quadranten-Aufgaben, Tages-/Wochen-/Monats-/Jahresplanung, Projekte und Ziele, wiederkehrende Aufgaben, Kalender und Lebensraster – alles sicher als reines Markdown zurückgeschrieben",
   ],
   fr: [
+    'Démarrage d’Obsidian plus rapide : l’indexation en arrière-plan est différée après la première image avec un onload() minimal, supprimant le blocage au démarrage par un plugin lent',
+    'Écritures du cache d’index dématérialisées par debounce (aucune écriture disque si rien n’a changé), regroupement des rafales d’événements, démarrage à froid priorisant la vue active, analyse par tranches de temps et pagination des notes d’accueil',
+    'Isolation des pannes pour les réglages, le cache et les erreurs d’analyse d’un fichier, avec un bundle main.js plus léger',
     "Ajout d’une « Carte de chaleur de l’investissement quotidien » au tableau de bord : intégrée sous la devise d’accueil, elle retrace 16 à 52 semaines d’activité quotidienne à partir des dates d’achèvement et des notes, avec détails au survol, infobulle épinglable au clic et nombre de semaines réactif",
     "Les graphiques et visualisations du tableau de bord suivent désormais entièrement le thème actif et le mode clair/sombre",
     "Accueil / notes dispose désormais à gauche d’une liste « Toutes les notes » groupée par date décroissante, avec recherche en direct (titres et corps surlignés) et filtres combinables Toutes / Aujourd’hui / Plus tôt",
@@ -268,6 +287,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Première version complète de l'espace de travail : notes d'accueil et chronologie sur 24 heures, tâches en quatre quadrants, planification jour/semaine/mois/année, projets et objectifs, tâches récurrentes, calendrier et grille de vie, le tout réenregistré en toute sécurité en Markdown brut",
   ],
   es: [
+    'Inicio de Obsidian más rápido: la indexación en segundo plano se difiere tras el primer fotograma con un onload() mínimo, eliminando el bloqueo de inicio por plugins lentos',
+    'Escrituras de la caché de índice con debounce (cero escrituras en disco si no hay cambios), agrupación de ráfagas de eventos, inicio en frío priorizando la vista activa, escaneo por franjas de tiempo y paginación de notas de Inicio',
+    'Aislamiento de fallos para ajustes, caché y errores de análisis de un archivo, además de un paquete main.js más ligero',
     "Añadido el «Mapa de calor de inversión diaria» al panel de inicio: integrado bajo el lema de bienvenida, muestra 16–52 semanas de actividad diaria según fechas de finalización y notas, con detalles al pasar el cursor, información fijada al hacer clic y semanas adaptables",
     "Los gráficos y visualizaciones del panel ahora siguen por completo el tema activo y el modo claro/oscuro",
     "Inicio / notas añade a la izquierda una lista « Todas las notas » agrupada por fecha descendente, con búsqueda en vivo (título y cuerpo resaltados) y filtros combinables Todas / Hoy / Anteriores",
@@ -305,6 +327,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Primera versión completa del espacio de trabajo: notas de inicio con línea de tiempo de 24 horas, tareas en cuatro cuadrantes, planificación diaria/semanal/mensual/anual, proyectos y objetivos, tareas recurrentes, calendario y cuadrícula de vida, todo reescrito de forma segura en Markdown puro",
   ],
   ja: [
+    '起動の高速化：バックグラウンド索引を初回フレーム後に遅延し、onload() を最小化して遅いプラグインによる起動ブロックを解消',
+    'インデックスキャッシュ書き込みをデバウンス（変更なしなら書き込みゼロ）、イベントストームの合流、アクティブビュー優先のコールドスタート、時間分割スキャン、ホームのメモページネーション',
+    '設定・キャッシュ・単一ファイル解析エラーの障害分離により不正データでもプラグインが落ちず、main.js バンドルも軽量化',
     "Dashboard に「毎日の取り組みヒートマップ」を追加：挨拶文の下に組み込み、完了日とメモの日付から直近 16–52 週間の毎日の取り組みを表示し、ホバーで詳細、クリックで固定表示、週数はレスポンシブに対応",
     "Dashboard のグラフとビジュアル表示が、現在のテーマとライト／ダークモードに完全に連動するようになりました",
     "ホーム / メモの左側に「すべてのメモ」履歴リストを追加：日付の新しい順にグループ化し、リアルタイム検索（タイトルと本文の一致をハイライト）と「すべて / 今日 / 以前」の組み合わせフィルタに対応",
@@ -342,6 +367,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "初の完全なワークスペース版：ホームメモと 24 時間タイムライン、四象限タスク、日／週／月／年計画、プロジェクトと目標、繰り返しタスク、カレンダー、人生ヒートマップ、すべて純粋な Markdown として安全に書き戻し",
   ],
   ru: [
+    'Быстрый запуск Obsidian: фоновая индексация откладывается до первого кадра, а onload() сведён к минимуму — медленные плагины больше не блокируют запуск',
+    'Запись кеша индекса с дебаунсом (ноль записей на диск без изменений), объединение штормов событий, холодный старт с приоритетом активного представления, сканирование временными срезами и постраничный вывод заметок на главной',
+    'Изоляция сбоев при повреждённых настройках, кеше и ошибках разбора отдельного файла, а также уменьшенный размер main.js',
     "В Dashboard добавлена «Тепловая карта ежедневных усилий»: под приветственным девизом она показывает 16–52 недели ежедневной активности по датам завершения задач и заметкам, с подробностями при наведении, закрепляемым по клику тултипом и адаптивным числом недель",
     "Графики и визуальные элементы Dashboard теперь полностью следуют активной теме и светлому/тёмному режиму",
     "Главная / заметки: слева добавлен список «Все заметки» с группировкой по дате в обратном порядке, живым поиском (с подсветкой совпадений в заголовке и тексте) и комбинируемыми фильтрами Все / Сегодня / Раньше",
@@ -379,6 +407,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Первая полноценная версия рабочего пространства: заметки на главной с 24-часовой шкалой, задачи по четырём квадрантам, планирование на день/неделю/месяц/год, проекты и цели, повторяющиеся задачи, календарь и тепловая карта жизни — всё безопасно записывается обратно в чистый Markdown",
   ],
   it: [
+    'Avvio di Obsidian più rapido: l’indicizzazione in background è differita dopo il primo frame con un onload() minimo, eliminando il blocco all’avvio da parte di plugin lenti',
+    'Scritture della cache dell’indice con debounce (zero scritture su disco se nulla è cambiato), raggruppamento delle raffiche di eventi, avvio a freddo con priorità alla vista attiva, scansione a fette di tempo e paginazione delle note della Home',
+    'Isolamento dei guasti per impostazioni, cache ed errori di parsing di singoli file, oltre a un bundle main.js più leggero',
     "Aggiunta la «Mappa di calore dell’impegno quotidiano» al Dashboard: integrata sotto il motto di benvenuto, mostra 16–52 settimane di attività giornaliera da date di completamento e note, con dettagli al passaggio del mouse, suggerimento fissabile al clic e settimane adattive",
     "Grafici e visualizzazioni della Dashboard ora seguono completamente il tema attivo e la modalità chiara/scura",
     "Home / note ora include a sinistra l’elenco « Tutte le note » raggruppato per data decrescente, con ricerca in tempo reale (titolo e corpo evidenziati) e filtri combinabili Tutte / Oggi / Precedenti",
@@ -416,6 +447,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Prima versione completa dell'area di lavoro: note della home con timeline di 24 ore, attività in quattro quadranti, pianificazione giorno/settimana/mese/anno, progetti e obiettivi, attività ricorrenti, calendario e griglia della vita, tutto riscritto in modo sicuro come puro Markdown",
   ],
   'pt-BR': [
+    'Início do Obsidian mais rápido: a indexação em segundo plano é adiada para depois do primeiro quadro com onload() mínimo, eliminando o bloqueio de inicialização por plugins lentos',
+    'Gravações do cache de índice com debounce (zero gravações em disco quando não há mudanças), agrupamento de rajadas de eventos, início a frio priorizando a visualização ativa, varredura fatiada no tempo e paginação das notas da Início',
+    'Isolamento de falhas para configurações, cache e erros de análise de um arquivo, além de um pacote main.js mais leve',
     "Adicionado o “Mapa de calor de investimento diário” ao Dashboard: integrado abaixo do lema de boas-vindas, mostra 16–52 semanas de atividade diária por datas de conclusão e notas, com detalhes ao passar o mouse, dica fixada ao clicar e semanas responsivas",
     "Gráficos e visualizações do Dashboard agora seguem totalmente o tema ativo e o modo claro/escuro",
     "Início / notas agora tem à esquerda a lista « Todas as notas », agrupada por data em ordem decrescente, com busca ao vivo (título e corpo destacados) e filtros combináveis Todas / Hoje / Anteriores",
@@ -453,6 +487,9 @@ export const RELEASE_NOTES_TEXTS: Record<Language, readonly string[]> = {
     "Primeira versão completa do espaço de trabalho: notas iniciais com linha do tempo de 24 horas, tarefas em quatro quadrantes, planejamento diário/semanal/mensal/anual, projetos e metas, tarefas recorrentes, calendário e grade da vida, tudo reescrito com segurança em Markdown puro",
   ],
   ko: [
+    'Obsidian 시작 속도 개선: 백그라운드 인덱싱을 첫 프레임 이후로 지연하고 onload()를 최소화해 느린 플러그인 시작 차단 제거',
+    '인덱스 캐시 쓰기 디바운스(변경 없으면 디스크 쓰기 0회), 이벤트 폭풍 병합, 활성 뷰 우선 콜드 스타트, 시간 분할 스캔, 홈 메모 페이지네이션',
+    '설정 / 캐시 / 단일 파일 파싱 오류에 대한 장애 격리로 손상된 데이터에도 안정 동작, main.js 번들 크기 축소',
     "Dashboard에 “일일 투입 히트맵”을 추가했습니다. 인사말 아래에 배치되어 완료 날짜와 메모 날짜로 최근 16–52주의 일일 활동을 보여 주며, 마우스를 올리면 세부 정보, 클릭하면 고정 팁, 화면 크기에 맞춘 주 수를 제공합니다",
     "Dashboard 차트와 시각 요소가 현재 테마와 라이트/다크 모드에 완전히 연동됩니다",
     "홈 / 메모 왼쪽에 「모든 메모」 기록 목록을 추가했습니다. 날짜 내림차순으로 묶고 실시간 검색(제목과 본문 일치 강조) 및 「전체 / 오늘 / 이전」 조합 필터를 지원합니다",

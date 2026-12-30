@@ -45,6 +45,7 @@ import { setIcon, createDivIn, createElIn, createSpanIn } from '../ui/dom';
 import { t } from '../i18n';
 import type { ViewRenderer } from './types';
 import { createLoadingState, peekNotes, peekProjects, peekTasks } from './loading';
+import { subscribeRepositoryRefresh } from '../ui/refreshThrottle';
 
 type CalendarMode = 'month' | 'week' | 'day';
 
@@ -630,12 +631,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
   // ---- 订阅与清理 ----
 
-  const unsubscribe =
-    typeof repository?.onChange === 'function'
-      ? repository.onChange(() => {
-          void refresh();
-        })
-      : () => {};
+  const unsubscribe = subscribeRepositoryRefresh(repository, refresh);
 
   const unsubscribeClock = ctx.clock.subscribe(() => {
     if (state.disposed) return;

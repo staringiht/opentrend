@@ -18,6 +18,7 @@ import { todayLocal } from '../storage/date';
 import type { TendClock } from './clock';
 import { t } from '../i18n';
 import { createDivIn, createElIn, createSpanIn } from './dom';
+import { subscribeRepositoryRefresh } from './refreshThrottle';
 
 
 export interface StatsChipDefinition {
@@ -125,8 +126,10 @@ export function mountStatsChips(container: HTMLElement, options: StatsChipsOptio
     const repository = options.repository;
     if (!repository || typeof repository.listTasks !== 'function') return;
     try {
+      const snapshot =
+        typeof repository.getTaskSnapshot === 'function' ? repository.getTaskSnapshot() : null;
       const [tasks, notes, projects] = await Promise.all([
-        repository.listTasks(),
+        snapshot ? Promise.resolve([...snapshot.tasks]) : repository.listTasks(),
         repository.listNotes(),
         repository.listProjects(),
       ]);
@@ -157,12 +160,7 @@ export function mountStatsChips(container: HTMLElement, options: StatsChipsOptio
     return pending;
   };
 
-  const unsubscribe =
-    typeof options.repository.onChange === 'function'
-      ? options.repository.onChange(() => {
-          void refresh();
-        })
-      : () => {};
+  const unsubscribe = subscribeRepositoryRefresh(options.repository, refresh);
 
   // 与视图共用同一个 tick：日期变了就重算，任务本身没变也要换「今天」。
   const unsubscribeClock =

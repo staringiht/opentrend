@@ -81,6 +81,17 @@ export interface VaultPort {
    * 用于插件目录内的温缓存 `index-cache.json`，不触发笔记事件。
    */
   writeDisk?(path: string, data: string): Promise<void>;
+  /**
+   * 重命名 / 替换磁盘文件（可选，真实实现走 `adapter.rename`）。
+   * 温缓存优先写 `index-cache.json.tmp` 再重命名，避免半截 JSON；
+   * 不提供时调用方安静退回直接 `writeDisk`。
+   */
+  renameDisk?(from: string, to: string): Promise<void>;
+  /**
+   * 单文件 stat（可选）。用于事件重索引时 O(1) 判断签名是否变化，
+   * 避免为了找一个文件的 mtime/size 而线性扫全库清单。
+   */
+  statFile?(path: string): Promise<VaultFileInfo | null>;
   /** 覆盖写；文件不存在时按 Obsidian 语义创建。 */
   write(path: string, data: string): Promise<void>;
   /** 在文件末尾追加（自动补换行）；文件不存在时创建。 */
@@ -289,21 +300,42 @@ export class ObsidianVaultPort implements VaultPort {
 
   async writeDisk(path: string, data: string): Promise<void> {
     const normalized = normalizePath(path);
-    const dir = splitPath(normalized).dir;
-    if (dir) {
-      try {
-        let current = '';
-        for (const segment of dir.split('/')) {
-          current = current ? `${current}/${segment}` : segment;
-          if (!(await this.vault.adapter.exists(current))) {
-            await this.vault.adapter.mkdir(current);
-          }
-        }
-      } catch {
-        // 父目录已存在或宿主不提供 exists/mkdir 时继续尝试写入。
-      }
-    }
+    await this.ensureDiskFolder(normalized);
     await this.vault.adapter.write(normalized, data);
+  }
+
+  private async ensureDiskFolder(normalizedPath: string): Promise<void> {
+    const dir = splitPath(normalizedPath).dir;
+    if (!dir) return;
+    try {
+      let current = '';
+      for (const segment of dir.split('/')) {
+        current = current ? `${current}/${segment}` : segment;
+        if (!(await this.vault.adapter.exists(current))) {
+          await this.vault.adapter.mkdir(current);
+        }
+      }
+    } catch {
+      // 父目录已存在或宿主不提供 exists/mkdir 时继续尝试写入。
+    }
+  }
+
+  async renameDisk(from: string, to: string): Promise<void> {
+    const normalizedFrom = normalizePath(from);
+    const normalizedTo = normalizePath(to);
+    await this.ensureDiskFolder(normalizedTo);
+    await this.vault.adapter.rename(normalizedFrom, normalizedTo);
+  }
+
+  async statFile(path: string): Promise<VaultFileInfo | null> {
+    const normalized = normalizePath(path);
+    try {
+      const stat = await this.vault.adapter.stat(normalized);
+      if (!stat) return null;
+      return { path: normalized, mtime: stat.mtime, size: stat.size };
+    } catch {
+      return null;
+    }
   }
 
   private getFile(path: string): TFile {
