@@ -13,6 +13,7 @@
  * 纯函数：不读 vault、不碰 DOM，视图与测试都调用这里。
  */
 import type { Task } from './types';
+import { compareZh } from './collator';
 import { isDueToday } from './home';
 import { parseDate } from '../storage/date';
 import { t } from '../i18n';
@@ -41,7 +42,7 @@ function sortByDueThenTitle(a: Task, b: Task): number {
   const da = a.dueDate ?? '';
   const db = b.dueDate ?? '';
   if (da !== db) return da < db ? -1 : 1;
-  return a.title.localeCompare(b.title, 'zh-Hans-CN');
+  return compareZh(a.title, b.title);
 }
 
 /**

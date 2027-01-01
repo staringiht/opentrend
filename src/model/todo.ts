@@ -98,6 +98,48 @@ export function resolveProject(
   });
 }
 
+interface ProjectLookupEntry {
+  project: Project;
+  index: number;
+}
+
+/**
+ * 预构建项目查找表：与 `resolveProject` 语义完全一致（精确 id / filePath、
+ * 规范化后忽略大小写的 slug / name、`#项目/` 前缀、同名取列表最早项），
+ * 但每次查询从 O(P) 线性扫描降为 O(1)。
+ */
+export function buildProjectLookup(
+  projects: readonly Project[],
+): (reference: string | undefined) => Project | undefined {
+  const exact = new Map<string, ProjectLookupEntry>();
+  const normalized = new Map<string, ProjectLookupEntry>();
+  const remember = (
+    map: Map<string, ProjectLookupEntry>,
+    key: string,
+    entry: ProjectLookupEntry,
+  ): void => {
+    if (!map.has(key)) map.set(key, entry);
+  };
+  projects.forEach((project, index) => {
+    const entry: ProjectLookupEntry = { project, index };
+    remember(exact, project.id, entry);
+    remember(exact, project.filePath, entry);
+    remember(normalized, project.slug.toLowerCase(), entry);
+    remember(normalized, project.name.trim().toLowerCase(), entry);
+  });
+  return (reference: string | undefined): Project | undefined => {
+    if (typeof reference !== 'string') return undefined;
+    const needle = normalizeProjectRef(reference).toLowerCase();
+    if (!needle) return undefined;
+    const candidates = [exact.get(reference), normalized.get(needle)];
+    let best: ProjectLookupEntry | undefined;
+    for (const candidate of candidates) {
+      if (candidate && (!best || candidate.index < best.index)) best = candidate;
+    }
+    return best?.project;
+  };
+}
+
 /**
  * 解析快速输入：
  * - `/q1`–`/q4` 定象限（默认取 `defaultQuadrant`）；

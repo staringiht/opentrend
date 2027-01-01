@@ -52,6 +52,10 @@ export interface StatsChips {
   readonly root: HTMLElement;
   /** 立即重算一次。 */
   refresh(): Promise<void>;
+  /** 壳层脱离容器时暂停仓库刷新。 */
+  pause?(): void;
+  /** 壳层挂回容器时恢复并在期间有变更时补刷一次。 */
+  resume?(): void;
   /** 当前数字（测试 / 无障碍文案用）。 */
   counts(): OverviewCounts;
   destroy(): void;
@@ -128,9 +132,14 @@ export function mountStatsChips(container: HTMLElement, options: StatsChipsOptio
     try {
       const snapshot =
         typeof repository.getTaskSnapshot === 'function' ? repository.getTaskSnapshot() : null;
+      // 顶栏只数便签数量与收藏，读 frontmatter 摘要即可；绝不触发全量正文读盘。
+      const notesPromise =
+        typeof repository.listNoteSummaries === 'function'
+          ? repository.listNoteSummaries()
+          : repository.listNotes();
       const [tasks, notes, projects] = await Promise.all([
         snapshot ? Promise.resolve([...snapshot.tasks]) : repository.listTasks(),
-        repository.listNotes(),
+        notesPromise,
         repository.listProjects(),
       ]);
       if (disposed) return;
@@ -160,12 +169,34 @@ export function mountStatsChips(container: HTMLElement, options: StatsChipsOptio
     return pending;
   };
 
-  const unsubscribe = subscribeRepositoryRefresh(options.repository, refresh);
+  let suspended = false;
+  let dirtyWhileSuspended = false;
+  const resumeListeners = new Set<() => void>();
+  const suspension = {
+    isSuspended: () => suspended,
+    onResume: (fn: () => void) => {
+      resumeListeners.add(fn);
+      return () => {
+        resumeListeners.delete(fn);
+      };
+    },
+  };
+
+  const unsubscribe = subscribeRepositoryRefresh(
+    options.repository,
+    refresh,
+    undefined,
+    suspension,
+  );
 
   // 与视图共用同一个 tick：日期变了就重算，任务本身没变也要换「今天」。
   const unsubscribeClock =
     options.clock?.subscribe(() => {
       if (disposed) return;
+      if (suspended) {
+        if (todayLocal(currentNow()) !== lastToday) dirtyWhileSuspended = true;
+        return;
+      }
       if (todayLocal(currentNow()) === lastToday) return;
       void refresh();
     }) ?? (() => {});
@@ -178,8 +209,20 @@ export function mountStatsChips(container: HTMLElement, options: StatsChipsOptio
       return { ...counts };
     },
     refresh,
+    pause(): void {
+      suspended = true;
+    },
+    resume(): void {
+      if (!suspended) return;
+      suspended = false;
+      const shouldRefresh = dirtyWhileSuspended || todayLocal(currentNow()) !== lastToday;
+      dirtyWhileSuspended = false;
+      for (const listener of [...resumeListeners]) listener();
+      if (shouldRefresh && !disposed) void refresh();
+    },
     destroy(): void {
       disposed = true;
+      resumeListeners.clear();
       unsubscribeClock();
       unsubscribe();
       root.remove();

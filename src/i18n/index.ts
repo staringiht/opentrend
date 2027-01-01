@@ -43,20 +43,34 @@ export type Language =
   | 'pt-BR'
   | 'ko';
 
-const DICTIONARIES: Record<Language, Record<MessageKey, string>> = {
-  zh,
-  'zh-TW': zhTW,
-  en,
-  tr,
-  de,
-  fr,
-  es,
-  ja,
-  ru,
-  it,
-  'pt-BR': ptBR,
-  ko,
-};
+function getDictionary(lang: Language): Record<MessageKey, string> {
+  switch (lang) {
+    case 'zh':
+      return zh;
+    case 'zh-TW':
+      return zhTW;
+    case 'en':
+      return en;
+    case 'tr':
+      return tr;
+    case 'de':
+      return de;
+    case 'fr':
+      return fr;
+    case 'es':
+      return es;
+    case 'ja':
+      return ja;
+    case 'ru':
+      return ru;
+    case 'it':
+      return it;
+    case 'pt-BR':
+      return ptBR;
+    case 'ko':
+      return ko;
+  }
+}
 
 /** 纯函数，便于单测：任何异常输入都回落简体中文。 */
 export function detectLanguage(locale: unknown): Language {
@@ -114,7 +128,7 @@ export function t(
   vars?: Record<string, string | number>,
   lang: Language = language,
 ): string {
-  const text = DICTIONARIES[lang][key];
+  const text = getDictionary(lang)[key];
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) =>
     Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : whole,

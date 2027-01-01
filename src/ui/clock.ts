@@ -24,6 +24,10 @@ export interface TendClock {
    * 返回取消订阅函数。
    */
   subscribe(listener: ClockListener): ClockUnsubscribe;
+  /** 暂停 tick 定时器但保留订阅（壳脱离 DOM 时使用，可选）。 */
+  pause?(): void;
+  /** 恢复 tick 定时器（重新挂载时使用，可选）。 */
+  resume?(): void;
   /** 停止定时器并清空订阅（壳销毁时调用）。 */
   dispose(): void;
 }
@@ -47,6 +51,7 @@ export function createClock(options: ClockOptions = {}): TendClock {
   const listeners = new Set<ClockListener>();
   let timer: number | null = null;
   let disposed = false;
+  let paused = false;
 
   const tick = (): void => {
     const current = now();
@@ -61,7 +66,7 @@ export function createClock(options: ClockOptions = {}): TendClock {
   };
 
   const start = (): void => {
-    if (disposed || timer !== null || !win) return;
+    if (disposed || paused || timer !== null || !win) return;
     timer = win.setInterval(tick, intervalMs);
   };
 
@@ -86,6 +91,16 @@ export function createClock(options: ClockOptions = {}): TendClock {
         listeners.delete(listener);
         if (listeners.size === 0) stop();
       };
+    },
+    pause(): void {
+      if (disposed) return;
+      paused = true;
+      stop();
+    },
+    resume(): void {
+      if (disposed) return;
+      paused = false;
+      if (listeners.size > 0) start();
     },
     dispose(): void {
       disposed = true;

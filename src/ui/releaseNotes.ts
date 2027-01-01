@@ -67,14 +67,17 @@ export function openReleaseNotesModal(options: ReleaseNotesModalOptions): ModalH
     body.appendChild(sectionEl);
   });
 
-  return openModal({
+  const handle = openModal({
     container: options.container,
     doc,
     title: t('releaseNotes.title', undefined, lang),
     subtitle: `v${currentVersion}`,
-    width: 620,
+    width: 760,
     body,
     buttons: [{ label: t('releaseNotes.close', undefined, lang), primary: true }],
     onClose: options.onClose,
   });
+  handle.root.classList.add('tend-release-modal');
+  handle.card.classList.add('tend-modal-card-release');
+  return handle;
 }

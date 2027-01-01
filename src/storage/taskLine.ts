@@ -190,15 +190,34 @@ export interface TaskLineSpec {
 const TASK_LINE_RE = /^([ \t]*)([-*+])([ \t]+)\[([^\]\r\n])\](?:([ \t]+)([\s\S]*))?$/;
 
 /** 日期类 emoji token 的定义。 */
-const DATE_TOKEN_DEFS: ReadonlyArray<{ kind: TaskTokenKind; emoji: string }> = [
-  { kind: 'due', emoji: '📅' },
-  { kind: 'scheduled', emoji: '⏳' },
-  { kind: 'start', emoji: '🛫' },
-  { kind: 'done', emoji: '✅' },
-  { kind: 'created', emoji: '➕' },
+const DATE_TOKEN_DEFS: ReadonlyArray<{ kind: TaskTokenKind; emoji: string; re: RegExp }> = [
+  { kind: 'due', emoji: '📅', re: /📅\uFE0F?\s*(\d{4}-\d{2}-\d{2})/g },
+  { kind: 'scheduled', emoji: '⏳', re: /⏳\uFE0F?\s*(\d{4}-\d{2}-\d{2})/g },
+  { kind: 'start', emoji: '🛫', re: /🛫\uFE0F?\s*(\d{4}-\d{2}-\d{2})/g },
+  { kind: 'done', emoji: '✅', re: /✅\uFE0F?\s*(\d{4}-\d{2}-\d{2})/g },
+  { kind: 'created', emoji: '➕', re: /➕\uFE0F?\s*(\d{4}-\d{2}-\d{2})/g },
 ];
 
 const ESTIMATE_RE = /⏱\uFE0F?\s*(\d+(?:\.\d+)?)(?:\s*(m|min|mins|h|hr|hrs|hour|hours|d|day|days))?\b/i;
+const ESTIMATE_RE_GLOBAL = /⏱\uFE0F?\s*(\d+(?:\.\d+)?)(?:\s*(m|min|mins|h|hr|hrs|hour|hours|d|day|days))?\b/gi;
+
+const MASK_PATTERNS: ReadonlyArray<RegExp> = [
+  /`[^`\n]*`/g,
+  /\[\[[^\]\n]*\]\]/g,
+  /\[[^\]\n]*\]\([^)\n]*\)/g,
+  /<[^>\n]*>/g,
+  /https?:\/\/[^\s)]+/g,
+  /<!--[\s\S]*?-->/g,
+];
+
+function mayNeedMasking(raw: string): boolean {
+  return (
+    raw.indexOf('`') >= 0 ||
+    raw.indexOf('[') >= 0 ||
+    raw.indexOf('<') >= 0 ||
+    raw.indexOf('http') >= 0
+  );
+}
 
 /** 任务颜色 token：四套皮肤 / 自定义 `#rrggbb` / 旧四色。 */
 const TASK_COLOR_RE =
@@ -317,28 +336,42 @@ function escapeRegExp(value: string): string {
  * 注意：emoji 等非 BMP 字符在 JS 字符串里是 2 个 UTF-16 码元，按 code unit 替换才不变长。
  */
 function maskNonText(raw: string, extraRanges: Array<[number, number]> = []): string {
-  const masked = raw.split('');
-  const ranges: Array<[number, number]> = [...extraRanges];
-  const patterns: RegExp[] = [
-    /`[^`\n]*`/g,
-    /\[\[[^\]\n]*\]\]/g,
-    /\[[^\]\n]*\]\([^)\n]*\)/g,
-    /<[^>\n]*>/g,
-    /https?:\/\/[^\s)]+/g,
-    /<!--[\s\S]*?-->/g,
-  ];
-  for (const pattern of patterns) {
-    for (const match of raw.matchAll(pattern)) {
-      if (match.index === undefined) continue;
-      ranges.push([match.index, match.index + match[0].length]);
+  const hasExtra = extraRanges.length > 0;
+  const checkPatterns = mayNeedMasking(raw);
+  if (!hasExtra && !checkPatterns) return raw;
+
+  const ranges: Array<[number, number]> = hasExtra ? extraRanges.slice() : [];
+  if (checkPatterns) {
+    for (const pattern of MASK_PATTERNS) {
+      pattern.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = pattern.exec(raw)) !== null) {
+        if (match[0].length > 0) {
+          ranges.push([match.index, match.index + match[0].length]);
+        }
+      }
     }
   }
-  for (const [start, end] of ranges) {
-    for (let i = start; i < end; i++) {
-      masked[i] = ' ';
+  if (ranges.length === 0) return raw;
+
+  ranges.sort((a, b) => a[0] - b[0]);
+  let result = '';
+  let cursor = 0;
+  const len = raw.length;
+  for (let i = 0; i < ranges.length; i++) {
+    const start = Math.max(cursor, ranges[i][0]);
+    const end = Math.min(len, ranges[i][1]);
+    if (start >= end) continue;
+    if (start > cursor) {
+      result += raw.slice(cursor, start);
     }
+    result += ' '.repeat(end - start);
+    cursor = end;
   }
-  return masked.join('');
+  if (cursor < len) {
+    result += raw.slice(cursor);
+  }
+  return result;
 }
 
 /** 把正文里的空白折叠成单个空格并去首尾。 */
@@ -517,27 +550,27 @@ export function formatTaskLine(spec: TaskLineSpec): string {
 
 /** 解析一行 Markdown；非任务行返回 isTask=false 的骨架结果。 */
 export function parseTaskLine(raw: string): ParsedTaskLine {
-  const empty: ParsedTaskLine = {
-    raw,
-    isTask: false,
-    indent: '',
-    marker: '',
-    statusChar: '',
-    status: 'open',
-    statusStart: -1,
-    statusEnd: -1,
-    bodyStart: raw.length,
-    body: '',
-    title: '',
-    titleSegments: [],
-    tokens: [],
-    tags: [],
-    fields: { status: 'open', title: '', tags: [] },
-    blockId: undefined,
-  };
-
   const match = TASK_LINE_RE.exec(raw);
-  if (!match) return empty;
+  if (!match) {
+    return {
+      raw,
+      isTask: false,
+      indent: '',
+      marker: '',
+      statusChar: '',
+      status: 'open',
+      statusStart: -1,
+      statusEnd: -1,
+      bodyStart: raw.length,
+      body: '',
+      title: '',
+      titleSegments: [],
+      tokens: [],
+      tags: [],
+      fields: { status: 'open', title: '', tags: [] },
+      blockId: undefined,
+    };
+  }
 
   const indent = match[1] ?? '';
   const marker = match[2] ?? '-';
@@ -553,36 +586,47 @@ export function parseTaskLine(raw: string): ParsedTaskLine {
 
   // 描述 / 关联笔记必须在遮罩 `[[…]]` 之前识别：否则关联笔记路径会被遮掉。
   // 找到后连同链接、代码、HTML 一起遮罩，描述正文里的任务语法就不会再被解析。
-  const descriptionSpans = findDescriptionSpans(raw, bodyStart, raw.length);
-  const linkedNoteSpans = findLinkedNoteSpans(raw, bodyStart, raw.length, descriptionSpans);
-  const baseProtected = [...descriptionSpans, ...linkedNoteSpans];
-  const typeMasked = maskNonText(
-    raw,
-    baseProtected.map((span) => [span.start, span.end] as [number, number]),
-  );
+  const hasDescMarker = raw.indexOf(DESCRIPTION_OPEN, bodyStart) >= 0;
+  const hasLinkedMarker = raw.indexOf('📄', bodyStart) >= 0;
+  const descriptionSpans = hasDescMarker
+    ? findDescriptionSpans(raw, bodyStart, raw.length)
+    : [];
+  const linkedNoteSpans = hasLinkedMarker
+    ? findLinkedNoteSpans(raw, bodyStart, raw.length, descriptionSpans)
+    : [];
+  const baseProtected =
+    descriptionSpans.length || linkedNoteSpans.length
+      ? [...descriptionSpans, ...linkedNoteSpans]
+      : [];
+  const baseRanges = baseProtected.map((span) => [span.start, span.end] as [number, number]);
+  const typeMasked = maskNonText(raw, baseRanges);
   const taskTypeSpans: ProtectedSpan[] = [];
-  TASK_TYPE_RE.lastIndex = 0;
-  for (const found of typeMasked.matchAll(TASK_TYPE_RE)) {
-    if (found.index === undefined) continue;
-    const tokenStart = found.index;
-    const label = found[1] ?? '';
-    if (!label) continue;
-    const tokenEnd = tokenStart + found[0].length;
-    if (tokenStart < bodyStart || tokenEnd > raw.length) continue;
-    const valueStart = tokenEnd - label.length;
-    taskTypeSpans.push({
-      start: tokenStart,
-      end: tokenEnd,
-      valueStart,
-      valueEnd: tokenEnd,
-      value: label,
-    });
+  if (raw.indexOf('🏷', bodyStart) >= 0) {
+    TASK_TYPE_RE.lastIndex = 0;
+    for (const found of typeMasked.matchAll(TASK_TYPE_RE)) {
+      if (found.index === undefined) continue;
+      const tokenStart = found.index;
+      const label = found[1] ?? '';
+      if (!label) continue;
+      const tokenEnd = tokenStart + found[0].length;
+      if (tokenStart < bodyStart || tokenEnd > raw.length) continue;
+      const valueStart = tokenEnd - label.length;
+      taskTypeSpans.push({
+        start: tokenStart,
+        end: tokenEnd,
+        valueStart,
+        valueEnd: tokenEnd,
+        value: label,
+      });
+    }
   }
-  const protectedSpans = [...baseProtected, ...taskTypeSpans];
-  const masked = maskNonText(
-    raw,
-    protectedSpans.map((span) => [span.start, span.end] as [number, number]),
-  );
+  const protectedSpans = taskTypeSpans.length ? [...baseProtected, ...taskTypeSpans] : baseProtected;
+  const masked = taskTypeSpans.length
+    ? maskNonText(
+        raw,
+        protectedSpans.map((span) => [span.start, span.end] as [number, number]),
+      )
+    : typeMasked;
 
   // ---- 块引用：先扣掉，后面的 token 不再越界 ----
   let blockId: TaskBlockIdSpan | undefined;
@@ -689,7 +733,8 @@ export function parseTaskLine(raw: string): ParsedTaskLine {
 
   // ---- 日期类 token ----
   for (const def of DATE_TOKEN_DEFS) {
-    const re = new RegExp(`${escapeRegExp(def.emoji)}\\uFE0F?\\s*(\\d{4}-\\d{2}-\\d{2})`, 'g');
+    if (masked.indexOf(def.emoji, bodyStart) < 0) continue;
+    const re = def.re;
     re.lastIndex = 0;
     let found: RegExpExecArray | null;
     while ((found = re.exec(masked)) !== null) {
@@ -712,23 +757,26 @@ export function parseTaskLine(raw: string): ParsedTaskLine {
   }
 
   // ---- 估时 ----
-  for (const found of masked.matchAll(new RegExp(ESTIMATE_RE.source, 'gi'))) {
-    if (found.index === undefined) continue;
-    const tokenStart = found.index;
-    if (tokenStart < bodyStart || tokenStart >= tokenRegionEnd) continue;
-    const valueStart = tokenStart + found[0].indexOf(found[1]);
-    const valueEnd = tokenStart + found[0].length;
-    if (valueEnd > tokenRegionEnd || insideRecurrence(tokenStart, valueEnd)) continue;
-    const minutes = estimateToMinutes(Number(found[1]), found[2]);
-    tokens.push({
-      kind: 'estimate',
-      start: tokenStart,
-      end: valueEnd,
-      raw: raw.slice(tokenStart, valueEnd),
-      value: String(minutes),
-      valueStart,
-      valueEnd,
-    });
+  if (masked.indexOf('⏱', bodyStart) >= 0) {
+    ESTIMATE_RE_GLOBAL.lastIndex = 0;
+    let found: RegExpExecArray | null;
+    while ((found = ESTIMATE_RE_GLOBAL.exec(masked)) !== null) {
+      const tokenStart = found.index;
+      if (tokenStart < bodyStart || tokenStart >= tokenRegionEnd) continue;
+      const valueStart = tokenStart + found[0].indexOf(found[1]);
+      const valueEnd = tokenStart + found[0].length;
+      if (valueEnd > tokenRegionEnd || insideRecurrence(tokenStart, valueEnd)) continue;
+      const minutes = estimateToMinutes(Number(found[1]), found[2]);
+      tokens.push({
+        kind: 'estimate',
+        start: tokenStart,
+        end: valueEnd,
+        raw: raw.slice(tokenStart, valueEnd),
+        value: String(minutes),
+        valueStart,
+        valueEnd,
+      });
+    }
   }
 
   // ---- 任务颜色 / 任务 icon ----
@@ -1396,5 +1444,5 @@ export function updateTaskLine(raw: string, patch: TaskLinePatch): string {
 
 /** 判断一行是否是任务行。 */
 export function isTaskLine(raw: string): boolean {
-  return parseTaskLine(raw).isTask;
+  return TASK_LINE_RE.test(raw);
 }

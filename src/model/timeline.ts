@@ -10,6 +10,7 @@
  * - 底部近 60 天节奏堆叠统计。
  */
 import type { Goal, Note, Project, Quadrant, Task } from './types';
+import { compareDefault } from './collator';
 import { addDays, parseDate, weekdayOf } from '../storage/date';
 import { t } from '../i18n';
 
@@ -477,7 +478,7 @@ export function buildTracks(
           const byCount = (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0);
           if (byCount !== 0) return byCount;
           if (dimension === 'project') return a.order - b.order;
-          return a.name.localeCompare(b.name);
+          return compareDefault(a.name, b.name);
         });
   return sorted.map((seed, index) => ({
     id: seed.id,
@@ -627,14 +628,19 @@ export function buildTimelineRows(
   const rows: TimelineRow[] = [];
 
   dates.forEach((date, dateIndex) => {
-    const events = (byDate.get(date) ?? []).slice().sort((a, b) => {
-      const byTrack =
-        (trackOrder.get(a.primaryTrackId) ?? 0) - (trackOrder.get(b.primaryTrackId) ?? 0);
+    const keyedEvents = (byDate.get(date) ?? []).map((event) => ({
+      event,
+      trackIdx: event.trackIndices[0] ?? (trackOrder.get(event.primaryTrackId) ?? 0),
+      kindOrder: KIND_ORDER[event.item.kind],
+    }));
+    keyedEvents.sort((a, b) => {
+      const byTrack = a.trackIdx - b.trackIdx;
       if (byTrack !== 0) return byTrack;
-      const byKind = KIND_ORDER[a.item.kind] - KIND_ORDER[b.item.kind];
+      const byKind = a.kindOrder - b.kindOrder;
       if (byKind !== 0) return byKind;
-      return a.item.title.localeCompare(b.item.title);
+      return compareDefault(a.event.item.title, b.event.item.title);
     });
+    const events = keyedEvents.map((e) => e.event);
 
     const groups: Array<{ trackId: string; list: TimelineEvent[] }> = [];
     for (const event of events) {

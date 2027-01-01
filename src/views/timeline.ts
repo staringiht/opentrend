@@ -54,6 +54,8 @@ import { openTaskEditor } from '../ui/taskEditor';
 import { createDivIn, createElIn, createSpanIn } from '../ui/dom';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const TIMELINE_ROW_PAGE_SIZE = 14;
+const MAX_TEMPO_SEGMENTS_PER_DAY = 12;
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -96,6 +98,7 @@ interface TimelineState {
   focusTrack: string | null;
   expanded: Set<string>;
   olderBatches: number;
+  visibleRowLimit: number;
   hoverId: string | null;
   tempoOpen: boolean;
   trackPopOpen: boolean;
@@ -126,6 +129,7 @@ export const render: ViewRenderer = (container, ctx) => {
     focusTrack: null,
     expanded: new Set<string>(),
     olderBatches: 0,
+    visibleRowLimit: TIMELINE_ROW_PAGE_SIZE,
     hoverId: null,
     tempoOpen: false,
     trackPopOpen: false,
@@ -196,6 +200,7 @@ export const render: ViewRenderer = (container, ctx) => {
       state.focusTrack = null;
       state.trackPopOpen = false;
       state.expanded.clear();
+      state.visibleRowLimit = TIMELINE_ROW_PAGE_SIZE;
       render();
     });
     dimButtons.set(dimension, button);
@@ -239,6 +244,7 @@ export const render: ViewRenderer = (container, ctx) => {
       }
       state.types[kind] = next;
       state.olderBatches = 0;
+      state.visibleRowLimit = TIMELINE_ROW_PAGE_SIZE;
       render();
     });
     typeButtons.set(kind, button);
@@ -271,6 +277,7 @@ export const render: ViewRenderer = (container, ctx) => {
       if (state.range === range) return;
       state.range = range;
       state.olderBatches = 0;
+      state.visibleRowLimit = TIMELINE_ROW_PAGE_SIZE;
       render();
     });
     rangeButtons.set(range, button);
@@ -597,7 +604,11 @@ export const render: ViewRenderer = (container, ctx) => {
     return leader;
   }
 
-  function buildRow(row: TimelineRow, singleCol: boolean): HTMLElement {
+  function buildRow(
+    row: TimelineRow,
+    singleCol: boolean,
+    trackById: ReadonlyMap<string, { track: TimelineTrack; index: number }>,
+  ): HTMLElement {
     const rowEl = createDivIn(doc);
     rowEl.className = 'tend-tl-row';
     rowEl.setAttribute('data-tl-row', '');
@@ -696,7 +707,7 @@ export const render: ViewRenderer = (container, ctx) => {
       if (event.trackIndices.length <= 1) continue;
       const first = event.trackIndices[0];
       const last = event.trackIndices[event.trackIndices.length - 1];
-      const primary = currentVisibleTracks.find((track) => track.id === event.primaryTrackId);
+      const primary = trackById.get(event.primaryTrackId)?.track;
       const itemDim = Boolean(focus && !event.trackIds.includes(focus));
       lineSpecs.push({
         event,
@@ -776,7 +787,7 @@ export const render: ViewRenderer = (container, ctx) => {
         const item = event.item;
         const itemDim = Boolean(focus && !event.trackIds.includes(focus));
         const dimClass = itemDim ? ' is-dim' : '';
-        const primary = currentVisibleTracks.find((track) => track.id === event.primaryTrackId);
+        const primary = trackById.get(event.primaryTrackId)?.track;
         const primaryColor = trackColorVar(primary);
         const lastTrackIndex = event.trackIndices[event.trackIndices.length - 1] ?? 0;
         leaders.push(
@@ -805,7 +816,7 @@ export const render: ViewRenderer = (container, ctx) => {
         dots.className = 'tend-tl-pilldots';
         dots.setAttribute('aria-hidden', 'true');
         event.trackIds.slice(0, 3).forEach((trackId) => {
-          const track = currentVisibleTracks.find((candidate) => candidate.id === trackId);
+          const track = trackById.get(trackId)?.track;
           const dot = createSpanIn(doc);
           dot.className = 'tend-tl-pilldot';
           setCssVar(dot, '--tend-tl-track-color', trackColorVar(track));
@@ -822,11 +833,12 @@ export const render: ViewRenderer = (container, ctx) => {
         cardsEl.appendChild(slotEl);
       } else if (slot.kind === 'more') {
         const trackId = slot.trackId ?? '';
-        const track = currentVisibleTracks.find((candidate) => candidate.id === trackId);
+        const trackEntry = trackById.get(trackId);
+        const track = trackEntry?.track;
         const color = trackColorVar(track);
         const itemDim = Boolean(focus && focus !== trackId);
         const dimClass = itemDim ? ' is-dim' : '';
-        const trackIndex = currentVisibleTracks.findIndex((candidate) => candidate.id === trackId);
+        const trackIndex = trackEntry?.index ?? -1;
         leaders.push(
           buildLeader(slot, centerXForTrack(trackIndex < 0 ? 0 : trackIndex), color, dimClass, null),
         );
@@ -871,14 +883,34 @@ export const render: ViewRenderer = (container, ctx) => {
       return;
     }
     let todayInserted = false;
-    for (const row of rows) {
+    const trackById = new Map(
+      currentVisibleTracks.map((track, index) => [track.id, { track, index }]),
+    );
+    const visibleRows = rows.slice(0, state.visibleRowLimit);
+    for (const row of visibleRows) {
       if (!todayInserted && row.date <= state.today) {
         children.push(buildTodaySeparator());
         todayInserted = true;
       }
-      children.push(buildRow(row, singleCol));
+      children.push(buildRow(row, singleCol, trackById));
     }
     if (!todayInserted) children.push(buildTodaySeparator());
+    if (rows.length > visibleRows.length) {
+      const remaining = rows.length - visibleRows.length;
+      const moreWrap = createDivIn(doc);
+      moreWrap.className = 'tend-todo-loadmore';
+      const moreButton = createElIn(doc, 'button');
+      moreButton.type = 'button';
+      moreButton.className = 'ot-load-more';
+      moreButton.setAttribute('data-tend-timeline-load-more', '');
+      moreButton.textContent = t('table.loadMore', { count: remaining });
+      moreButton.addEventListener('click', () => {
+        state.visibleRowLimit += TIMELINE_ROW_PAGE_SIZE;
+        renderBody(rows, singleCol);
+      });
+      moreWrap.appendChild(moreButton);
+      children.push(moreWrap);
+    }
     body.replaceChildren(...children);
   }
 
@@ -945,8 +977,18 @@ export const render: ViewRenderer = (container, ctx) => {
       );
       const stack = createSpanIn(doc);
       stack.className = 'tend-tl-tempo-stack';
+      let remainingCap = MAX_TEMPO_SEGMENTS_PER_DAY;
       for (const segment of day.segments) {
-        for (let i = 0; i < segment.count; i += 1) {
+        if (remainingCap <= 0) break;
+        const count =
+          day.total <= MAX_TEMPO_SEGMENTS_PER_DAY
+            ? segment.count
+            : Math.min(
+                remainingCap,
+                Math.max(1, Math.round((segment.count / day.total) * MAX_TEMPO_SEGMENTS_PER_DAY)),
+              );
+        remainingCap -= count;
+        for (let i = 0; i < count; i += 1) {
           const seg = createSpanIn(doc);
           seg.className = 'tend-tl-tempo-seg';
           setCssVar(seg, '--tend-tl-track-color', `var(--tend-tl-t${segment.colorIndex + 1})`);
@@ -1213,6 +1255,7 @@ export const render: ViewRenderer = (container, ctx) => {
     if (remaining <= 0) return;
     const batch = Math.min(PAGE_SIZE, remaining);
     state.olderBatches += 1;
+    state.visibleRowLimit += batch;
     render();
     ctx.toast.show(t('timeline.loadedOlder', { count: batch }));
   });

@@ -71,8 +71,8 @@ describe('写回索引：增量而不是全量重建', () => {
     await repo.updateTask(tasks[3].id, { status: 'done' });
     await repo.idle();
 
-    // 旧实现是 3 次：定位 1 次 + modify / metadata changed 各重索引 1 次
-    expect(counter.reads()).toBe(2);
+    // 0.8.0 优化后写回会同步更新 fileStats，避免后续 modify 事件再次读盘，因此仅定位读取 1 次
+    expect(counter.reads()).toBeLessThanOrEqual(1);
   });
 
   it('同一文件的 modify + metadataCache changed 合并成一次重索引', async () => {

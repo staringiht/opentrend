@@ -11,6 +11,7 @@
  * - 接下来 7 天 = 未完成任务中计划日或截止日落在当天（同一任务同日只算一次）。
  */
 import type { Note, Project, Quadrant, Task } from './types';
+import { compareZh } from './collator';
 import { QUADRANTS } from './types';
 import { addDays, parseDate, todayLocal, weekdayOf } from '../storage/date';
 import { startOfIsoWeek } from './week';
@@ -202,11 +203,14 @@ export function buildDailyHeatmap(
       const noteCount = dayNotes.length;
       const score = dailyInvestmentScore(completedCount, noteCount);
       const level = dailyInvestmentLevel(score);
-      const allItems: DailyHeatmapItem[] = [
-        ...dayTasks.map((task) => ({ title: task.title, kind: 'task' as const })),
-        ...dayNotes.map((note) => ({ title: noteTitle(note.content), kind: 'note' as const })),
-      ];
-      const items = allItems.slice(0, 3);
+      const totalItems = completedCount + noteCount;
+      const items: DailyHeatmapItem[] = [];
+      for (let i = 0; i < dayTasks.length && items.length < 3; i++) {
+        items.push({ title: dayTasks[i].title, kind: 'task' });
+      }
+      for (let i = 0; i < dayNotes.length && items.length < 3; i++) {
+        items.push({ title: noteTitle(dayNotes[i].content), kind: 'note' });
+      }
       days.push({
         date,
         col,
@@ -218,7 +222,7 @@ export function buildDailyHeatmap(
         score,
         level,
         items,
-        totalItems: allItems.length,
+        totalItems,
       });
     }
     monthColumns.push({ col, month: monthCandidate });
@@ -376,7 +380,7 @@ function compareFocus(a: FocusItem, b: FocusItem): number {
   const da = validDate(a.task.dueDate) ?? validDate(a.task.scheduledDate) ?? '9999-99-99';
   const db = validDate(b.task.dueDate) ?? validDate(b.task.scheduledDate) ?? '9999-99-99';
   if (da !== db) return da < db ? -1 : 1;
-  return a.task.title.localeCompare(b.task.title, 'zh-Hans-CN');
+  return compareZh(a.task.title, b.task.title);
 }
 
 function buildFocusItems(
@@ -412,31 +416,46 @@ function buildAttention(items: readonly FocusItem[], today: string): AttentionIt
   return result.sort(compareFocus);
 }
 
-function quadrantTasks(tasks: readonly Task[], quadrant: Quadrant): Task[] {
-  return tasks
-    .filter((task) => isOpen(task) && task.quadrant === quadrant)
-    .sort((a, b) => {
-      const dueA = validDate(a.dueDate) ?? '9999-99-99';
-      const dueB = validDate(b.dueDate) ?? '9999-99-99';
-      if (dueA !== dueB) return dueA < dueB ? -1 : 1;
-      return a.title.localeCompare(b.title, 'zh-Hans-CN');
+function buildQuadrantBuckets(tasks: readonly Task[]): QuadrantBucket[] {
+  const byQ = new Map<Quadrant, Task[]>();
+  for (const q of QUADRANTS) byQ.set(q, []);
+  for (const task of tasks) {
+    if (!isOpen(task) || !task.quadrant) continue;
+    byQ.get(task.quadrant)?.push(task);
+  }
+  return QUADRANTS.map((quadrant) => {
+    const list = byQ.get(quadrant) ?? [];
+    const keyed = list.map((task) => ({
+      task,
+      due: validDate(task.dueDate) ?? '9999-99-99',
+    }));
+    keyed.sort((a, b) => {
+      if (a.due !== b.due) return a.due < b.due ? -1 : 1;
+      return compareZh(a.task.title, b.task.title);
     });
-}
-
-function countCompletedOn(tasks: readonly Task[], date: string): number {
-  return tasks.filter((task) => validDate(task.completedAt) === date).length;
+    return { quadrant, openCount: list.length, tasks: keyed.map((k) => k.task) };
+  });
 }
 
 function buildLast14(tasks: readonly Task[], today: string): DayCompletion[] {
+  const startDate = addDays(today, -13);
+  const byDate = new Map<string, Task[]>();
+  for (const task of tasks) {
+    const done = validDate(task.completedAt);
+    if (!done || done < startDate || done > today) continue;
+    const bucket = byDate.get(done);
+    if (bucket) bucket.push(task);
+    else byDate.set(done, [task]);
+  }
   const days: DayCompletion[] = [];
   for (let offset = 13; offset >= 0; offset--) {
     const date = addDays(today, -offset);
     const parts = parseDate(date);
-    const completed = tasks.filter((task) => validDate(task.completedAt) === date);
+    const completed = byDate.get(date) ?? [];
     days.push({
       date,
       day: parts?.day ?? 0,
-      count: countCompletedOn(tasks, date),
+      count: completed.length,
       tasks: completed,
     });
   }
@@ -477,33 +496,47 @@ function buildProjectCompletion(
   }
   return rows.sort((a, b) => {
     if (a.count !== b.count) return b.count - a.count;
-    return a.name.localeCompare(b.name, 'zh-Hans-CN');
+    return compareZh(a.name, b.name);
   });
 }
 
 function buildUpcoming(tasks: readonly Task[], today: string): UpcomingDay[] {
+  const endDate = addDays(today, 6);
+  const byDate = new Map<string, Task[]>();
+  const seenByDate = new Map<string, Set<string>>();
+  const addToDate = (date: string, task: Task): void => {
+    let seen = seenByDate.get(date);
+    if (!seen) {
+      seen = new Set();
+      seenByDate.set(date, seen);
+    }
+    if (seen.has(task.id)) return;
+    seen.add(task.id);
+    const bucket = byDate.get(date);
+    if (bucket) bucket.push(task);
+    else byDate.set(date, [task]);
+  };
+  for (const task of tasks) {
+    if (!isOpen(task)) continue;
+    const scheduled = validDate(task.scheduledDate);
+    if (scheduled && scheduled >= today && scheduled <= endDate) addToDate(scheduled, task);
+    const due = validDate(task.dueDate);
+    if (due && due >= today && due <= endDate) addToDate(due, task);
+  }
   const days: UpcomingDay[] = [];
   for (let offset = 0; offset < 7; offset++) {
     const date = addDays(today, offset);
     const parts = parseDate(date);
-    const seen = new Set<string>();
-    const dayTasks: Task[] = [];
+    const dayTasks = byDate.get(date) ?? [];
     const quadrants: Quadrant[] = [];
-    for (const task of tasks) {
-      if (!isOpen(task)) continue;
-      const scheduled = validDate(task.scheduledDate);
-      const due = validDate(task.dueDate);
-      if (scheduled !== date && due !== date) continue;
-      if (seen.has(task.id)) continue;
-      seen.add(task.id);
-      dayTasks.push(task);
+    for (const task of dayTasks) {
       if (task.quadrant && !quadrants.includes(task.quadrant)) quadrants.push(task.quadrant);
     }
     days.push({
       date,
       weekday: weekdayOf(date),
       day: parts?.day ?? 0,
-      count: seen.size,
+      count: dayTasks.length,
       quadrants,
       isToday: date === today,
       tasks: dayTasks,
@@ -571,10 +604,7 @@ export function buildDashboard(
     }
   }
 
-  const quadrants: QuadrantBucket[] = QUADRANTS.map((quadrant) => {
-    const list = quadrantTasks(tasks, quadrant);
-    return { quadrant, openCount: list.length, tasks: list };
-  });
+  const quadrants: QuadrantBucket[] = buildQuadrantBuckets(tasks);
 
   return {
     today: validToday,

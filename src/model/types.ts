@@ -219,6 +219,33 @@ export interface Note {
   updatedAt?: string;
 }
 
+/**
+ * 便签的轻量摘要：只含 frontmatter 元数据，不含正文。
+ *
+ * 列表 / 统计 / 首屏只读它，避免为展示计数或日期分组触发全量便签正文读盘；
+ * 需要正文时再按 id 批量水合（`hydrateNotes`）。
+ */
+export interface NoteSummary {
+  id: string;
+  /** 相对 vault 的路径。 */
+  filePath: string;
+  /** 归属日期 `YYYY-MM-DD`。 */
+  date: string;
+  /** 开始时刻 `HH:mm`。 */
+  startTime: string;
+  /** 持续分钟数。 */
+  durationMinutes: number;
+  /** 卡片颜色（十六进制或主题色名）。 */
+  color?: string;
+  /** 时间轴上的宽度 / 高度（相对单位）。 */
+  width?: number;
+  height?: number;
+  /** 是否收藏。 */
+  starred?: boolean;
+  /** 关联笔记的 wikilink 目标（预留，不实现 UI）。 */
+  linkedNote?: string;
+}
+
 /** 项目（对应 `Tend/项目/*.md` 的 frontmatter）。 */
 export interface Project {
   id: string;
@@ -372,6 +399,10 @@ export interface RepositoryChange {
   source?: 'user' | 'background';
   /** 合并通知时的原始变更明细（可选）。 */
   changes?: RepositoryChange[];
+  /** 受影响的实体类型集合（可选，供订阅方短路过滤）。 */
+  kinds?: ReadonlyArray<'task' | 'note' | 'project' | 'recurrence' | 'goal'>;
+  /** 受影响的文件路径集合（可选，供订阅方短路过滤）。 */
+  paths?: readonly string[];
 }
 
 /** 实体名 → 实体类型。 */

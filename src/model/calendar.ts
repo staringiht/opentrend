@@ -16,6 +16,7 @@
  * 不读写 vault、不碰 DOM，视图与测试都调用这里。
  */
 import type { Note, Quadrant, Task } from './types';
+import { compareZh } from './collator';
 import { addDays, daysInMonth, formatDate, parseDate, weekdayOf } from '../storage/date';
 import { t } from '../i18n';
 import {
@@ -230,7 +231,17 @@ function compareEntries(a: CalendarEntry, b: CalendarEntry): number {
   if (a.time && !b.time) return -1;
   if (!a.time && b.time) return 1;
   if (a.kind !== b.kind) return KIND_ORDER[a.kind] - KIND_ORDER[b.kind];
-  return a.title.localeCompare(b.title, 'zh-Hans-CN');
+  return compareZh(a.title, b.title);
+}
+
+function groupEntriesByDate(entries: readonly CalendarEntry[]): Map<string, CalendarEntry[]> {
+  const map = new Map<string, CalendarEntry[]>();
+  for (const entry of entries) {
+    const bucket = map.get(entry.date);
+    if (bucket) bucket.push(entry);
+    else map.set(entry.date, [entry]);
+  }
+  return map;
 }
 
 /** 某一天的条目（升序）。 */
@@ -293,10 +304,12 @@ export function buildCalendarMonth(
     cells.push({ date: null, day: null, isToday: false, entries: [] });
   }
 
+  const byDate = groupEntriesByDate(entries);
   const monthEntries: CalendarEntry[] = [];
-  for (let day = 1; day <= daysInMonth(year, month); day++) {
+  const totalDays = daysInMonth(year, month);
+  for (let day = 1; day <= totalDays; day++) {
     const date = formatDate(year, month, day);
-    const dayEntries = entriesOn(entries, date);
+    const dayEntries = (byDate.get(date) ?? []).slice().sort(compareEntries);
     monthEntries.push(...dayEntries);
     cells.push({ date, day, isToday: date === today, entries: dayEntries });
   }
@@ -357,12 +370,13 @@ export function buildCalendarWeek(
   anchor: string,
   today: string,
 ): CalendarWeek {
+  const byDate = groupEntriesByDate(entries);
   const start = startOfWeek(anchor);
   const days: CalendarWeekDay[] = [];
   const weekEntries: CalendarEntry[] = [];
   for (let index = 0; index < 7; index++) {
     const date = addDays(start, index);
-    const dayEntries = entriesOn(entries, date);
+    const dayEntries = (byDate.get(date) ?? []).slice().sort(compareEntries);
     weekEntries.push(...dayEntries);
     days.push({
       date,

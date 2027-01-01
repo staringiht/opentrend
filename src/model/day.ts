@@ -14,6 +14,7 @@
  * 不读写 vault、不碰 DOM，视图与测试都调用这里。
  */
 import type { Quadrant, Task, TaskResult } from './types';
+import { compareZh } from './collator';
 import { isTaskResult } from './result';
 import { t } from '../i18n';
 import { monthLabel, WEEKDAY_LABELS } from '../i18n/datetime';
@@ -93,7 +94,7 @@ function compareEntries(a: DayEntry, b: DayEntry): number {
   const ea = a.task.estimatedMinutes ?? 0;
   const eb = b.task.estimatedMinutes ?? 0;
   if (ea !== eb) return eb - ea;
-  return a.task.title.localeCompare(b.task.title, 'zh-Hans-CN');
+  return compareZh(a.task.title, b.task.title);
 }
 
 /** 未分类任务排在 Q4 之后。 */

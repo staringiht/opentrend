@@ -121,6 +121,14 @@ export interface VaultPort {
    */
   metadataSettled?(): boolean;
   /**
+   * metadataCache 是否已完成初始解析（可选，性能优化用）。
+   *
+   * `listMarkdownFiles()` 走 `vault.getMarkdownFiles()`，打开库早期快照可能漏文件；
+   * 当 metadataCache 已经 resolved 且快照非空时，文件清单可信，无需再递归走
+   * `listMarkdownFilesInFolder`（adapter.list）。未实现该方法的测试端口仍走目录直列兜底。
+   */
+  isMetadataResolved?(): boolean;
+  /**
    * 订阅「初始解析完成」（可选）。宿主只在 onload 之后才收到 `resolved` 事件，
    * 因此这里要求的是**之后**这一次；已经就绪时实现方应立即回调订阅者。
    */
@@ -203,6 +211,14 @@ export class ObsidianVaultPort implements VaultPort {
   metadataSettled(): boolean {
     // 只认真正的 `resolved`。`workspace.layoutReady` 在官方 1.15.1 上会早于
     // metadataCache 完成首轮解析，用它兜底会把偏小的空缓存当成「已就绪」。
+    return this.metadataResolved;
+  }
+
+  isMetadataResolved(): boolean {
+    // 官方宿主暴露 metadataCache.resolved；测试替身 / 老宿主没有该字段时
+    // 退回自己监听到的 resolved 事件标记。
+    const cache = this.app.metadataCache as { resolved?: unknown } | undefined;
+    if (typeof cache?.resolved === 'boolean') return cache.resolved;
     return this.metadataResolved;
   }
 
@@ -329,6 +345,15 @@ export class ObsidianVaultPort implements VaultPort {
 
   async statFile(path: string): Promise<VaultFileInfo | null> {
     const normalized = normalizePath(path);
+    const cached = this.vault.getAbstractFileByPath(normalized);
+    if (
+      isTFileLike(cached) &&
+      cached.stat &&
+      typeof cached.stat.mtime === 'number' &&
+      typeof cached.stat.size === 'number'
+    ) {
+      return { path: normalized, mtime: cached.stat.mtime, size: cached.stat.size };
+    }
     try {
       const stat = await this.vault.adapter.stat(normalized);
       if (!stat) return null;

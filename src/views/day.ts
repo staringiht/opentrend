@@ -45,10 +45,14 @@ import {
   reviewOutcomeMessage,
 } from '../review';
 import { setIcon, setIconText, createDivIn, createElIn, createSpanIn } from '../ui/dom';
-import { t } from '../i18n';
+import { language, t } from '../i18n';
+import { openNewTaskModal } from '../ui/newTaskModal';
+import { mountTodayFocusCard } from '../ui/todayFocusCard';
+import { createTaskQuickActionsController } from '../ui/taskQuickActions';
 import type { ViewRenderer } from './types';
 import { createLoadingState, peekProjects, peekTasks } from './loading';
 import { subscribeRepositoryRefresh } from '../ui/refreshThrottle';
+import { buildRenderSignature, contentFingerprint } from './renderSignature';
 
 const CHECK_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" ' +
@@ -77,6 +81,8 @@ const QUADRANT_LABEL: Readonly<Record<Quadrant, string>> = {
   Q4: t('day.quadrant.q4'),
 };
 
+const DAY_LIST_PAGE_SIZE = 100;
+
 /** 渲染日待办。 */
 export const render: ViewRenderer = (container, ctx) => {
   const doc = container.ownerDocument;
@@ -92,14 +98,37 @@ export const render: ViewRenderer = (container, ctx) => {
     timer: null as TimerSession | null,
     /** 任务结果面板正在编辑的任务 id。 */
     resultTargetId: null as string | null,
+    /** 当前列表可见行数上限。 */
+    visibleLimit: DAY_LIST_PAGE_SIZE,
   };
-
-  let focusTimer: number | null = null;
 
   const root = createDivIn(doc);
   root.className = 'tend-day';
   container.appendChild(root);
   const loadingState = createLoadingState(root, doc);
+  const focusSlot = createDivIn(doc);
+  focusSlot.className = 'tend-today-focus-slot';
+  const quickActions = createTaskQuickActionsController({
+    doc,
+    repository: ctx.plugin.repository,
+    projects: () => state.projects,
+    today: () => state.today,
+    focusTimer: ctx.focusTimer,
+    toast: (message) => ctx.toast.show(message),
+    onChanged: () => {
+      void refresh();
+    },
+  });
+  const focusCard = mountTodayFocusCard({
+    container: focusSlot,
+    doc,
+    tasks: state.tasks,
+    projects: state.projects,
+    today: state.today,
+    onToggle: (task) => toggleTask(task),
+    onBeforeRender: (container) => quickActions.pruneWithin(container),
+    onRowMount: (row, task) => quickActions.attach(row, task),
+  });
 
   // ---- F-34 标题栏 ----
   const head = createElIn(doc, 'section');
@@ -303,9 +332,19 @@ export const render: ViewRenderer = (container, ctx) => {
   emptyButton.addEventListener('click', () => ctx.navigate('todo'));
   empty.append(emptyIcon, emptyText, emptyButton);
 
-  root.append(head, body, empty);
+  root.append(head, focusSlot, body, empty);
 
   const toast = (message: string): void => ctx.toast.show(message);
+  let lastRenderSignature: string | null = null;
+
+  function renderSignature(): string | null {
+    return buildRenderSignature(repository, [
+      todayLocal(ctx.clock.now()),
+      language,
+      state.resultTargetId,
+      contentFingerprint(state.projects),
+    ]);
+  }
 
   // 命令「跳到今日」：与日待办里的「今天」同一效果 —— 查看日重置为今天并重绘。
   const onTodayIntent = (): void => {
@@ -335,7 +374,11 @@ export const render: ViewRenderer = (container, ctx) => {
       if (state.disposed) return;
       state.tasks = tasks;
       state.projects = projects;
-      paint();
+      const signature = renderSignature();
+      if (signature === null || signature !== lastRenderSignature) {
+        paint();
+        if (signature !== null) lastRenderSignature = signature;
+      }
     } catch (error) {
       if (!state.disposed) toast(t('day.loadFailed', { error: (error as Error).message }));
     } finally {
@@ -359,6 +402,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
   function paint(): void {
     if (state.disposed) return;
+    quickActions.reset();
     const today = todayLocal(ctx.clock.now());
     if (today !== state.today) {
       state.today = today;
@@ -373,6 +417,7 @@ export const render: ViewRenderer = (container, ctx) => {
     paintProgress(summary);
     paintResults(rows);
     paintTimer();
+    focusCard.update({ tasks: state.tasks, projects: state.projects, today: state.today });
 
     list.textContent = '';
     const hasAny = rows.length > 0;
@@ -380,7 +425,25 @@ export const render: ViewRenderer = (container, ctx) => {
     empty.hidden = hasAny;
     if (!hasAny) return;
 
-    for (const entry of rows) list.appendChild(buildRow(entry));
+    for (const entry of rows.slice(0, state.visibleLimit)) {
+      list.appendChild(buildRow(entry));
+    }
+    if (rows.length > state.visibleLimit) {
+      const remaining = rows.length - state.visibleLimit;
+      const moreWrap = createDivIn(doc);
+      moreWrap.className = 'tend-todo-loadmore';
+      const moreButton = createElIn(doc, 'button');
+      moreButton.type = 'button';
+      moreButton.className = 'ot-load-more';
+      moreButton.setAttribute('data-tend-day-load-more', '');
+      moreButton.textContent = t('table.loadMore', { count: remaining });
+      moreButton.addEventListener('click', () => {
+        state.visibleLimit += DAY_LIST_PAGE_SIZE;
+        paint();
+      });
+      moreWrap.appendChild(moreButton);
+      list.appendChild(moreWrap);
+    }
   }
 
   /** 批量结转按钮的可点状态与数字：没有候选就禁用，不摆假按钮。 */
@@ -455,11 +518,11 @@ export const render: ViewRenderer = (container, ctx) => {
 
   function paintResults(rows: DayEntry[] = entries()): void {
     const counts = countResults(rows);
+    const initialCurrent = rows.find((entry) => entry.task.id === state.resultTargetId);
     for (const [result, button] of resultButtons) {
       const badge = button.querySelector('b');
       if (badge) badge.textContent = String(counts[result]);
-      const current = rows.find((entry) => entry.task.id === state.resultTargetId);
-      const pressed = current ? resultOf(current.task) === result : false;
+      const pressed = initialCurrent ? resultOf(initialCurrent.task) === result : false;
       button.setAttribute('aria-pressed', pressed ? 'true' : 'false');
       button.classList.toggle('tend-on', pressed);
     }
@@ -482,7 +545,15 @@ export const render: ViewRenderer = (container, ctx) => {
     if (!previous || !rows.some((entry) => entry.task.id === previous)) {
       state.resultTargetId = rows[0]?.task.id ?? null;
     }
-    for (const entry of rows) {
+    const optionRows = rows.slice(0, state.visibleLimit);
+    if (
+      state.resultTargetId &&
+      !optionRows.some((entry) => entry.task.id === state.resultTargetId)
+    ) {
+      const selectedEntry = rows.find((entry) => entry.task.id === state.resultTargetId);
+      if (selectedEntry) optionRows.push(selectedEntry);
+    }
+    for (const entry of optionRows) {
       const option = createElIn(doc, 'option');
       option.value = entry.task.id;
       option.textContent =
@@ -638,6 +709,7 @@ export const render: ViewRenderer = (container, ctx) => {
         void toggleTask(task);
       }
     });
+    quickActions.attach(row, task);
 
     return row;
   }
@@ -661,20 +733,23 @@ export const render: ViewRenderer = (container, ctx) => {
     }
   }
 
-  // ---- F-35 去四象限并聚焦快速输入 ----
+  // ---- F-35 打开全局新建任务弹框（0.8 去掉就地输入栏） ----
 
   function addTask(): void {
-    ctx.navigate('todo');
-    if (focusTimer !== null) window.clearTimeout(focusTimer);
-    // 视图在 navigate 后立刻被壳清理，因此这个定时器不能因为 disposed 而失效；
-    // 落地前再确认四象限确实可见，避免用户在 80ms 内又切走时抢焦点。
-    focusTimer = window.setTimeout(() => {
-      focusTimer = null;
-      const doc2 = root.ownerDocument;
-      const section = doc2.querySelector<HTMLElement>('.tend-view[data-tend-view="todo"]');
-      if (!section || section.hidden) return;
-      section.querySelector<HTMLInputElement>('.tend-todo-input')?.focus?.();
-    }, 80);
+    if (ctx.openNewTask) {
+      ctx.openNewTask({ defaultDate: state.today });
+      return;
+    }
+    openNewTaskModal({
+      container: ctx.root,
+      doc,
+      repository: ctx.plugin.repository,
+      projects: state.projects,
+      today: state.today,
+      defaultDate: state.today,
+      toast: (message) => toast(message),
+      resolveLanding: (date) => ctx.plugin.resolveTaskLanding?.(date),
+    });
   }
 
   // ---- F-36 番茄钟 ----
@@ -785,7 +860,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
   // ---- 订阅与清理 ----
 
-  const unsubscribe = subscribeRepositoryRefresh(repository, refresh);
+  const unsubscribe = subscribeRepositoryRefresh(repository, refresh, undefined, ctx.suspension);
 
   const unsubscribeClock = ctx.clock.subscribe(() => {
     if (state.disposed) return;
@@ -800,9 +875,6 @@ export const render: ViewRenderer = (container, ctx) => {
 
   ctx.onDispose(() => {
     state.disposed = true;
-    // 注意：不清理 focusTimer——从「＋任务」跳到四象限时视图已被卸载，
-    // 但聚焦输入框仍应发生（定时器内部会确认四象限可见）。
-    focusTimer = null;
     // 切走视图时把进行中的专注结算掉，避免秒数丢失。
     if (state.timer) {
       const elapsed = timerElapsedSeconds();
@@ -813,6 +885,8 @@ export const render: ViewRenderer = (container, ctx) => {
     }
     unsubscribe();
     unsubscribeClock();
+    focusCard.destroy();
+    quickActions.destroy();
     ctx.root.removeEventListener('tend:day-today', onTodayIntent);
     root.remove();
   });

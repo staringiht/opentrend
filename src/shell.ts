@@ -28,12 +28,15 @@ import { mountStatsChips, type StatsChips } from './ui/stats';
 import { mountAttentionBanner, type AttentionBanner } from './ui/digest';
 import { mountMessagesChip, type MessagesChip } from './ui/messagesChip';
 import type { TendRepository } from './model/repository';
-import type { Task } from './model/types';
+import type { Quadrant, Task } from './model/types';
 import { selectInboxTasks } from './model/attention';
 import { todayLocal } from './storage/date';
 import { openInboxPlanner } from './ui/inboxPlanner';
 import { openReleaseNotesModal } from './ui/releaseNotes';
 import { openSearchPanel, openViewPalette, type PanelHandle } from './ui/panel';
+import { openNewTaskModal } from './ui/newTaskModal';
+import { openShortcutHelpModal } from './ui/shortcutHelpModal';
+import { createFocusTimer } from './ui/focusTimer';
 import { clearTaskLocate, requestTaskLocate } from './model/locate';
 import { clearJumpIntents } from './model/jumpIntent';
 import { appendIcon, createDivIn, createElIn, createSpanIn, setIcon } from './ui/dom';
@@ -92,6 +95,12 @@ export interface TendShell {
   openNewNote(): void;
   /** 打开现有「安排收件箱」面板。 */
   openInboxPlanner(): Promise<void>;
+  /** 打开全局居中「新建任务」弹框。 */
+  openNewTask(initialText?: string): void;
+  /** 脱离当前容器但保留壳 DOM / 状态，供标签页关闭后快速复用。 */
+  detach(): void;
+  /** 把脱离的壳重新挂回容器并恢复文档监听 / 时钟。 */
+  reattach(container: HTMLElement): void;
   /** 销毁：定时器、监听、视图清理回调。 */
   destroy(): void;
 }
@@ -179,6 +188,7 @@ export function mountTendShell(options: TendShellOptions): TendShell {
   };
 
   const openReleaseNotes = (): void => {
+    if (root.querySelector('.tend-modal')) return;
     openReleaseNotesModal({
       container: root,
       doc,
@@ -315,6 +325,26 @@ export function mountTendShell(options: TendShellOptions): TendShell {
     '<rect x="3.4" y="13.6" width="7" height="7" rx="1.6"/>' +
     '<rect x="13.6" y="13.6" width="7" height="7" rx="1.6"/></svg>';
 
+  const NEW_TASK_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+    'stroke-linecap="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>';
+  const newTaskButton = createElIn(doc, 'button');
+  newTaskButton.type = 'button';
+  newTaskButton.className = 'tend-newtask-btn';
+  newTaskButton.setAttribute('data-tend-new-task', '');
+  newTaskButton.setAttribute('aria-label', t('shell.newTask'));
+  newTaskButton.setAttribute('title', t('shell.newTaskTitle'));
+  const newTaskIcon = createSpanIn(doc);
+  newTaskIcon.className = 'tend-newtask-btn-icon';
+  setIcon(newTaskIcon, NEW_TASK_ICON);
+  const newTaskLabel = createSpanIn(doc);
+  newTaskLabel.className = 'tend-newtask-btn-label';
+  newTaskLabel.textContent = t('shell.newTask');
+  const newTaskKbd = createElIn(doc, 'kbd');
+  newTaskKbd.className = 'tend-newtask-btn-kbd';
+  newTaskKbd.textContent = 'N';
+  newTaskButton.append(newTaskIcon, newTaskLabel, newTaskKbd);
+
   const searchButton = createElIn(doc, 'button');
   searchButton.type = 'button';
   searchButton.className = 'tend-tool-btn';
@@ -331,10 +361,18 @@ export function mountTendShell(options: TendShellOptions): TendShell {
   paletteButton.setAttribute('title', t('shell.jumpToView'));
   setIcon(paletteButton, PALETTE_ICON);
 
+  const helpButton = createElIn(doc, 'button');
+  helpButton.type = 'button';
+  helpButton.className = 'tend-tool-btn tend-help-btn';
+  helpButton.setAttribute('data-tend-shortcut-help', '');
+  helpButton.setAttribute('aria-label', t('shell.shortcutHelp'));
+  helpButton.setAttribute('title', t('shell.shortcutHelp'));
+  helpButton.textContent = '?';
+
   const skinButton = createElIn(doc, 'button');
   skinButton.type = 'button';
   skinButton.className = 'tend-skin-btn';
-  tools.append(searchButton, paletteButton, skinButton);
+  tools.append(newTaskButton, searchButton, paletteButton, helpButton, skinButton);
 
   topnav.append(brand, menu, tools);
 
@@ -359,6 +397,14 @@ export function mountTendShell(options: TendShellOptions): TendShell {
     doc: doc ?? undefined,
   });
   (root as HTMLElement & { __tendToast?: ToastController }).__tendToast = toast;
+
+  const focusTimer = createFocusTimer({
+    doc,
+    clock,
+    host,
+    toast: (message) => toast.show(message),
+  });
+  tools.insertBefore(focusTimer.element, searchButton);
 
   // ---- 顶栏统计胶囊：数字来自 Repository，点击跳对应视图 ----
   const stats: StatsChips = mountStatsChips(topbar, {
@@ -567,6 +613,8 @@ export function mountTendShell(options: TendShellOptions): TendShell {
     disposers.delete(id);
   };
 
+  const shellResumeListeners = new Set<() => void>();
+
   const ensureSection = (id: ViewId): HTMLElement => {
     const existing = sections.get(id);
     if (existing) return existing;
@@ -578,21 +626,44 @@ export function mountTendShell(options: TendShellOptions): TendShell {
 
     const callbacks: Array<() => void> = [];
     disposers.set(id, callbacks);
+    const resumeListeners = new Set<() => void>();
+    const suspension = {
+      isSuspended: () => detached,
+      onResume: (fn: () => void) => {
+        resumeListeners.add(fn);
+        return () => {
+          resumeListeners.delete(fn);
+        };
+      },
+    };
+    const notifySectionResume = (): void => {
+      for (const listener of [...resumeListeners]) listener();
+    };
+    shellResumeListeners.add(notifySectionResume);
+    callbacks.push(() => {
+      shellResumeListeners.delete(notifySectionResume);
+      resumeListeners.clear();
+    });
     const ctx: ViewContext = {
       view: id,
       plugin: host,
       root: section,
       onCssChange: subscribeCssChange,
       navigate: (next) => setView(next),
-      onDispose: (fn) => callbacks.push(fn),
+      onDispose: (fn) => {
+        callbacks.push(fn);
+      },
       clock,
       toast,
+      focusTimer,
+      suspension,
       setReviewAnchor: (kind, value) => {
         if (kind === 'day') currentDayDate = value;
         else currentWeekStart = value;
       },
       openModal: (options) => openModal({ ...options, container: root, doc: doc ?? undefined }),
       confirm: (options) => confirmDialog({ ...options, container: root, doc: doc ?? undefined }),
+      openNewTask: (options) => showNewTask(options),
     };
 
     const renderer = getRenderer(id);
@@ -665,30 +736,7 @@ export function mountTendShell(options: TendShellOptions): TendShell {
   }
 
   function focusTodoQuickAdd(insertText?: string): void {
-    setView('todo');
-    const section = sections.get('todo');
-    const input = section?.querySelector<HTMLInputElement>('.tend-todo-input');
-    if (!input) return;
-    if (typeof insertText === 'string' && insertText) {
-      const hadFocus = doc.activeElement === input;
-      let start = input.selectionStart ?? input.value.length;
-      let end = input.selectionEnd ?? start;
-      // 刚从别的视图切过来时输入框没有光标：已有内容插到末尾，而不是开头的 0。
-      if (!hadFocus && start === 0 && end === 0) {
-        start = input.value.length;
-        end = start;
-      }
-      input.value = `${input.value.slice(0, start)}${insertText}${input.value.slice(end)}`;
-      const caret = start + insertText.length;
-      try {
-        input.setSelectionRange(caret, caret);
-      } catch {
-        // 某些宿主 / 测试环境没有 selection API；值已写入即可。
-      }
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    input.focus();
-    input.scrollIntoView?.({ block: 'nearest' });
+    openNewTask(insertText);
   }
 
   function openDayToday(): void {
@@ -700,6 +748,43 @@ export function mountTendShell(options: TendShellOptions): TendShell {
     setView('home');
     dispatchIntent('home', 'tend:home-new-note');
   }
+
+  function showNewTask(options: {
+    initialText?: string;
+    defaultDate?: string;
+    defaultQuadrant?: Quadrant | null;
+    defaultProjectId?: string;
+  } = {}): void {
+    if (root.querySelector('.tend-modal')) return;
+    closePanels();
+    closeAllGroups();
+    openNewTaskModal({
+      container: root,
+      doc,
+      repository: host.repository,
+      today: todayLocal(now()),
+      initialText: options.initialText,
+      defaultDate: options.defaultDate,
+      defaultQuadrant: options.defaultQuadrant,
+      defaultProjectId: options.defaultProjectId,
+      toast: (message) => toast.show(message),
+      resolveLanding: (date) => host.resolveTaskLanding?.(date),
+    });
+  }
+
+  function openNewTask(initialText?: string): void {
+    showNewTask({ initialText });
+  }
+
+  newTaskButton.addEventListener('click', () => openNewTask());
+
+  function openShortcutHelp(): void {
+    if (root.querySelector('.tend-modal')) return;
+    closePanels();
+    closeAllGroups();
+    openShortcutHelpModal({ container: root, doc });
+  }
+  helpButton.addEventListener('click', () => openShortcutHelp());
 
   async function openPlannerPanel(): Promise<void> {
     await openPlanner([]);
@@ -766,6 +851,14 @@ export function mountTendShell(options: TendShellOptions): TendShell {
     }
     closeAllGroups();
   };
+  const isTypingTarget = (target: EventTarget | null): boolean => {
+    if (!target || typeof (target as Element).closest !== 'function') return false;
+    const element = target as HTMLElement;
+    const tag = element.tagName?.toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
+    if (element.isContentEditable) return true;
+    return Boolean(element.closest?.('[contenteditable="true"], [contenteditable=""]'));
+  };
   const onKeydown = (event: KeyboardEvent): void => {
     if (event.key === 'Escape' && searchPanel === null && palettePanel === null) {
       closeAllGroups();
@@ -778,6 +871,40 @@ export function mountTendShell(options: TendShellOptions): TendShell {
         return;
       }
       openSearch();
+      return;
+    }
+    if (isTypingTarget(event.target) || isTypingTarget(doc.activeElement)) return;
+    if (event.key === '?' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      if (root.querySelector('.tend-modal')) return;
+      event.preventDefault();
+      openShortcutHelp();
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (root.querySelector('.tend-modal')) return;
+    if (event.key.toLowerCase() === 'n') {
+      event.preventDefault();
+      openNewTask();
+      return;
+    }
+    if (event.key === '1') {
+      event.preventDefault();
+      setView('home');
+      return;
+    }
+    if (event.key === '2') {
+      event.preventDefault();
+      setView('day');
+      return;
+    }
+    if (event.key === '3') {
+      event.preventDefault();
+      setView('week');
+      return;
+    }
+    if (event.key === '4') {
+      event.preventDefault();
+      setView('todo');
     }
   };
   doc.addEventListener('click', onDocumentClick);
@@ -796,6 +923,7 @@ export function mountTendShell(options: TendShellOptions): TendShell {
   const currentVersionRaw = host.getVersion();
   const currentVersion = typeof currentVersionRaw === 'string' ? currentVersionRaw.trim() : '';
   let destroyed = false;
+  let detached = false;
   let releaseNotesTimer: TimerHandle | null = null;
   let releaseNotesRaf: number | null = null;
   const cancelReleaseNotesTimer = (): void => {
@@ -847,8 +975,37 @@ export function mountTendShell(options: TendShellOptions): TendShell {
     openDayToday,
     openNewNote,
     openInboxPlanner: openPlannerPanel,
+    openNewTask,
+    detach(): void {
+      if (destroyed || detached) return;
+      detached = true;
+      closePanels();
+      closeAllGroups();
+      closeAllModals();
+      doc.removeEventListener('click', onDocumentClick);
+      doc.removeEventListener('keydown', onKeydown);
+      clock.pause?.();
+      stats.pause?.();
+      messagesChip?.pause?.();
+      attention?.pause?.();
+      root.remove();
+    },
+    reattach(container: HTMLElement): void {
+      if (destroyed) return;
+      if (!detached && root.parentElement === container) return;
+      detached = false;
+      container.appendChild(root);
+      doc.addEventListener('click', onDocumentClick);
+      doc.addEventListener('keydown', onKeydown);
+      clock.resume?.();
+      stats.resume?.();
+      messagesChip?.resume?.();
+      attention?.resume?.();
+      for (const notify of [...shellResumeListeners]) notify();
+    },
     destroy(): void {
       destroyed = true;
+      detached = false;
       cancelReleaseNotesTimer();
       closePanels();
       clearTaskLocate();
@@ -860,6 +1017,7 @@ export function mountTendShell(options: TendShellOptions): TendShell {
       messagesChip = null;
       attention?.destroy();
       attention = null;
+      focusTimer.destroy();
       closeAllModals();
       toast.destroy();
       doc.removeEventListener('click', onDocumentClick);

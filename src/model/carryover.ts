@@ -16,6 +16,7 @@
  * 已经显式结转过的任务不该继续顶着「承接自」。
  */
 import type { Task } from './types';
+import { compareZh } from './collator';
 import { isDueToday } from './home';
 import { parseDate } from '../storage/date';
 import { t } from '../i18n';
@@ -61,7 +62,7 @@ export function selectCarryoverCandidates(
     const da = a.task.dueDate ?? '';
     const db = b.task.dueDate ?? '';
     if (da !== db) return da < db ? -1 : 1;
-    return a.task.title.localeCompare(b.task.title, 'zh-Hans-CN');
+    return compareZh(a.task.title, b.task.title);
   };
   overdue.sort(byDue);
   dueToday.sort(byDue);

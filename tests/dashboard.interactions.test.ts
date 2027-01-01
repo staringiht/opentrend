@@ -267,7 +267,9 @@ describe('Dashboard 双击跳转', () => {
     const tr = root.querySelector<HTMLElement>(`tr[data-tend-task="${taskId}"]`);
     expect(tr).not.toBeNull();
     expect(tr!.classList.contains('tend-table-row-located')).toBe(true);
-    expect(root.querySelector<HTMLSelectElement>('[data-tend-table-filter]')?.value).toBe('all');
+    const allChip = root.querySelector<HTMLButtonElement>('[data-tend-table-chip="all"]');
+    expect(allChip?.classList.contains('is-active')).toBe(true);
+    expect(allChip?.getAttribute('aria-pressed')).toBe('true');
     // 单击不跳转
   });
 
@@ -307,7 +309,9 @@ describe('Dashboard 双击跳转', () => {
     dblclick(root.querySelector<HTMLElement>('[data-tend-stat="weekDone"]')!);
     await flush();
     expect(shell!.currentView).toBe('table');
-    expect(root.querySelector<HTMLSelectElement>('[data-tend-table-filter]')?.value).toBe('done');
+    const doneChip = root.querySelector<HTMLButtonElement>('[data-tend-table-chip="done"]');
+    expect(doneChip?.classList.contains('is-active')).toBe(true);
+    expect(doneChip?.getAttribute('aria-pressed')).toBe('true');
     const rows = root.querySelectorAll<HTMLElement>('.ot-row');
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) expect(row.classList.contains('ot-done')).toBe(true);
@@ -317,7 +321,9 @@ describe('Dashboard 双击跳转', () => {
     dblclick(root.querySelector<HTMLElement>('.hp[data-metric="year"]')!);
     await flush();
     expect(shell!.currentView).toBe('table');
-    expect(root.querySelector<HTMLSelectElement>('[data-tend-table-filter]')?.value).toBe('done');
+    expect(
+      root.querySelector<HTMLButtonElement>('[data-tend-table-chip="done"]')?.getAttribute('aria-pressed'),
+    ).toBe('true');
   });
 
   it('图表与接下来 7 天双击打开日历并落到那一天', async () => {

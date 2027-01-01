@@ -25,7 +25,7 @@ import {
   requireApiVersion,
 } from 'obsidian';
 import { VIEW_TYPE } from './src/constants';
-import { DEFAULT_VIEW, type ViewId } from './src/router';
+import { DEFAULT_VIEW, resolveViewId, type ViewId } from './src/router';
 import {
   DEFAULT_MOTTO,
   mergeSettings,
@@ -40,6 +40,8 @@ import {
   normalizeScanPath,
   normalizeScanPaths,
   isNewTaskLanding,
+  isPalette,
+  isSkinMode,
   type NewTaskLanding,
   paletteLabel,
   PALETTES,
@@ -66,7 +68,11 @@ import { waitForMetadata } from './src/ui/digest';
 import { createAttentionSession } from './src/ui/attentionSession';
 import { DONATE_HINT, DONATE_TITLE, openDonateModal } from './src/ui/donate';
 import { BackupModal } from './src/ui/backupModal';
-import { t } from './src/i18n';
+import { mountSkinPreviewGrid, type SkinPreviewGridHandle } from './src/ui/skinPreviewGrid';
+import { registerTendBasesView } from './src/bases/basesRegistration';
+import { openOrCreateBaseFile } from './src/storage/basesFiles';
+import type { BasesTemplateId } from './src/model/basesTemplates';
+import { t, language } from './src/i18n';
 import {
   openDailyReviewNote,
   openWeeklyReviewNote,
@@ -180,6 +186,15 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
 
   private store: MarkdownTendRepository | null = null;
   private shell: TendShell | null = null;
+  /**
+   * 标签页关闭后保留的壳缓存：下次打开同一视图且数据 / 皮肤 / 配色 / 语言
+   * 未变时直接挂回原 DOM，跳过整棵壳与视图重建。
+   */
+  private detachedShell: {
+    shell: TendShell;
+    key: string;
+    repository: TendRepository | null;
+  } | null = null;
   private readonly listeners = new Set<(settings: TendSettings) => void>();
   /** 状态栏「存储」节点，根目录变更时原地更新。 */
   private storageEl: HTMLElement | null = null;
@@ -263,6 +278,10 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
       this.notifyBannerHostSignal();
       return new TendMainView(leaf, this);
     });
+
+    // Plan A：注册 Bases 自定义视图。纯运行时能力探测，零读盘 / 零写盘；
+    // 旧 Obsidian / 测试宿主没有 registerBasesView 时安静返回 false。
+    registerTendBasesView(this);
 
     // 布局恢复 / 关闭视图都可能改变「本会话是否挂横幅宿主」；事件驱动唤醒，
     // 不新做轮询或保活定时器。
@@ -372,6 +391,37 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
       },
     });
 
+    // Plan B：5 个原生 .base 模板的一键打开 / 创建命令。
+    this.addCommand({
+      id: 'open-base-tasks',
+      name: t('bases.command.openTasks'),
+      callback: () => this.openBaseTemplate('tasks'),
+    });
+
+    this.addCommand({
+      id: 'open-base-projects',
+      name: t('bases.command.openProjects'),
+      callback: () => this.openBaseTemplate('projects'),
+    });
+
+    this.addCommand({
+      id: 'open-base-goals',
+      name: t('bases.command.openGoals'),
+      callback: () => this.openBaseTemplate('goals'),
+    });
+
+    this.addCommand({
+      id: 'open-base-notes',
+      name: t('bases.command.openNotes'),
+      callback: () => this.openBaseTemplate('notes'),
+    });
+
+    this.addCommand({
+      id: 'open-base-recurrences',
+      name: t('bases.command.openRecurrences'),
+      callback: () => this.openBaseTemplate('recurrences'),
+    });
+
     this.addSettingTab(new TendSettingTab(this.app, this));
 
     this.register(() => {
@@ -391,6 +441,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     }
     this.shell?.destroy();
     this.shell = null;
+    this.clearDetachedShell();
     this.storageEl = null;
     this.listeners.clear();
     this.store?.dispose();
@@ -455,6 +506,7 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     });
     this.repository = this.store;
     previous?.dispose();
+    this.clearDetachedShell();
   }
 
   /** 冷启动优先索引：收件箱、今日任务文件、当前活动笔记。 */
@@ -595,6 +647,38 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
       layoutReadyMs: this.layoutReadyMs || base.layoutReadyMs,
       firstPaintReadyMs: this.firstPaintReadyMs || base.firstPaintReadyMs,
     };
+  }
+
+  /** Bases 视图等独立视图取得现有仓库；不新建第二套索引。 */
+  getRepository(): TendRepository {
+    return this.repository;
+  }
+
+  /**
+   * 如果延迟索引尚未启动，立即触发后台索引（异步执行，调用方无需 await）。
+   * Bases 视图打开时按需触发，避免冷启动时白白等待。
+   */
+  ensureIndexingStarted(): void {
+    if (this.unloaded || this.configDegraded) return;
+    if (this.indexingTriggered) return;
+    this.beginBackgroundIndexing();
+  }
+
+  /** 打开或创建某个原生 `.base` 模板（已有文件只打开不覆盖）。 */
+  async openBaseTemplate(templateId: BasesTemplateId): Promise<void> {
+    try {
+      await openOrCreateBaseFile(this.app, this.settings.rootFolder, templateId);
+    } catch (error) {
+      try {
+        new Notice(
+          t('bases.openFailed', {
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      } catch {
+        // 宿主 Notice 不可用时不影响命令调用方。
+      }
+    }
   }
 
   // ---- TendPluginHost ----
@@ -1224,11 +1308,62 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     await this.openGenerationTask;
   }
 
+  /** 当前标签页状态对应的壳复用键：视图 / 数据版本 / 皮肤 / 配色 / 语言。 */
+  private shellCacheKey(view: ViewId): string {
+    const version = this.repository?.snapshotVersion;
+    const versionKey =
+      typeof version === 'number' && Number.isFinite(version) ? String(version) : 'none';
+    return [
+      view,
+      versionKey,
+      this.settings.skinMode,
+      normalizePalette(this.settings.palette),
+      language,
+    ].join('\u0000');
+  }
+
+  /** 仓储是否仍然活跃（测试替身 / 第三方仓储没有释放标记时按活跃处理）。 */
+  private isRepositoryActive(): boolean {
+    const repository = this.repository as
+      | (TendRepository & { isDisposed?: () => boolean; disposed?: boolean })
+      | null
+      | undefined;
+    if (!repository) return false;
+    if (typeof repository.isDisposed === 'function') return !repository.isDisposed();
+    if (typeof repository.disposed === 'boolean') return !repository.disposed;
+    return true;
+  }
+
+  private clearDetachedShell(): void {
+    const detached = this.detachedShell;
+    this.detachedShell = null;
+    detached?.shell.destroy();
+  }
+
   /** 预览与测试之外的唯一入口：挂载/复用主视图壳。 */
   attachShell(container: HTMLElement): TendShell {
     // 用户打开 Tend：立即启动索引，取消延迟定时器。
     this.beginBackgroundIndexing();
     if (this.shell) return this.shell;
+    const view = resolveViewId(this.settings.lastView);
+    const key = this.shellCacheKey(view);
+    const detached = this.detachedShell;
+    if (detached) {
+      this.detachedShell = null;
+      if (
+        detached.key === key &&
+        detached.repository === this.repository &&
+        this.isRepositoryActive()
+      ) {
+        this.shell = detached.shell;
+        this.shell.reattach(container);
+        this.storageEl = this.shell.root.querySelector<HTMLElement>('.tend-storage');
+        this.notifyShellAttached();
+        this.notifyBannerHostSignal();
+        return this.shell;
+      }
+      detached.shell.destroy();
+    }
     this.shell = mountTendShell({
       container,
       host: this,
@@ -1254,11 +1389,20 @@ export default class TendPlugin extends Plugin implements TendPluginHost {
     return this.shell;
   }
 
-  /** 主视图关闭时释放壳（下次打开重新构建）。 */
+  /** 主视图关闭时脱离壳并缓存，供下次打开同状态标签页秒开复用。 */
   releaseShell(): void {
-    this.shell?.destroy();
-    this.shell = null;
     this.storageEl = null;
+    const shell = this.shell;
+    if (!shell) return;
+    this.shell = null;
+    this.clearDetachedShell();
+    const key = this.shellCacheKey(resolveViewId(shell.currentView));
+    this.detachedShell = {
+      shell,
+      key,
+      repository: this.repository ?? null,
+    };
+    shell.detach();
   }
 
   private emit(): void {
@@ -1365,6 +1509,7 @@ class TendMainView extends ItemView {
 /** 设置页：外观 / 存储 / 关于。 */
 export class TendSettingTab extends PluginSettingTab {
   private readonly plugin: TendPlugin;
+  private skinPreviewGrid: SkinPreviewGridHandle | null = null;
 
   constructor(app: App, plugin: TendPlugin) {
     super(app, plugin);
@@ -1475,6 +1620,11 @@ export class TendSettingTab extends PluginSettingTab {
     render();
   }
 
+  hide(): void {
+    this.skinPreviewGrid?.destroy();
+    this.skinPreviewGrid = null;
+  }
+
   /**
    * 声明式设置 API（Obsidian 1.13+）的兼容实现。
    *
@@ -1489,6 +1639,8 @@ export class TendSettingTab extends PluginSettingTab {
 
   display(): void {
     const { containerEl } = this;
+    this.skinPreviewGrid?.destroy();
+    this.skinPreviewGrid = null;
     containerEl.empty();
     containerEl.addClass('tend-settings');
 
@@ -1503,22 +1655,43 @@ export class TendSettingTab extends PluginSettingTab {
         }
         dropdown.setValue(this.plugin.settings.skinMode);
         dropdown.onChange(async (value) => {
-          await this.plugin.setSkinMode(value as SkinMode);
+          if (!isSkinMode(value)) return;
+          await this.plugin.setSkinMode(value);
+          this.skinPreviewGrid?.refresh();
         });
       });
 
-    new Setting(containerEl)
+    const paletteSetting = new Setting(containerEl)
       .setName(t('settings.palette'))
-      .setDesc(t('settings.palette.desc'))
-      .addDropdown((dropdown) => {
-        for (const palette of PALETTES) {
-          dropdown.addOption(palette, paletteLabel(palette));
-        }
-        dropdown.setValue(this.plugin.settings.palette);
-        dropdown.onChange(async (value) => {
-          await this.plugin.setPalette(value as Palette);
-        });
+      .setDesc(t('settings.palette.desc'));
+    let paletteSelect: HTMLSelectElement | null = null;
+    paletteSetting.addDropdown((dropdown) => {
+      for (const palette of PALETTES) {
+        dropdown.addOption(palette, paletteLabel(palette));
+      }
+      dropdown.setValue(this.plugin.settings.palette);
+      paletteSelect = paletteSetting.controlEl.querySelector<HTMLSelectElement>('select');
+      dropdown.onChange(async (value) => {
+        if (!isPalette(value)) return;
+        this.skinPreviewGrid?.setSelected(value);
+        await this.plugin.setPalette(value);
       });
+    });
+
+    new Setting(containerEl)
+      .setName(t('settings.skinGrid'))
+      .setDesc(t('settings.skinGrid.desc'));
+    const skinGridHost = containerEl.createDiv({ cls: 'tend-settings-skin-grid' });
+    this.skinPreviewGrid = mountSkinPreviewGrid({
+      doc: containerEl.ownerDocument,
+      container: skinGridHost,
+      selected: this.plugin.settings.palette,
+      getSkinMode: () => this.plugin.settings.skinMode,
+      onSelect: async (palette) => {
+        if (paletteSelect) paletteSelect.value = palette;
+        await this.plugin.setPalette(palette);
+      },
+    });
 
     new Setting(containerEl)
       .setName(t('settings.nickname'))
@@ -1664,6 +1837,32 @@ export class TendSettingTab extends PluginSettingTab {
           openDonateModal(this.app);
         });
       });
+
+    new Setting(containerEl).setName(t('bases.settings.heading')).setHeading();
+
+    const basesSetting = new Setting(containerEl)
+      .setName(t('bases.settings.name'))
+      .setDesc(t('bases.settings.desc'));
+    const basesButtons = basesSetting.controlEl.createDiv({
+      cls: 'tend-bases-settings-buttons',
+    });
+    const baseEntries: Array<[BasesTemplateId, string]> = [
+      ['tasks', t('bases.settings.openTasks')],
+      ['projects', t('bases.settings.openProjects')],
+      ['goals', t('bases.settings.openGoals')],
+      ['notes', t('bases.settings.openNotes')],
+      ['recurrences', t('bases.settings.openRecurrences')],
+    ];
+    for (const [templateId, label] of baseEntries) {
+      const button = basesButtons.createEl('button', {
+        cls: 'tend-bases-settings-btn',
+        text: label,
+        attr: { type: 'button', 'data-tend-open-base': templateId },
+      });
+      button.addEventListener('click', () => {
+        void this.plugin.openBaseTemplate(templateId);
+      });
+    }
 
     new Setting(containerEl).setName(t('settings.heading.backup')).setHeading();
 

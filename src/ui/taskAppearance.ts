@@ -23,6 +23,7 @@ import {
 import { TASK_ICONS, isTaskIconId, taskIconDef } from '../model/taskIcons';
 import { sanitizeTaskType } from '../storage/taskLine';
 import { applyCssStyles, createDivIn, createElIn, createSpanIn, setIcon } from './dom';
+import { bindPopoverDismiss } from './popover';
 
 /** 自定义取色控件的初始颜色（与项目新建里的默认取色一致）。 */
 export const DEFAULT_CUSTOM_TASK_COLOR = '#c2410c';
@@ -429,6 +430,7 @@ export function createTaskColorSelect(
     closeMenu();
     trigger.focus();
   };
+  let releasePopoverDismiss: (() => void) | null = null;
   const reposition = (): void => {
     if (!menu.hidden) positionQuickMenu(doc, trigger, menu);
   };
@@ -441,8 +443,8 @@ export function createTaskColorSelect(
     }
     doc.removeEventListener('click', onDocClick, true);
     doc.removeEventListener('keydown', onDocKeyDown, true);
-    doc.removeEventListener('scroll', reposition, true);
-    doc.defaultView?.removeEventListener('resize', reposition);
+    releasePopoverDismiss?.();
+    releasePopoverDismiss = null;
     if (activeQuickMenuClose === closeMenu) activeQuickMenuClose = null;
   }
 
@@ -456,8 +458,13 @@ export function createTaskColorSelect(
     activeQuickMenuClose = closeMenu;
     doc.addEventListener('click', onDocClick, true);
     doc.addEventListener('keydown', onDocKeyDown, true);
-    doc.addEventListener('scroll', reposition, true);
-    doc.defaultView?.addEventListener('resize', reposition);
+    releasePopoverDismiss?.();
+    releasePopoverDismiss = bindPopoverDismiss({
+      doc,
+      el: menu,
+      onClose: closeMenu,
+      reposition,
+    });
   }
 
   const sync = (): void => {
@@ -637,6 +644,7 @@ export function createTaskTypeSelect(
     closeMenu();
     trigger.focus();
   };
+  let releasePopoverDismiss: (() => void) | null = null;
   const reposition = (): void => {
     if (!menu.hidden) positionQuickMenu(doc, trigger, menu);
   };
@@ -649,8 +657,8 @@ export function createTaskTypeSelect(
     }
     doc.removeEventListener('click', onDocClick, true);
     doc.removeEventListener('keydown', onDocKeyDown, true);
-    doc.removeEventListener('scroll', reposition, true);
-    doc.defaultView?.removeEventListener('resize', reposition);
+    releasePopoverDismiss?.();
+    releasePopoverDismiss = null;
     if (activeQuickMenuClose === closeMenu) activeQuickMenuClose = null;
   }
 
@@ -696,8 +704,13 @@ export function createTaskTypeSelect(
     activeQuickMenuClose = closeMenu;
     doc.addEventListener('click', onDocClick, true);
     doc.addEventListener('keydown', onDocKeyDown, true);
-    doc.addEventListener('scroll', reposition, true);
-    doc.defaultView?.addEventListener('resize', reposition);
+    releasePopoverDismiss?.();
+    releasePopoverDismiss = bindPopoverDismiss({
+      doc,
+      el: menu,
+      onClose: closeMenu,
+      reposition,
+    });
   }
 
   confirmButton.addEventListener('click', (event) => {
@@ -811,6 +824,7 @@ export function createTaskIconSelect(doc: Document): TaskIconQuickSelect {
     closeMenu();
     trigger.focus();
   };
+  let releasePopoverDismiss: (() => void) | null = null;
   const reposition = (): void => {
     if (!menu.hidden) positionQuickMenu(doc, trigger, menu);
   };
@@ -823,8 +837,8 @@ export function createTaskIconSelect(doc: Document): TaskIconQuickSelect {
     }
     doc.removeEventListener('click', onDocClick, true);
     doc.removeEventListener('keydown', onDocKeyDown, true);
-    doc.removeEventListener('scroll', reposition, true);
-    doc.defaultView?.removeEventListener('resize', reposition);
+    releasePopoverDismiss?.();
+    releasePopoverDismiss = null;
     if (activeQuickMenuClose === closeMenu) activeQuickMenuClose = null;
   }
 
@@ -838,8 +852,13 @@ export function createTaskIconSelect(doc: Document): TaskIconQuickSelect {
     activeQuickMenuClose = closeMenu;
     doc.addEventListener('click', onDocClick, true);
     doc.addEventListener('keydown', onDocKeyDown, true);
-    doc.addEventListener('scroll', reposition, true);
-    doc.defaultView?.addEventListener('resize', reposition);
+    releasePopoverDismiss?.();
+    releasePopoverDismiss = bindPopoverDismiss({
+      doc,
+      el: menu,
+      onClose: closeMenu,
+      reposition,
+    });
   }
 
   const sync = (): void => {

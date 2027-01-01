@@ -12,6 +12,7 @@
  * 用户显式设置的开始日期。
  */
 import type { Goal, GoalLevel, Project, Task } from './types';
+import { compareZh } from './collator';
 import { GOAL_LEVELS } from './types';
 import { addDays, compareDates, parseDate, weekdayOf } from '../storage/date';
 import { t } from '../i18n';
@@ -84,7 +85,7 @@ export function sortGoals(goals: readonly Goal[], mode: GoalSortMode): Goal[] {
       if (byDate !== 0) return byDate;
     } else if (a.targetDate) return -1;
     else if (b.targetDate) return 1;
-    return a.title.localeCompare(b.title, 'zh-Hans-CN');
+    return compareZh(a.title, b.title);
   });
 }
 
@@ -147,7 +148,7 @@ export function buildLevelTree(
       if (byDate !== 0) return byDate;
     } else if (a.goal.targetDate) return -1;
     else if (b.goal.targetDate) return 1;
-    return a.goal.title.localeCompare(b.goal.title, 'zh-Hans-CN');
+    return compareZh(a.goal.title, b.goal.title);
   };
   // manual：保留存储顺序（排序按钮未开启）；level：同层按 order → 日期 → 标题
   if (mode === 'manual') return roots;

@@ -10,6 +10,7 @@
 import type { Goal, Project, Task } from './types';
 import { goalLevelLabel, goalsOfProject, sortGoals } from './goals';
 import { selectDayTasks } from './day';
+import { compareZh } from './collator';
 import { buildWeek, isoWeekOf, startOfIsoWeek } from './week';
 import { resolveProject } from './todo';
 import { parseDate } from '../storage/date';
@@ -203,7 +204,7 @@ export function completedInPeriod(
     seen.add(task.id);
     extras.push(task);
   }
-  extras.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'zh-Hans-CN'));
+  extras.sort((a, b) => compareZh(a.title || '', b.title || ''));
   return [...result, ...extras];
 }
 

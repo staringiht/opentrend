@@ -337,61 +337,6 @@ describe('拖拽改期（F-50）', () => {
   });
 });
 
-describe('列底添加（F-48）', () => {
-  it('＋ 打开就地输入，回车创建任务并把 ⏳ 设成该列日期', async () => {
-    const { root, port: vault } = await mountWeek();
-    column(root, '2026-11-14').querySelector<HTMLElement>('[data-tend-week-add]')!.click();
-    await flush();
-
-    const input = column(root, '2026-11-14').querySelector<HTMLInputElement>(
-      '[data-tend-week-quick="2026-11-14"]',
-    );
-    expect(input).not.toBeNull();
-    input!.value = '周六买菜';
-    input!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    await flush();
-
-    const line = lineOf(vault, '周六买菜');
-    expect(line).toContain('⏳ 2026-11-14');
-    expect(titlesInColumn(root, '2026-11-14')).toContain('周六买菜');
-    // 输入框收起
-    expect(
-      column(root, '2026-11-14').querySelector('[data-tend-week-quick]'),
-    ).toBeNull();
-  });
-
-  it('快速输入支持 /q1 与 /30m', async () => {
-    const { root, port: vault } = await mountWeek();
-    column(root, '2026-11-15').querySelector<HTMLElement>('[data-tend-week-add]')!.click();
-    await flush();
-    const input = column(root, '2026-11-15').querySelector<HTMLInputElement>(
-      '[data-tend-week-quick="2026-11-15"]',
-    )!;
-    input.value = '周日的整理 /q1 /30m';
-    column(root, '2026-11-15')
-      .querySelector<HTMLElement>('[data-tend-week-quicksave="2026-11-15"]')!
-      .click();
-    await flush();
-    const line = lineOf(vault, '周日的整理');
-    expect(line).toContain('#Q1');
-    expect(line).toContain('⏱ 30m');
-    expect(line).toContain('⏳ 2026-11-15');
-  });
-
-  it('空标题不创建任务并提示', async () => {
-    const { root, port: vault } = await mountWeek();
-    const before = vault.peek(INBOX);
-    column(root, '2026-11-14').querySelector<HTMLElement>('[data-tend-week-add]')!.click();
-    await flush();
-    column(root, '2026-11-14')
-      .querySelector<HTMLElement>('[data-tend-week-quicksave="2026-11-14"]')!
-      .click();
-    await flush();
-    expect(vault.peek(INBOX)).toBe(before);
-    expect(toastText(root)).toContain('标题');
-  });
-});
-
 describe('勾选（顺手可用）', () => {
   it('点卡片写回 - [x]，仍留在原列', async () => {
     const { root, port: vault } = await mountWeek();

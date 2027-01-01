@@ -8,6 +8,7 @@
  * 不读取 / 不写回其它“开始日”标记，也不生成任何占位条。
  */
 import type { Project, Task } from './types';
+import { compareZh } from './collator';
 import { addDays, parseDate, weekdayOf } from '../storage/date';
 import { projectNameMap } from './table';
 
@@ -161,14 +162,14 @@ export function buildGanttGroups(
     if (a && !b) return -1;
     const la = a ? (names.get(a) ?? a) : '';
     const lb = b ? (names.get(b) ?? b) : '';
-    return la.localeCompare(lb, 'zh-Hans-CN');
+    return compareZh(la, lb);
   });
   return keys.map((key) => {
     const list = [...(buckets.get(key) ?? [])].sort((a, b) => {
       const da = validDate(a.scheduledDate) ?? validDate(a.dueDate) ?? '9999-99-99';
       const db = validDate(b.scheduledDate) ?? validDate(b.dueDate) ?? '9999-99-99';
       if (da !== db) return da < db ? -1 : 1;
-      return a.title.localeCompare(b.title, 'zh-Hans-CN');
+      return compareZh(a.title, b.title);
     });
     return {
       key,

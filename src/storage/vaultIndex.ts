@@ -20,11 +20,10 @@ import {
   applyTaskPatch,
   isTaskLine,
   parseTaskLine,
-  type ParsedTaskLine,
   type TaskLinePatch,
 } from './taskLine';
 import { StorageDisposedError } from './lifecycle';
-import { scanTaskLines } from './scan';
+import { scanTaskLines, scanTaskLinesFromLines, type ScannedTaskLine } from './scan';
 import type { VaultFileInfo, VaultPort, VaultUnsubscribe } from './vaultPort';
 import { isMarkdownPath, normalizePath as normalizeVaultPath } from './vaultPort';
 import { isPathInScanScope, normalizeScanRules } from './scanScope';
@@ -32,83 +31,40 @@ import type { IndexCacheData, IndexCacheFileEntry } from './indexCache';
 import { todayLocal } from './date';
 import { createTimeSlicer } from './yieldToMain';
 
-/** 冲突原因。 */
-export type TaskConflictReason =
-  /** 文件没了。 */
-  | 'file-missing'
-  /** 行号与原文都对不上，且全文搜索也找不到原行。 */
-  | 'line-moved'
-  /** 原行在文件里出现多次，无法判断该改哪一条。 */
-  | 'ambiguous'
-  /** 行内容被外部改动，与索引不一致。 */
-  | 'content-changed';
+import {
+  TaskConflictError,
+  appendLine,
+  countLines,
+  fileLineMatches,
+  insertLine,
+  lineAt,
+  lineRangeAt,
+  removeLine,
+  replaceLine,
+  splitContentLines,
+  taskIdFor,
+  toTask,
+  type TaskConflictReason,
+  type UndoEntry,
+  type UndoStep,
+} from './taskConflict';
 
-/** 写回冲突。 */
-export class TaskConflictError extends Error {
-  readonly reason: TaskConflictReason;
-  readonly taskId: string;
-  readonly filePath: string;
-
-  constructor(reason: TaskConflictReason, taskId: string, filePath: string, message?: string) {
-    super(message ?? conflictMessage(reason));
-    this.name = 'TaskConflictError';
-    this.reason = reason;
-    this.taskId = taskId;
-    this.filePath = filePath;
-  }
-}
-
-function conflictMessage(reason: TaskConflictReason): string {
-  switch (reason) {
-    case 'file-missing':
-      return '任务所在文件已不存在';
-    case 'line-moved':
-      return '任务行已被移动或删除';
-    case 'ambiguous':
-      return '该任务行不唯一，请手动修改';
-    case 'content-changed':
-      return '任务行已被外部修改';
-  }
-}
-
-/**
- * 撤销条目里的一步写回。
- *
- * 批量结转（M6-4）与移出收件箱（M6-2）都不是「改一行」：前者一次改多条、
- * 后者跨两个文件。撤销必须把整批一起还原，否则用户点一次撤销只回退最后一条。
- */
-export interface UndoStep {
-  filePath: string;
-  /** 写回前该行在文件里的 0-based 行号。 */
-  line: number;
-  /** 写回前的整行。 */
-  before: string;
-  /** 写回后的整行。 */
-  after: string;
-}
-
-/** 撤销栈条目。 */
-export interface UndoEntry {
-  taskId: string;
-  filePath: string;
-  line: number;
-  /** 写回前的整行。 */
-  before: string;
-  /** 写回后的整行。 */
-  after: string;
-  at: number;
-  /** 批量写回：非空时按 `steps` 整批撤销，忽略上面的单行字段。 */
-  steps?: UndoStep[];
-  /**
-   * 移出收件箱：目标文件里新增了 `after` 这一行，源文件 `from` 少了 `raw`。
-   * 撤销时删目标行、把 `raw` 放回源文件；只删目标行会让任务凭空消失。
-   *
-   * `fromLine` 是这一行原来在源文件里的 0-based 行号，`nextRaw` 是当时紧跟在它后面
-   * 的那一行（没有则 `null`）。撤销时若这两个线索仍对得上，就把行插回原位，
-   * 而不是一律追加到文件末尾——收件箱是按顺序读的，位置变了用户会以为串行。
-   */
-  move?: { from: string; raw: string; fromLine?: number; nextRaw?: string | null };
-}
+export {
+  TaskConflictError,
+  appendLine,
+  countLines,
+  insertLine,
+  lineAt,
+  lineRangeAt,
+  removeLine,
+  replaceLine,
+  splitContentLines,
+  taskIdFor,
+  toTask,
+  type TaskConflictReason,
+  type UndoEntry,
+  type UndoStep,
+};
 
 /** 索引变更事件。 */
 export interface TaskIndexChange {
@@ -166,126 +122,6 @@ export interface VaultIndexScanStats {
   droppedOutOfScopeEvents: number;
 }
 
-/** 根据解析结果生成稳定的任务 id。 */
-export function taskIdFor(path: string, line: number, parsed: ParsedTaskLine): string {
-  if (parsed.blockId?.id) return `${path}#^${parsed.blockId.id}`;
-  return `${path}#L${line + 1}`;
-}
-
-/** 把解析结果映射为 Task。 */
-export function toTask(path: string, line: number, parsed: ParsedTaskLine, mtime = 0): Task {
-  const fields = parsed.fields;
-  return {
-    id: taskIdFor(path, line, parsed),
-    filePath: path,
-    raw: parsed.raw,
-    line,
-    title: fields.title,
-    status: fields.status,
-    blockId: fields.blockId,
-    estimatedMinutes: fields.estimatedMinutes,
-    quadrant: fields.quadrant,
-    dueDate: fields.dueDate,
-    scheduledDate: fields.scheduledDate,
-    completedAt: fields.completedAt,
-    projectId: fields.projectId,
-    priority: fields.priority,
-    recurrence: fields.recurrence,
-    description: fields.description,
-    linkedNote: fields.linkedNote,
-    taskColor: fields.taskColor,
-    taskIcon: fields.taskIcon,
-    taskType: fields.taskType,
-    result: fields.result,
-    tags: fields.tags,
-    createdAt: fields.createdAt,
-    updatedAt: mtime ? new Date(mtime).toISOString() : undefined,
-  };
-}
-
-/** 行号 → 该行在文件中的字符区间（不含换行符）。 */
-export function lineRangeAt(content: string, line: number): { start: number; end: number } | null {
-  if (line < 0) return null;
-  let start = 0;
-  for (let i = 0; i < line; i++) {
-    const next = content.indexOf('\n', start);
-    if (next < 0) return null;
-    start = next + 1;
-  }
-  let end = content.indexOf('\n', start);
-  if (end < 0) end = content.length;
-  if (end > start && content[end - 1] === '\r') end -= 1;
-  return { start, end };
-}
-
-/** 取某一行（不含换行）。 */
-export function lineAt(content: string, line: number): string | null {
-  const range = lineRangeAt(content, line);
-  if (!range) return null;
-  return content.slice(range.start, range.end);
-}
-
-/**
- * 一次拆行，供「按行号批量取行」使用（不含行尾 `\r`）。
- *
- * `lineAt` 每次都从头找换行，对 N 条任务就是 O(N × 行数)。索引一个文件时
- * 任务行号本来就是升序的，拆一次数组直接下标取，O(行数 + 任务数)。
- */
-export function splitContentLines(content: string): string[] {
-  return content.split('\n').map((line) => (line.endsWith('\r') ? line.slice(0, -1) : line));
-}
-
-/** 统计文件行数（最后一行没有换行也算）。 */
-export function countLines(content: string): number {
-  if (!content) return 0;
-  let count = 1;
-  for (let i = 0; i < content.length; i++) if (content[i] === '\n') count++;
-  return count;
-}
-
-/** 用新行替换指定行，保留其余字节与换行风格。 */
-export function replaceLine(content: string, line: number, nextLine: string): string {
-  const range = lineRangeAt(content, line);
-  if (!range) return content;
-  return content.slice(0, range.start) + nextLine + content.slice(range.end);
-}
-
-/** 删除指定行（连同换行符），保留其余字节。 */
-export function removeLine(content: string, line: number): string {
-  const range = lineRangeAt(content, line);
-  if (!range) return content;
-  let end = range.end;
-  if (content[end] === '\r' && content[end + 1] === '\n') end += 2;
-  else if (content[end] === '\n') end += 1;
-  return content.slice(0, range.start) + content.slice(end);
-}
-
-/**
- * 在第 `line` 行之前插入一行（0-based），保留其余字节与换行风格。
- *
- * 越界或空文件时退化为追加：调用方（撤销搬行）已经有「位置对不上就追加」的兜底，
- * 这里只保证不吞掉任何字节。
- */
-export function insertLine(content: string, line: number, raw: string): string {
-  if (!content) return `${raw}\n`;
-  if (line <= 0) {
-    const eol = content.includes('\r\n') ? '\r\n' : '\n';
-    return `${raw}${eol}${content}`;
-  }
-  const range = lineRangeAt(content, line);
-  if (!range) return appendLine(content, raw);
-  const eol = content.includes('\r\n') ? '\r\n' : '\n';
-  return content.slice(0, range.start) + raw + eol + content.slice(range.start);
-}
-
-/** 在文件末尾追加一行（保留原有缩进与结尾换行风格）。 */
-export function appendLine(content: string, line: string): string {
-  if (!content) return `${line}\n`;
-  const eol = content.includes('\r\n') ? '\r\n' : '\n';
-  if (content.endsWith('\n')) return `${content}${line}${eol}`;
-  return `${content}${eol}${line}${eol}`;
-}
-
 /** 从 metadataCache 中取任务行号；缓存不可用时返回 null。 */
 function taskLinesFromMetadata(metadata: CachedMetadata | null): number[] | null {
   if (!metadata || !metadata.listItems) return null;
@@ -296,16 +132,6 @@ function taskLinesFromMetadata(metadata: CachedMetadata | null): number[] | null
     if (typeof line === 'number') lines.push(line);
   }
   return lines;
-}
-
-/**
- * 扫描全文找任务行号（metadataCache 不可用时的兜底）。
- *
- * 必须跳过 frontmatter 与围栏代码块：示例代码里常写着 `- [ ] ...`，
- * 把它当真任务会让写回改到代码块里，破坏用户笔记。
- */
-function taskLinesFromContent(content: string): number[] {
-  return scanTaskLines(content).map((item) => item.line);
 }
 
 /** 每轮全量建索引时最多同时读取 / 解析的文件数（8–16 之间）。 */
@@ -342,6 +168,10 @@ export class VaultIndex {
 
   private tasks = new Map<string, Task>();
   private idsByPath = new Map<string, Set<string>>();
+  /** 二级索引：按小写 projectId / 日期（dueDate、scheduledDate）加速查询。 */
+  private idsByProject = new Map<string, Set<string>>();
+  private idsByDate = new Map<string, Set<string>>();
+  private secondaryDirty = false;
   /** 每个文件最近一次成功索引 / 温缓存水合时的 (mtime, size) 签名。 */
   private fileStats = new Map<string, FileSignature>();
   /** 最近一次文件清单的 O(1) 路径签名索引（避免单文件查找线性扫全库）。 */
@@ -610,8 +440,11 @@ export class VaultIndex {
         size: normalizeSize(file.size),
       });
     };
-    for (const file of this.port.listMarkdownFiles()) addFile(file);
-    if (typeof this.port.listMarkdownFilesInFolder === 'function') {
+    const snapshotFiles = this.port.listMarkdownFiles();
+    for (const file of snapshotFiles) addFile(file);
+    const metadataResolved = this.port.isMetadataResolved?.() === true;
+    const canSkipFolderList = metadataResolved && snapshotFiles.length > 0;
+    if (!canSkipFolderList && typeof this.port.listMarkdownFilesInFolder === 'function') {
       try {
         const listed = await this.port.listMarkdownFilesInFolder(this.rootFolder);
         if (!this.isLifecycleCurrent(generation)) return new Map();
@@ -945,24 +778,18 @@ export class VaultIndex {
   private parseTasksFromContent(path: string, content: string, mtime: number): Map<string, Task> {
     const metadata = this.port.getMetadata(path);
     const metadataLines = taskLinesFromMetadata(metadata);
-    // 空数组不代表「这个文件没有任务」：未 resolved 时它只是还没解析，而官方宿主
-    // 证明 resolved 之后也可能先给空数组。只有拿到**非空**行号表才采信 metadata，
-    // 否则退回内容扫描（正文已经读了，结果确定且便宜），避免把整库扫成 0。
+    const contentLines = splitContentLines(content);
     const lines =
       metadataLines !== null && metadataLines.length > 0
         ? metadataLines
-        : taskLinesFromContent(content);
-    // 一次拆行按下标取：任务行号是升序的，逐条 `lineAt` 会退化成 O(任务数 × 行数)。
-    const contentLines = splitContentLines(content);
+        : scanTaskLinesFromLines(contentLines).map((item) => item.line);
     const next = new Map<string, Task>();
     for (const line of lines) {
       const raw = contentLines[line];
       if (raw === undefined) continue;
-      // 解析一次同时拿到 isTask 与字段：`isTaskLine` 内部也是 parse，先判再解析等于白解析一遍。
       const parsed = parseTaskLine(raw);
       if (!parsed.isTask) continue;
       const task = toTask(path, line, parsed, mtime);
-      // 同一文件内 id 冲突（重复块引用）时退化为行号 id
       if (next.has(task.id)) task.id = `${path}#L${line + 1}`;
       next.set(task.id, task);
     }
@@ -1108,7 +935,9 @@ export class VaultIndex {
    * 文件事件触发的重索引**不调用**，否则外部改动会把用户操作时的原文冲掉。
    */
   private rememberBaseline(task: Task): Task {
-    this.baselines.set(task.id, task.raw);
+    if (this.baselines.get(task.id) !== task.raw) {
+      this.baselines.set(task.id, task.raw);
+    }
     return task;
   }
 
@@ -1132,7 +961,73 @@ export class VaultIndex {
 
   private bumpSnapshotVersion(): void {
     this.sortedCacheValid = false;
+    this.secondaryDirty = true;
     this.snapshotVersionCounter += 1;
+  }
+
+  private ensureSecondaryIndices(): void {
+    if (!this.secondaryDirty) return;
+    const byProject = new Map<string, Set<string>>();
+    const byDate = new Map<string, Set<string>>();
+    for (const task of this.tasks.values()) {
+      const projectKey = task.projectId?.trim().toLowerCase();
+      if (projectKey) {
+        let set = byProject.get(projectKey);
+        if (!set) {
+          set = new Set();
+          byProject.set(projectKey, set);
+        }
+        set.add(task.id);
+      }
+      if (task.dueDate) {
+        let set = byDate.get(task.dueDate);
+        if (!set) {
+          set = new Set();
+          byDate.set(task.dueDate, set);
+        }
+        set.add(task.id);
+      }
+      if (task.scheduledDate && task.scheduledDate !== task.dueDate) {
+        let set = byDate.get(task.scheduledDate);
+        if (!set) {
+          set = new Set();
+          byDate.set(task.scheduledDate, set);
+        }
+        set.add(task.id);
+      }
+    }
+    this.idsByProject = byProject;
+    this.idsByDate = byDate;
+    this.secondaryDirty = false;
+  }
+
+  /** 按项目引用键（slug / 名称 / id / 路径，大小写不敏感）取任务。 */
+  tasksByProject(projectKey: string): Task[] {
+    const key = projectKey.trim().toLowerCase();
+    if (!key) return [];
+    this.ensureSecondaryIndices();
+    const ids = this.idsByProject.get(key);
+    if (!ids || ids.size === 0) return [];
+    const result: Task[] = [];
+    for (const id of ids) {
+      const task = this.tasks.get(id);
+      if (task) result.push(task);
+    }
+    return result;
+  }
+
+  /** 按日期（dueDate 或 scheduledDate）取任务。 */
+  tasksByDate(date: string): Task[] {
+    if (!date) return [];
+    this.ensureSecondaryIndices();
+    const ids = this.idsByDate.get(date);
+    if (!ids || ids.size === 0) return [];
+    const result: Task[] = [];
+    for (const id of ids) {
+      const task = this.tasks.get(id);
+      if (task) result.push(task);
+    }
+    return result;
   }
 
   /** 同步快照：有快照时返回当前任务列表，否则返回 null。 */
@@ -1148,8 +1043,8 @@ export class VaultIndex {
 
   private getSortedTasksReadonly(): readonly Task[] {
     if (!this.sortedCacheValid) {
-      const sorted = [...this.tasks.values()].sort(
-        (a, b) => a.filePath.localeCompare(b.filePath) || a.line - b.line,
+      const sorted = [...this.tasks.values()].sort((a, b) =>
+        a.filePath === b.filePath ? a.line - b.line : a.filePath < b.filePath ? -1 : 1,
       );
       this.sortedTaskCache.version = this.snapshotVersionCounter;
       this.sortedTaskCache.tasks = Object.freeze(sorted);
@@ -1243,7 +1138,7 @@ export class VaultIndex {
   /** 导出当前内存索引的温缓存快照（只包含最近一次成功索引的文件签名）。 */
   cacheSnapshot(): Record<string, IndexCacheFileEntry> {
     const files: Record<string, IndexCacheFileEntry> = {};
-    const paths = [...this.fileStats.keys()].sort((a, b) => a.localeCompare(b));
+    const paths = [...this.fileStats.keys()].sort((a, b) => (a === b ? 0 : a < b ? -1 : 1));
     for (const path of paths) this.buildCacheEntryFile(path, files);
     return files;
   }
@@ -1251,7 +1146,7 @@ export class VaultIndex {
   /** 异步快照：大库按时间片让出主线程，输出与 {@link cacheSnapshot} 一致。 */
   async cacheSnapshotAsync(): Promise<Record<string, IndexCacheFileEntry>> {
     const files: Record<string, IndexCacheFileEntry> = {};
-    const paths = [...this.fileStats.keys()].sort((a, b) => a.localeCompare(b));
+    const paths = [...this.fileStats.keys()].sort((a, b) => (a === b ? 0 : a < b ? -1 : 1));
     const slicer = createTimeSlicer({ budgetMs: 8, maxItems: 32 });
     for (const path of paths) {
       this.buildCacheEntryFile(path, files);
@@ -1283,9 +1178,17 @@ export class VaultIndex {
     return this.tasks.get(this.resolveTaskId(id)) ?? null;
   }
 
-  /** 取某个文件里的任务。 */
+  /** 取某个文件里的任务（O(文件任务数)，直接走 idsByPath）。 */
   listByPath(path: string): Task[] {
-    return this.list().filter((task) => task.filePath === path);
+    const ids = this.idsByPath.get(path);
+    if (!ids || ids.size === 0) return [];
+    const result: Task[] = [];
+    for (const id of ids) {
+      const task = this.tasks.get(id);
+      if (task) result.push(this.rememberBaseline(task));
+    }
+    result.sort((a, b) => a.line - b.line);
+    return result;
   }
 
   // ---- 索引维护 ----
@@ -1617,8 +1520,19 @@ export class VaultIndex {
   async reindexFile(path: string): Promise<void> {
     await this.withAsyncChangeBatch(async () => {
       await this.indexFile(path);
-      this.queueChange({ type: 'update', taskId: path });
     });
+  }
+
+  /** 插件自己写回磁盘后同步更新 fileStats，避免约 160ms 后的 modify 事件触发二次读盘解析。 */
+  private async syncFileStatAfterWrite(path: string): Promise<void> {
+    try {
+      const sig = await this.resolveFileSignature(path);
+      if (!sig) return;
+      this.fileStats.set(path, { mtime: sig.mtime, size: sig.size });
+      this.fileInfoByPath.set(path, { path, mtime: sig.mtime, size: sig.size });
+    } catch {
+      // Stat failure falls back safely to next event re-read.
+    }
   }
 
   // ---- 写回 ----
@@ -1637,10 +1551,9 @@ export class VaultIndex {
     content: string,
     task: Task,
     expected: string,
+    preScanned?: ScannedTaskLine[],
   ): { line: number; raw: string } {
-    // 一次扫描同时服务块引用与全文匹配：写回本就每次都要扫全文（见上），
-    // 再拆成两遍等于把单次写回的成本乘 2。
-    const scanned = scanTaskLines(content);
+    const scanned = preScanned ?? scanTaskLines(content);
 
     // 1) 唯一块引用：行号漂移也可靠。
     if (task.blockId) {
@@ -1716,6 +1629,8 @@ export class VaultIndex {
       after: string;
     }> = [];
     const contents = new Map<string, string>();
+    const scannedByFile = new Map<string, ScannedTaskLine[]>();
+    const plannedByKey = new Map<string, (typeof planned)[number]>();
 
     for (const update of updates) {
       const task = this.tasks.get(this.resolveTaskId(update.id));
@@ -1728,8 +1643,13 @@ export class VaultIndex {
         content = await this.port.read(task.filePath);
         contents.set(task.filePath, content);
       }
+      let scanned = scannedByFile.get(task.filePath);
+      if (!scanned) {
+        scanned = scanTaskLines(content);
+        scannedByFile.set(task.filePath, scanned);
+      }
       const expected = update.expectedRaw ?? this.baselineFor(task);
-      const located = this.locate(content, task, expected);
+      const located = this.locate(content, task, expected, scanned);
       if (!fileLineMatches(content, located.line, expected)) {
         throw new TaskConflictError('content-changed', update.id, task.filePath);
       }
@@ -1743,10 +1663,13 @@ export class VaultIndex {
         );
       }
       // 同一文件内两批更新落到同一行：说明更新清单自己重复了，拒绝而不是后写覆盖先写。
-      if (planned.some((item) => item.task.filePath === task.filePath && item.line === located.line)) {
+      const key = `${task.filePath}\0${located.line}`;
+      if (plannedByKey.has(key)) {
         throw new TaskConflictError('ambiguous', update.id, task.filePath);
       }
-      planned.push({ task, line: located.line, before: located.raw, after });
+      const entry = { task, line: located.line, before: located.raw, after };
+      plannedByKey.set(key, entry);
+      planned.push(entry);
     }
 
     // ---- 2) 按文件合并写入 ----
@@ -1764,10 +1687,9 @@ export class VaultIndex {
         next = replaceLine(next, edit.line, edit.after);
       }
       await this.port.write(filePath, next);
+      await this.syncFileStatAfterWrite(filePath);
       for (const edit of edits) {
-        const item = planned.find(
-          (candidate) => candidate.task.filePath === filePath && candidate.line === edit.line,
-        );
+        const item = plannedByKey.get(`${filePath}\0${edit.line}`);
         if (!item) continue;
         steps.push({ filePath, line: edit.line, before: item.before, after: edit.after });
       }
@@ -1854,6 +1776,8 @@ export class VaultIndex {
     const nextTargetContent = appendLine(targetContent, nextLine);
     await this.port.write(target, nextTargetContent);
     await this.port.write(task.filePath, removeLine(source, located.line));
+    await this.syncFileStatAfterWrite(target);
+    await this.syncFileStatAfterWrite(task.filePath);
 
     // 目标行号：按真实扫描结果算（文件可能有 frontmatter / 围栏代码块）
     const scanned = scanTaskLines(nextTargetContent)
@@ -1940,6 +1864,7 @@ export class VaultIndex {
 
     const nextContent = replaceLine(content, located.line, nextLine);
     await this.port.write(task.filePath, nextContent);
+    await this.syncFileStatAfterWrite(task.filePath);
 
     const refreshed = this.refreshTaskAfterWrite(task, located.line, nextLine);
     this.rememberBaseline(refreshed);
@@ -1973,10 +1898,14 @@ export class VaultIndex {
       at: this.now().getTime(),
     });
     await this.port.write(task.filePath, removeLine(content, located.line));
+    await this.syncFileStatAfterWrite(task.filePath);
     this.tasks.delete(task.id);
     this.baselines.delete(task.id);
     this.idsByPath.get(task.filePath)?.delete(task.id);
     this.shiftTasksAfterLineRemoval(task.filePath, located.line);
+    // 删除集合里最后一条任务时没有后续行需要前移，但任务集合仍变化了，
+    // 必须推进快照版本，视图的渲染签名才不会把这次刷新误判成未变化。
+    this.bumpSnapshotVersion();
     this.markCacheDirty();
     this.queueChange({ type: 'delete', taskId: id });
   }
@@ -1989,9 +1918,17 @@ export class VaultIndex {
    * 索引里的行号与 id 也必须已经指向磁盘上的真实位置。
    */
   private shiftTasksAfterLineRemoval(filePath: string, removedLine: number): void {
-    const affected = [...this.tasks.values()]
-      .filter((task) => task.filePath === filePath && task.line > removedLine)
-      .sort((a, b) => a.line - b.line);
+    const ids = this.idsByPath.get(filePath);
+    if (!ids || ids.size === 0) {
+      this.markCacheDirty();
+      return;
+    }
+    const affected: Task[] = [];
+    for (const id of ids) {
+      const task = this.tasks.get(id);
+      if (task && task.line > removedLine) affected.push(task);
+    }
+    affected.sort((a, b) => a.line - b.line);
     for (const task of affected) {
       const oldId = task.id;
       const baseline = this.baselines.get(oldId);
@@ -2011,7 +1948,6 @@ export class VaultIndex {
         this.idAliases.set(oldId, nextId);
       }
     }
-    if (affected.length) this.bumpSnapshotVersion();
     this.markCacheDirty();
   }
 
@@ -2024,6 +1960,7 @@ export class VaultIndex {
       if (this.port.exists(filePath)) content = await this.port.read(filePath);
       const nextContent = appendLine(content, line);
       await this.port.write(filePath, nextContent);
+      await this.syncFileStatAfterWrite(filePath);
       // 用真实扫描结果算行号：内容里可能有 frontmatter / 围栏代码块，
       // 直接按换行数推算会偏移，导致新任务 id 指向错误的行。
       // 追加行在文件末尾，若有同文重复行取最后一个。
@@ -2242,9 +2179,21 @@ export class VaultIndex {
 
     this.undoStack.pop();
     // 撤销也是插件自己的写回：清掉这批任务旧的行原文基准，下次 list 会重新记录。
-    for (const task of [...this.tasks.values()]) {
-      if (steps.some((step) => step.filePath === task.filePath && step.after === task.raw)) {
-        this.baselines.delete(task.id);
+    const stepRawsByFile = new Map<string, Set<string>>();
+    for (const step of steps) {
+      let set = stepRawsByFile.get(step.filePath);
+      if (!set) {
+        set = new Set();
+        stepRawsByFile.set(step.filePath, set);
+      }
+      set.add(step.after);
+    }
+    for (const [filePath, raws] of stepRawsByFile) {
+      const ids = this.idsByPath.get(filePath);
+      if (!ids) continue;
+      for (const id of ids) {
+        const task = this.tasks.get(id);
+        if (task && raws.has(task.raw)) this.baselines.delete(task.id);
       }
     }
     for (const filePath of contents.keys()) await this.reindexFile(filePath);
@@ -2270,10 +2219,4 @@ export class VaultIndex {
     }
     return appendLine(sourceContent, move.raw);
   }
-}
-
-/** 双重校验：指定行号处的内容是否仍等于期望原行。 */
-function fileLineMatches(content: string, line: number, expected: string): boolean {
-  const raw = lineAt(content, line);
-  return raw !== null && raw === expected;
 }

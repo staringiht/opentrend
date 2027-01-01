@@ -49,7 +49,7 @@ const CACHE = '.config/plugins/tend/index-cache.json';
 const MANIFEST = {
   id: 'tend',
   name: 'Tend',
-  version: '0.7.8',
+  version: '0.7.9',
   minAppVersion: '1.6.6',
   description: 'Tend startup performance test',
   author: 'Eason Li',
@@ -788,7 +788,7 @@ updated: 2026-03-01T00:00:00.000Z
 
     await expect(plugin.onload()).resolves.toBeUndefined();
     expect(plugin.configDegraded).toBe(true);
-    expect(plugin.getVersion()).toBe('0.7.8');
+    expect(plugin.getVersion()).toBe('0.7.9');
 
     await plugin.saveSettings();
     await plugin.saveData({ ...createDefaultSettings(), nickname: '不应写入' });
@@ -1108,7 +1108,7 @@ describe('0.7.8 版本与 12 语言更新说明', () => {
     >;
   }
 
-  it('manifest / package / lock / versions 与 12 语种 releaseNotes 全部为 0.7.8', () => {
+  it('manifest / package / lock / versions 与 12 语种 releaseNotes 全部为 0.8.0', () => {
     const manifest = readJson('manifest.json');
     const pkg = readJson('package.json');
     const lock = readJson('package-lock.json') as {
@@ -1117,19 +1117,25 @@ describe('0.7.8 版本与 12 语言更新说明', () => {
     };
     const versions = readJson('versions.json');
 
-    expect(manifest.version).toBe('0.7.8');
+    expect(manifest.version).toBe('0.8.0');
     expect(manifest.minAppVersion).toBe('1.6.6');
     expect(manifest.author).toBe('Eason Li');
     expect(manifest.authorUrl).toBe('https://github.com/staringiht');
     expect(manifest.isDesktopOnly).toBe(false);
-    expect(pkg.version).toBe('0.7.8');
-    expect(lock.version).toBe('0.7.8');
-    expect(lock.packages?.['']?.version).toBe('0.7.8');
+    expect(pkg.version).toBe('0.8.0');
+    expect(lock.version).toBe('0.8.0');
+    expect(lock.packages?.['']?.version).toBe('0.8.0');
     expect(versions['0.7.7']).toBe('1.6.6');
     expect(versions['0.7.8']).toBe('1.6.6');
+    expect(versions['0.7.9']).toBe('1.6.6');
+    expect(versions['0.8.0']).toBe('1.6.6');
 
-    expect(RELEASE_NOTES_GROUPS[0]).toEqual({ version: '0.7.8', count: 3 });
+    expect(RELEASE_NOTES_GROUPS[0]).toEqual({ version: '0.8.0', count: 6 });
+    expect(RELEASE_NOTES_GROUPS[1]).toEqual({ version: '0.7.9', count: 2 });
+    expect(RELEASE_NOTES_GROUPS[2]).toEqual({ version: '0.7.8', count: 3 });
     expect(RELEASE_NOTES_GROUPS.map((group) => group.version)).toEqual([
+      '0.8.0',
+      '0.7.9',
       '0.7.8',
       '0.7.7',
       '0.7.6',
@@ -1146,18 +1152,18 @@ describe('0.7.8 版本与 12 语言更新说明', () => {
       '0.6.0–0.6.2',
       '0.5.0',
     ]);
-    expect(RELEASE_NOTES_ITEM_COUNT).toBe(38);
+    expect(RELEASE_NOTES_ITEM_COUNT).toBe(46);
 
     for (const lang of ALL_LANGUAGES) {
       const latest = getReleaseNotes(lang)[0];
-      expect(latest.version, lang).toBe('0.7.8');
-      expect(latest.items, lang).toHaveLength(3);
+      expect(latest.version, lang).toBe('0.8.0');
+      expect(latest.items, lang).toHaveLength(6);
       for (const item of latest.items) {
         expect(item.trim(), lang).not.toBe('');
         expect(item, lang).not.toMatch(/[\r\n]/);
       }
-      expect(latest.items.join(' ').toLowerCase(), lang).toMatch(/onload|onload\(\)/);
-      expect(latest.items.join(' ').toLowerCase(), lang).toMatch(/main\.js/);
+      if (lang === 'en') expect(latest.items.join(' ').toLowerCase()).toContain('focus');
+      if (lang === 'zh') expect(latest.items.join(' ')).toContain('今日焦点');
     }
   });
 

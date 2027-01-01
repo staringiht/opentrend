@@ -30,6 +30,8 @@ export interface MessagesChip {
   /** 当前数字（测试 / 诊断用）。 */
   count(): number;
   refresh(): Promise<void>;
+  pause?(): void;
+  resume?(): void;
   destroy(): void;
 }
 
@@ -108,12 +110,34 @@ export function mountMessagesChip(
     return pending;
   };
 
-  const unsubscribe = subscribeRepositoryRefresh(options.repository, refresh);
+  let suspended = false;
+  let dirtyWhileSuspended = false;
+  const resumeListeners = new Set<() => void>();
+  const suspension = {
+    isSuspended: () => suspended,
+    onResume: (fn: () => void) => {
+      resumeListeners.add(fn);
+      return () => {
+        resumeListeners.delete(fn);
+      };
+    },
+  };
+
+  const unsubscribe = subscribeRepositoryRefresh(
+    options.repository,
+    refresh,
+    undefined,
+    suspension,
+  );
 
   // 跨日：任务没变，但今日到期 / 逾期会换类，数字必须跟着重算。
   const unsubscribeClock =
     options.clock?.subscribe(() => {
       if (disposed) return;
+      if (suspended) {
+        if (todayLocal(currentNow()) !== lastToday) dirtyWhileSuspended = true;
+        return;
+      }
       if (todayLocal(currentNow()) === lastToday) return;
       void refresh();
     }) ?? (() => {});
@@ -126,8 +150,20 @@ export function mountMessagesChip(
       return attentionCount;
     },
     refresh,
+    pause(): void {
+      suspended = true;
+    },
+    resume(): void {
+      if (!suspended) return;
+      suspended = false;
+      const shouldRefresh = dirtyWhileSuspended || todayLocal(currentNow()) !== lastToday;
+      dirtyWhileSuspended = false;
+      for (const listener of [...resumeListeners]) listener();
+      if (shouldRefresh && !disposed) void refresh();
+    },
     destroy(): void {
       disposed = true;
+      resumeListeners.clear();
       unsubscribeClock();
       unsubscribe();
       root.remove();

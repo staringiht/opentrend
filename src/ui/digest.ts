@@ -74,6 +74,8 @@ export interface AttentionBanner {
    * 绕过 `shouldShow`：自动出示额度仍然算已用掉，但手动路径必须能重开。
    */
   reopen(): AttentionReopenResult;
+  pause?(): void;
+  resume?(): void;
   destroy(): void;
 }
 
@@ -383,13 +385,35 @@ export function mountAttentionBanner(options: AttentionBannerOptions): Attention
     return refreshPromise;
   };
 
+  let suspended = false;
+  let dirtyWhileSuspended = false;
+  const resumeListeners = new Set<() => void>();
+  const suspension = {
+    isSuspended: () => suspended,
+    onResume: (fn: () => void) => {
+      resumeListeners.add(fn);
+      return () => {
+        resumeListeners.delete(fn);
+      };
+    },
+  };
+
   // 仓库每次真实变化都重算：metadata 补全、外部编辑、安排面板写回都会走到这里。
-  const unsubscribeRepository = subscribeRepositoryRefresh(repository, refresh);
+  const unsubscribeRepository = subscribeRepositoryRefresh(
+    repository,
+    refresh,
+    undefined,
+    suspension,
+  );
 
   // 跨日时必须重算：到期 / 逾期是按「今天」分类的，任务本身没变数字也会变。
   const unsubscribeClock =
     options.clock?.subscribe(() => {
       if (disposed) return;
+      if (suspended) {
+        if (todayLocal(currentNow()) !== lastToday) dirtyWhileSuspended = true;
+        return;
+      }
       if (todayLocal(currentNow()) === lastToday) return;
       void refresh();
     }) ?? (() => {});
@@ -398,9 +422,21 @@ export function mountAttentionBanner(options: AttentionBannerOptions): Attention
     root,
     refresh,
     reopen,
+    pause(): void {
+      suspended = true;
+    },
+    resume(): void {
+      if (!suspended) return;
+      suspended = false;
+      const shouldRefresh = dirtyWhileSuspended || todayLocal(currentNow()) !== lastToday;
+      dirtyWhileSuspended = false;
+      for (const listener of [...resumeListeners]) listener();
+      if (shouldRefresh && !disposed) void refresh();
+    },
     destroy(): void {
       disposed = true;
       visible = false;
+      resumeListeners.clear();
       unsubscribeClock();
       unsubscribeRepository();
       root.remove();

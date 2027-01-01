@@ -11,6 +11,9 @@
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+/** 每个文档一份 SVG 模板缓存：同一图标字符串只解析一次，返回时克隆模板。 */
+const svgTemplateCache = new WeakMap<Document, Map<string, SVGElement>>();
+
 /**
  * 给 `<svg>` 根节点补上 `xmlns`。
  *
@@ -29,10 +32,20 @@ function withSvgNamespace(icon: string): string {
 /** 把静态 SVG 字符串解析成当前文档可插入的节点；解析失败时返回 null。 */
 export function createIcon(icon: string, doc: Document = activeDocument): SVGElement | null {
   if (!icon.trimStart().startsWith('<svg')) return null;
+  let templates = svgTemplateCache.get(doc);
+  if (!templates) {
+    templates = new Map<string, SVGElement>();
+    svgTemplateCache.set(doc, templates);
+  }
+  const cached = templates.get(icon);
+  if (cached) return cached.cloneNode(true) as SVGElement;
   const parsed = new DOMParser().parseFromString(withSvgNamespace(icon), 'image/svg+xml');
   const root = parsed.documentElement;
   if (!root || root.localName !== 'svg') return null;
-  return doc.importNode(root, true) as unknown as SVGElement;
+  const template = doc.importNode(root, true) as unknown as SVGElement;
+  templates.set(icon, template);
+  // 模板节点只留在缓存里，绝不直接插入 DOM。
+  return template.cloneNode(true) as SVGElement;
 }
 
 /** 用一枚图标替换元素内容（图标常量必须是静态 SVG 字符串）。 */

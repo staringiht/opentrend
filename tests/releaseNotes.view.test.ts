@@ -272,8 +272,10 @@ describe('新版本首次自动弹出与持久化', () => {
 });
 
 describe('12 种语言更新日志完整性与语言切换', () => {
-  it('12 种语言、15 个版本分组、38 条说明全部非空且无缺漏', () => {
+  it('12 种语言、17 个版本分组、46 条说明全部非空且无缺漏', () => {
     expect(RELEASE_NOTES_GROUPS.map((group) => group.version)).toEqual([
+      '0.8.0',
+      '0.7.9',
       '0.7.8',
       '0.7.7',
       '0.7.6',
@@ -290,69 +292,79 @@ describe('12 种语言更新日志完整性与语言切换', () => {
       '0.6.0–0.6.2',
       '0.5.0',
     ]);
-    expect(RELEASE_NOTES_ITEM_COUNT).toBe(38);
-    expect(RELEASE_NOTES_GROUPS[0]).toEqual({ version: '0.7.8', count: 3 });
-    expect(RELEASE_NOTES_GROUPS[1]).toEqual({ version: '0.7.7', count: 2 });
-    expect(RELEASE_NOTES_GROUPS[2]).toEqual({ version: '0.7.6', count: 2 });
+    expect(RELEASE_NOTES_ITEM_COUNT).toBe(46);
+    expect(RELEASE_NOTES_GROUPS[0]).toEqual({ version: '0.8.0', count: 6 });
+    expect(RELEASE_NOTES_GROUPS[1]).toEqual({ version: '0.7.9', count: 2 });
+    expect(RELEASE_NOTES_GROUPS[2]).toEqual({ version: '0.7.8', count: 3 });
+    expect(RELEASE_NOTES_GROUPS[3]).toEqual({ version: '0.7.7', count: 2 });
+    expect(RELEASE_NOTES_GROUPS[4]).toEqual({ version: '0.7.6', count: 2 });
     expect(RELEASE_NOTES_GROUPS.some((group) => group.version === '0.7.5')).toBe(true);
     expect(RELEASE_NOTES_GROUPS.some((group) => group.version === '0.7.4')).toBe(true);
-    expect(RELEASE_NOTES['zh'][0].items).toHaveLength(3);
-    expect(RELEASE_NOTES['zh'][0].items.join(' ')).toContain('onload()');
-    expect(RELEASE_NOTES['zh'][0].items.join(' ')).toContain('防抖');
-    expect(RELEASE_NOTES['zh'][0].items.join(' ')).toContain('main.js');
-    expect(RELEASE_NOTES['en'][0].items).toHaveLength(3);
-    expect(RELEASE_NOTES['en'][0].items.join(' ').toLowerCase()).toContain('onload()');
-    expect(RELEASE_NOTES['en'][0].items.join(' ').toLowerCase()).toContain('debounced');
-    expect(RELEASE_NOTES['en'][0].items.join(' ').toLowerCase()).toContain('main.js');
+    expect(RELEASE_NOTES['zh'][0].items).toHaveLength(6);
+    expect(RELEASE_NOTES['zh'][0].items.join(' ')).toContain('今日焦点');
+    expect(RELEASE_NOTES['en'][0].items).toHaveLength(6);
+    expect(RELEASE_NOTES['en'][0].items.join(' ').toLowerCase()).toContain('focus');
     expect(RELEASE_NOTES['zh'][1].items).toHaveLength(2);
-    expect(RELEASE_NOTES['zh'][1].items.join(' ')).toContain('每日投入热力图');
-    expect(RELEASE_NOTES['zh'][1].items.join(' ')).toContain('16–52');
-    expect(RELEASE_NOTES['zh'][1].items.join(' ')).toContain('Dashboard 图表与可视化配色全面联动当前主题与浅/深色模式');
-    expect(RELEASE_NOTES['en'][1].items.join(' ').toLowerCase()).toContain('heatmap');
-    expect(RELEASE_NOTES['en'][1].items.join(' ').toLowerCase()).toContain('16–52');
+    expect(RELEASE_NOTES['zh'][1].items.join(' ')).toContain('Bases');
+    expect(RELEASE_NOTES['en'][1].items).toHaveLength(2);
+    expect(RELEASE_NOTES['en'][1].items.join(' ').toLowerCase()).toContain('bases');
+    expect(RELEASE_NOTES['zh'][2].items).toHaveLength(3);
+    expect(RELEASE_NOTES['zh'][2].items.join(' ')).toContain('onload()');
+    expect(RELEASE_NOTES['zh'][2].items.join(' ')).toContain('防抖');
+    expect(RELEASE_NOTES['zh'][2].items.join(' ')).toContain('main.js');
+    expect(RELEASE_NOTES['en'][2].items).toHaveLength(3);
+    expect(RELEASE_NOTES['en'][2].items.join(' ').toLowerCase()).toContain('onload()');
+    expect(RELEASE_NOTES['en'][2].items.join(' ').toLowerCase()).toContain('debounced');
+    expect(RELEASE_NOTES['en'][2].items.join(' ').toLowerCase()).toContain('main.js');
+    expect(RELEASE_NOTES['zh'][3].items).toHaveLength(2);
+    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('每日投入热力图');
+    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('16–52');
+    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('Dashboard 图表与可视化配色全面联动当前主题与浅/深色模式');
+    expect(RELEASE_NOTES['en'][3].items.join(' ').toLowerCase()).toContain('heatmap');
+    expect(RELEASE_NOTES['en'][3].items.join(' ').toLowerCase()).toContain('16–52');
     expect(Object.keys(RELEASE_NOTES_TEXTS).sort()).toEqual([...ALL_LANGUAGES].sort());
-    expect(RELEASE_NOTES['zh'][2].items).toHaveLength(2);
-    expect(RELEASE_NOTES['zh'][2].items.join(' ')).toContain('全部便签');
-    expect(RELEASE_NOTES['zh'][2].items.join(' ')).toContain('双向联动');
-    expect(RELEASE_NOTES['en'][2].items.join(' ').toLowerCase()).toContain('all notes');
-    expect(RELEASE_NOTES['en'][2].items.join(' ').toLowerCase()).toContain('pulse');
-    expect(RELEASE_NOTES['zh'][3].items).toHaveLength(6);
-    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('导出与导入');
-    expect(RELEASE_NOTES['en'][3].items.join(' ')).toContain('Export & import');
-    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('脉络');
-    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('快照');
-    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('额外全库扫描');
-    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('壳层');
-    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('@container');
-    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('暖纸');
-    expect(RELEASE_NOTES['zh'][3].items.join(' ')).toContain('原生');
-    expect(RELEASE_NOTES['en'][3].items.join(' ').toLowerCase()).toContain('timeline');
-    expect(RELEASE_NOTES['en'][3].items.join(' ').toLowerCase()).toContain('snapshot');
-    expect(RELEASE_NOTES['en'][3].items.join(' ').toLowerCase()).toContain('scan');
-    expect(RELEASE_NOTES['en'][3].items.join(' ')).toContain('Native');
-    expect(RELEASE_NOTES['en'][3].items.join(' ')).toContain('Warm Paper');
-    expect(RELEASE_NOTES['en'][3].items.join(' ')).toContain('@container');
-    expect(RELEASE_NOTES['zh'][4].items).toHaveLength(3);
-    expect(RELEASE_NOTES['zh'][4].items.join(' ')).toContain('温缓存');
-    expect(RELEASE_NOTES['zh'][4].items.join(' ')).toContain('加载');
-    expect(RELEASE_NOTES['zh'][4].items.join(' ')).toContain('空白屏');
-    expect(RELEASE_NOTES['en'][4].items.join(' ').toLowerCase()).toContain('cache');
-    expect(RELEASE_NOTES['en'][4].items.join(' ').toLowerCase()).toContain('loading');
-    expect(RELEASE_NOTES['en'][4].items.join(' ').toLowerCase()).toContain('blank');
-    expect(RELEASE_NOTES['zh'][5].items).toHaveLength(2);
-    expect(RELEASE_NOTES['zh'][5].items.join(' ')).toContain('1.6.6');
-    expect(RELEASE_NOTES['zh'][5].items.join(' ')).toContain('类型断言');
-    expect(RELEASE_NOTES['en'][5].items.join(' ').toLowerCase()).toContain('1.6.6');
-    expect(RELEASE_NOTES['en'][5].items.join(' ').toLowerCase()).toContain('type assertion');
+    expect(RELEASE_NOTES['zh'][4].items).toHaveLength(2);
+    expect(RELEASE_NOTES['zh'][4].items.join(' ')).toContain('全部便签');
+    expect(RELEASE_NOTES['zh'][4].items.join(' ')).toContain('双向联动');
+    expect(RELEASE_NOTES['en'][4].items.join(' ').toLowerCase()).toContain('all notes');
+    expect(RELEASE_NOTES['en'][4].items.join(' ').toLowerCase()).toContain('pulse');
+    expect(RELEASE_NOTES['zh'][5].items).toHaveLength(6);
+    expect(RELEASE_NOTES['zh'][5].items.join(' ')).toContain('导出与导入');
+    expect(RELEASE_NOTES['en'][5].items.join(' ')).toContain('Export & import');
+    expect(RELEASE_NOTES['zh'][5].items.join(' ')).toContain('脉络');
+    expect(RELEASE_NOTES['zh'][5].items.join(' ')).toContain('快照');
+    expect(RELEASE_NOTES['zh'][5].items.join(' ')).toContain('额外全库扫描');
+    expect(RELEASE_NOTES['zh'][5].items.join(' ')).toContain('壳层');
+    expect(RELEASE_NOTES['zh'][5].items.join(' ')).toContain('@container');
+    expect(RELEASE_NOTES['zh'][5].items.join(' ')).toContain('暖纸');
+    expect(RELEASE_NOTES['zh'][5].items.join(' ')).toContain('原生');
+    expect(RELEASE_NOTES['en'][5].items.join(' ').toLowerCase()).toContain('timeline');
+    expect(RELEASE_NOTES['en'][5].items.join(' ').toLowerCase()).toContain('snapshot');
+    expect(RELEASE_NOTES['en'][5].items.join(' ').toLowerCase()).toContain('scan');
+    expect(RELEASE_NOTES['en'][5].items.join(' ')).toContain('Native');
+    expect(RELEASE_NOTES['en'][5].items.join(' ')).toContain('Warm Paper');
+    expect(RELEASE_NOTES['en'][5].items.join(' ')).toContain('@container');
     expect(RELEASE_NOTES['zh'][6].items).toHaveLength(3);
-    expect(RELEASE_NOTES['zh'][6].items.join(' ')).toContain('最小化');
-    expect(RELEASE_NOTES['zh'][6].items.join(' ')).toContain('最大化');
-    expect(RELEASE_NOTES['zh'][6].items.join(' ')).toContain('隐藏');
-    expect(RELEASE_NOTES['zh'][6].items.join(' ')).toContain('显示');
-    expect(RELEASE_NOTES['en'][6].items.join(' ').toLowerCase()).toContain('minimize');
-    expect(RELEASE_NOTES['en'][6].items.join(' ').toLowerCase()).toContain('maximize');
-    expect(RELEASE_NOTES['en'][6].items.join(' ').toLowerCase()).toContain('hide');
-    expect(RELEASE_NOTES['en'][6].items.join(' ').toLowerCase()).toContain('show');
+    expect(RELEASE_NOTES['zh'][6].items.join(' ')).toContain('温缓存');
+    expect(RELEASE_NOTES['zh'][6].items.join(' ')).toContain('加载');
+    expect(RELEASE_NOTES['zh'][6].items.join(' ')).toContain('空白屏');
+    expect(RELEASE_NOTES['en'][6].items.join(' ').toLowerCase()).toContain('cache');
+    expect(RELEASE_NOTES['en'][6].items.join(' ').toLowerCase()).toContain('loading');
+    expect(RELEASE_NOTES['en'][6].items.join(' ').toLowerCase()).toContain('blank');
+    expect(RELEASE_NOTES['zh'][7].items).toHaveLength(2);
+    expect(RELEASE_NOTES['zh'][7].items.join(' ')).toContain('1.6.6');
+    expect(RELEASE_NOTES['zh'][7].items.join(' ')).toContain('类型断言');
+    expect(RELEASE_NOTES['en'][7].items.join(' ').toLowerCase()).toContain('1.6.6');
+    expect(RELEASE_NOTES['en'][7].items.join(' ').toLowerCase()).toContain('type assertion');
+    expect(RELEASE_NOTES['zh'][8].items).toHaveLength(3);
+    expect(RELEASE_NOTES['zh'][8].items.join(' ')).toContain('最小化');
+    expect(RELEASE_NOTES['zh'][8].items.join(' ')).toContain('最大化');
+    expect(RELEASE_NOTES['zh'][8].items.join(' ')).toContain('隐藏');
+    expect(RELEASE_NOTES['zh'][8].items.join(' ')).toContain('显示');
+    expect(RELEASE_NOTES['en'][8].items.join(' ').toLowerCase()).toContain('minimize');
+    expect(RELEASE_NOTES['en'][8].items.join(' ').toLowerCase()).toContain('maximize');
+    expect(RELEASE_NOTES['en'][8].items.join(' ').toLowerCase()).toContain('hide');
+    expect(RELEASE_NOTES['en'][8].items.join(' ').toLowerCase()).toContain('show');
 
     for (const lang of ALL_LANGUAGES) {
       const texts = RELEASE_NOTES_TEXTS[lang];
@@ -381,6 +393,36 @@ describe('12 种语言更新日志完整性与语言切换', () => {
         }
       }
     }
+  });
+
+  it('12 语种 0.8.0 第一条不再宣称自然语言实时高亮 / 解析 chips / 双向联动', () => {
+    const forbidden: Record<Language, string[]> = {
+      zh: ['自然语言', '实时语义高亮', '解析 chips', '双向联动'],
+      'zh-TW': ['自然語言', '即時語意高亮', '解析 chips', '雙向連動'],
+      en: ['natural-language', 'natural language', 'highlight', 'parsed chips', 'chips', 'two-way'],
+      tr: ['doğal dil', 'vurgulama', 'ayrıştırılan', 'çift yönlü'],
+      de: ['natürlicher sprache', 'hervorhebung', 'chips', 'bidirektional'],
+      fr: ['langage naturel', 'surlignage', 'analysées', 'bidirectionnels'],
+      es: ['lenguaje natural', 'resaltado', 'chips analizados', 'bidireccionales'],
+      ja: ['自然言語', 'リアルタイム強調', '解析チップ', '双方向'],
+      ru: ['естественного языка', 'подсветкой', 'распознанными метками', 'двусторонними'],
+      it: ['linguaggio naturale', 'evidenziazione', 'chip analizzati', 'bidirezionali'],
+      'pt-BR': ['linguagem natural', 'destaque ao vivo', 'chips analisados', 'bidirecionais'],
+      ko: ['자연어', '실시간 강조', '분석 칩', '양방향'],
+    };
+    for (const lang of ALL_LANGUAGES) {
+      const latest = getReleaseNotes(lang)[0];
+      expect(latest.version, lang).toBe('0.8.0');
+      expect(latest.items, lang).toHaveLength(6);
+      const first = latest.items[0];
+      const normalized = first.toLowerCase();
+      expect(first, `${lang} 第一条应描述居中弹框`).toContain('N');
+      for (const word of forbidden[lang]) {
+        expect(normalized, `${lang} 第一条仍含「${word}」`).not.toContain(word.toLowerCase());
+      }
+    }
+    expect(RELEASE_NOTES_GROUPS[0]).toEqual({ version: '0.8.0', count: 6 });
+    expect(RELEASE_NOTES_ITEM_COUNT).toBe(46);
   });
 
   it('菜单 / 标题 / 按钮 / 当前版本标记等 UI 文案 12 语言齐全', () => {
@@ -448,7 +490,7 @@ describe('12 种语言更新日志完整性与语言切换', () => {
   });
 });
 
-describe('0.7.8 版本号与首页样式规范', () => {
+describe('0.8.0 版本号与首页样式规范', () => {
   const rootDir = process.cwd();
 
   function readJson(fileName: string): Record<string, unknown> {
@@ -457,7 +499,7 @@ describe('0.7.8 版本号与首页样式规范', () => {
     ) as Record<string, unknown>;
   }
 
-  it('manifest / package / versions 与 12 语种 releaseNotes 一致为 0.7.8', () => {
+  it('manifest / package / versions 与 12 语种 releaseNotes 一致为 0.8.0', () => {
     const manifest = readJson('manifest.json');
     const pkg = readJson('package.json');
     const lock = readJson('package-lock.json') as {
@@ -466,22 +508,24 @@ describe('0.7.8 版本号与首页样式规范', () => {
     };
     const versions = readJson('versions.json');
 
-    expect(manifest.version).toBe('0.7.8');
+    expect(manifest.version).toBe('0.8.0');
     expect(manifest.minAppVersion).toBe('1.6.6');
     expect(manifest.author).toBe('Eason Li');
     expect(manifest.authorUrl).toBe('https://github.com/staringiht');
     expect(manifest.isDesktopOnly).toBe(false);
-    expect(pkg.version).toBe('0.7.8');
-    expect(lock.version).toBe('0.7.8');
-    expect(lock.packages?.['']?.version).toBe('0.7.8');
+    expect(pkg.version).toBe('0.8.0');
+    expect(lock.version).toBe('0.8.0');
+    expect(lock.packages?.['']?.version).toBe('0.8.0');
     expect(versions['0.7.6']).toBe('1.6.6');
     expect(versions['0.7.7']).toBe('1.6.6');
     expect(versions['0.7.8']).toBe('1.6.6');
+    expect(versions['0.7.9']).toBe('1.6.6');
+    expect(versions['0.8.0']).toBe('1.6.6');
 
     for (const lang of ALL_LANGUAGES) {
       const latest = getReleaseNotes(lang)[0];
-      expect(latest.version, lang).toBe('0.7.8');
-      expect(latest.items, lang).toHaveLength(3);
+      expect(latest.version, lang).toBe('0.8.0');
+      expect(latest.items, lang).toHaveLength(6);
       for (const item of latest.items) {
         expect(item.trim(), lang).not.toBe('');
       }

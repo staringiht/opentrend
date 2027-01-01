@@ -11,17 +11,15 @@ import type { Quadrant, Task } from '../model/types';
 import { QUADRANTS } from '../model/types';
 import type { Project } from '../model/types';
 import {
-  DEFAULT_QUADRANT,
   QUADRANT_META,
+  buildProjectLookup,
   countOpen,
   formatEstimateLabel,
   formatCompletedAtLabel,
   formatScheduledDateLabel,
   groupTasksByQuadrant,
   listUnassignedTasks,
-  parseQuickTask,
   quadrantMeta,
-  resolveProject,
 } from '../model/todo';
 import { onTaskLocate, takeTaskLocate } from '../model/locate';
 import { takeTodoJump } from '../model/jumpIntent';
@@ -42,23 +40,17 @@ import {
 import { todayLocal } from '../storage/date';
 import { collectTaskTypes } from '../storage/taskLine';
 import { openTaskEditor } from '../ui/taskEditor';
-import { setIcon, setIconText, createDivIn, createElIn, createSpanIn } from '../ui/dom';
-import {
-  DEFAULT_CUSTOM_TASK_COLOR,
-  createTaskColorCustomInput,
-  createTaskColorSelect,
-  createTaskIconSelect,
-  createTaskTypeSelect,
-  currentTaskColorSkin,
-  readTaskAppearanceSelects,
-  taskColorHex,
-} from '../ui/taskAppearance';
+import { openNewTaskModal } from '../ui/newTaskModal';
+import { createTaskQuickActionsController } from '../ui/taskQuickActions';
+import { setIcon, setIconText, createIcon, createDivIn, createElIn, createSpanIn } from '../ui/dom';
+import { currentTaskColorSkin, taskColorHex } from '../ui/taskAppearance';
 import { taskIconDef } from '../model/taskIcons';
-import { t } from '../i18n';
+import { language, t } from '../i18n';
 import { normalizeQuadrantFlags } from '../settings';
 import type { ViewRenderer } from './types';
 import { createLoadingState, peekProjects, peekTasks } from './loading';
 import { subscribeRepositoryRefresh } from '../ui/refreshThrottle';
+import { buildRenderSignature, contentFingerprint } from './renderSignature';
 
 const CHECK_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" ' +
@@ -114,8 +106,52 @@ const SHOW_COMPLETED_ICON =
   '<path d="M3.5 12s3.1-5.4 8.5-5.4 8.5 5.4 8.5 5.4-3.1 5.4-8.5 5.4S3.5 12 3.5 12z"/>' +
   '<circle cx="12" cy="12" r="2.4"/></svg>';
 
+/** 顶部范围菜单勾选 / 放大镜 / 范围下拉箭头：与现有内联 SVG 同一套描边。 */
+const SCOPE_CHECK_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
+
+const SEARCH_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"/>' +
+  '<path d="M15.5 15.5l5 5"/></svg>';
+
+const CHEVRON_DOWN_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>';
+
 /** 待分配列在拖拽落点上的标记；与四象限的 Q1–Q4 区分开。 */
 const UNASSIGNED_TARGET = 'none';
+
+/** 首屏每个分区最多渲染的行数；「加载更多」每次追加同一批次大小（0.8.0）。 */
+const INITIAL_SECTION_LIMIT = 60;
+const SECTION_LOAD_STEP = 60;
+
+type SectionKey = 'unassigned' | Quadrant | 'smart';
+type ScopeArea = 'unassigned' | Quadrant;
+
+const SCOPE_AREAS: readonly ScopeArea[] = ['unassigned', 'Q1', 'Q2', 'Q3', 'Q4'];
+const DEFAULT_SCOPE: Record<ScopeArea, boolean> = {
+  unassigned: true,
+  Q1: true,
+  Q2: true,
+  Q3: true,
+  Q4: true,
+};
+
+interface TaskRowOptions {
+  showPath?: boolean;
+  draggable?: boolean;
+  tokens?: readonly string[];
+}
+
+interface SectionRenderState {
+  list: HTMLElement;
+  tasks: Task[];
+  options: TaskRowOptions;
+  renderedCount: number;
+  more: HTMLElement | null;
+}
 
 /** 渲染四象限待办。 */
 export const render: ViewRenderer = (container, ctx) => {
@@ -127,12 +163,8 @@ export const render: ViewRenderer = (container, ctx) => {
   const state = {
     tasks: [] as Task[],
     projects: [] as Project[],
-    /** 下一次快速输入的默认象限；`null` 表示待分配。 */
-    pending: DEFAULT_QUADRANT as Quadrant | null,
     /** 正在拖拽的任务 id（指针拖拽与合成 drag 事件共用）。 */
     draggingId: null as string | null,
-    /** 提交中，避免 Enter 连发重复创建。 */
-    submitting: false,
     /** 扫描 / 批量删除进行中，避免并发重入。 */
     scanning: false,
     deletingDone: false,
@@ -145,84 +177,21 @@ export const render: ViewRenderer = (container, ctx) => {
     collapsed: normalizeQuadrantFlags(ctx.plugin.settings.todoCollapsed),
     /** 四象限各自是否隐藏已完成任务，默认全部显示。 */
     hideCompleted: normalizeQuadrantFlags(ctx.plugin.settings.todoHideCompleted),
+    /** 顶部组合筛选：关键词与已选区域范围（默认 5 区全选）。 */
+    query: '',
+    scope: { ...DEFAULT_SCOPE } as Record<ScopeArea, boolean>,
+    scopeOpen: false,
   };
 
   const root = createDivIn(doc);
   root.className = 'tend-todo';
   container.appendChild(root);
   const loadingState = createLoadingState(root, doc);
-
-  // ---- 快速输入（F-23–F-25） ----
-  const quick = createElIn(doc, 'section');
-  quick.className = 'tend-todo-quick';
-  quick.setAttribute('aria-label', t('todo.aria.quickAdd'));
-
-  const inputRow = createDivIn(doc);
-  inputRow.className = 'tend-todo-inputrow';
-
-  const input = createElIn(doc, 'input');
-  input.type = 'text';
-  input.className = 'tend-todo-input';
-  input.placeholder = t('todo.input.placeholder');
-  input.setAttribute('aria-label', t('todo.aria.input'));
-
-  const addButton = createElIn(doc, 'button');
-  addButton.type = 'button';
-  addButton.className = 'tend-todo-add';
-  addButton.textContent = t('common.add');
-
-  const quickColorCustom = createTaskColorCustomInput(doc);
-  quickColorCustom.classList.add('tend-todo-quick-color-custom');
-  quickColorCustom.setAttribute('data-tend-quick-color-custom', '');
-  const quickColor = createTaskColorSelect(doc, { customInput: quickColorCustom });
-  quickColor.element.classList.add('tend-todo-quick-select');
-  quickColor.element.setAttribute('data-tend-quick-color', '');
-  const quickIcon = createTaskIconSelect(doc);
-  quickIcon.element.classList.add('tend-todo-quick-select');
-  quickIcon.element.setAttribute('data-tend-quick-icon', '');
-  const quickType = createTaskTypeSelect(doc, {
-    types: () => collectTaskTypes(state.tasks),
-  });
-  quickType.element.classList.add('tend-todo-quick-select');
-  quickType.element.setAttribute('data-tend-quick-type', '');
-
-  inputRow.append(
-    input,
-    quickType.element,
-    quickColor.element,
-    quickColorCustom,
-    quickIcon.element,
-    addButton,
-  );
-
-  // 撰写辅助行对照原型：「任务分类：普通任务 / 计划；快捷语法写入 象限、预计用时」。
-  // 真实快捷语法（/q1、/30m、#项目）保留在 kbd 里，不另造一套输入方式。
-  // 默认象限提示不占可见版面：原型没有这句，这里只留屏幕阅读器可读的状态。
-  const fieldHint = createDivIn(doc);
-  fieldHint.className = 'tend-todo-hint';
-
-  const targetHint = createSpanIn(doc);
-  targetHint.className = 'tend-todo-target tend-sr-only';
-
-  const grammar = createDivIn(doc);
-  grammar.className = 'tend-todo-grammar';
-  grammar.append(
-    hintItem(doc, '/q1', t('todo.hint.quadrant')),
-    hintItem(doc, '/30m', t('todo.hint.estimate')),
-    hintItem(doc, '#项目', t('todo.hint.project')),
-  );
-  const dateHint = createSpanIn(doc);
-  dateHint.className = 'tend-todo-datehint';
-  dateHint.textContent = t('todo.hint.dateSuffix');
-  grammar.appendChild(dateHint);
-
-  const category = createSpanIn(doc);
-  category.className = 'tend-todo-category';
-  category.textContent = t('todo.hint.categoryPrefix');
-  category.append(grammar);
-
-  fieldHint.append(category, targetHint);
-  quick.append(inputRow, fieldHint);
+  const sectionLimits = new Map<SectionKey, number>();
+  const sections = new Map<SectionKey, SectionRenderState>();
+  const renderedTasks = new Map<string, Task>();
+  let projectLookup = buildProjectLookup(state.projects);
+  let paintColorSkin = currentTaskColorSkin(doc);
 
   // ---- 固定智能列表切换（本轮） ----
   const listBar = createElIn(doc, 'nav');
@@ -247,6 +216,179 @@ export const render: ViewRenderer = (container, ctx) => {
     listButtons.set(definition.id, button);
     listCounts.set(definition.id, count);
   }
+
+  // ---- 顶部组合筛选：先选象限范围，再实时搜索（仅四象限视图显示） ----
+  const topbar = createDivIn(doc);
+  topbar.className = 'tend-todo-topbar';
+
+  const scopeBar = createDivIn(doc);
+  scopeBar.className = 'tend-todo-scopebar';
+
+  const scopeSearch = createDivIn(doc);
+  scopeSearch.id = 'scopeSearch';
+  scopeSearch.className = 'tend-scope-search';
+
+  const scopeWrap = createDivIn(doc);
+  scopeWrap.className = 'tend-scopewrap';
+  scopeWrap.id = 'scopeWrap';
+
+  const scopeBtn = createElIn(doc, 'button');
+  scopeBtn.type = 'button';
+  scopeBtn.className = 'tend-scopebtn';
+  scopeBtn.id = 'scopeBtn';
+  scopeBtn.setAttribute('aria-haspopup', 'listbox');
+  scopeBtn.setAttribute('aria-expanded', 'false');
+  scopeBtn.setAttribute('aria-controls', 'scopeMenu');
+  scopeBtn.setAttribute('title', t('todo.scope.areaAria'));
+  scopeBtn.setAttribute('aria-label', t('todo.scope.areaAria'));
+  const scopeText = createSpanIn(doc);
+  scopeText.className = 'tend-scopetext';
+  scopeText.id = 'scopeText';
+  scopeText.textContent = t('todo.scope.allAreas');
+  scopeBtn.appendChild(scopeText);
+  const scopeChev = createIcon(CHEVRON_DOWN_ICON, doc);
+  if (scopeChev) {
+    scopeChev.classList.add('tend-scopechev');
+    scopeChev.setAttribute('aria-hidden', 'true');
+    scopeBtn.appendChild(scopeChev);
+  }
+  scopeBtn.addEventListener('click', () => {
+    if (state.scopeOpen) closeScopeMenu();
+    else openScopeMenu();
+  });
+
+  const scopeMenu = createDivIn(doc);
+  scopeMenu.className = 'tend-scopemenu';
+  scopeMenu.id = 'scopeMenu';
+  scopeMenu.setAttribute('role', 'listbox');
+  scopeMenu.setAttribute('aria-multiselectable', 'true');
+  scopeMenu.setAttribute('aria-label', t('todo.scope.menuAria'));
+  scopeMenu.hidden = true;
+
+  const scopeAll = createElIn(doc, 'button');
+  scopeAll.type = 'button';
+  scopeAll.className = 'tend-scope-opt tend-scope-all';
+  scopeAll.id = 'scopeAll';
+  scopeAll.setAttribute('role', 'option');
+  scopeAll.setAttribute('aria-selected', 'true');
+  scopeAll.setAttribute('data-scope-all', '');
+  const scopeAllCheck = createSpanIn(doc);
+  scopeAllCheck.className = 'tend-scope-check';
+  scopeAllCheck.setAttribute('aria-hidden', 'true');
+  setIcon(scopeAllCheck, SCOPE_CHECK_ICON);
+  const scopeAllName = createSpanIn(doc);
+  scopeAllName.className = 'tend-scope-name';
+  scopeAllName.textContent = t('todo.scope.all');
+  const scopeAllNote = createSpanIn(doc);
+  scopeAllNote.className = 'tend-scope-note';
+  scopeAllNote.textContent = t('todo.scope.toggleAll');
+  scopeAll.append(scopeAllCheck, scopeAllName, scopeAllNote);
+  scopeAll.addEventListener('click', () => toggleAllScope());
+  scopeMenu.appendChild(scopeAll);
+
+  const scopeSep = createDivIn(doc);
+  scopeSep.className = 'tend-scope-sep';
+  scopeSep.setAttribute('aria-hidden', 'true');
+  scopeMenu.appendChild(scopeSep);
+
+  const scopeLabels = new Map<ScopeArea, string>();
+  scopeLabels.set('unassigned', t('todo.scope.unassigned'));
+  for (const meta of QUADRANT_META) {
+    scopeLabels.set(meta.id, `${meta.short} ${meta.title}`);
+  }
+  const scopeDots: Record<ScopeArea, string> = {
+    unassigned: 'sc-unassigned',
+    Q1: 'sc-q1',
+    Q2: 'sc-q2',
+    Q3: 'sc-q3',
+    Q4: 'sc-q4',
+  };
+  for (const area of SCOPE_AREAS) {
+    const label = scopeLabels.get(area) ?? area;
+    const item = createDivIn(doc);
+    item.className = 'tend-scope-item';
+    const opt = createElIn(doc, 'button');
+    opt.type = 'button';
+    opt.className = 'tend-scope-opt';
+    opt.setAttribute('role', 'option');
+    opt.setAttribute('aria-selected', 'true');
+    opt.setAttribute('data-scope', area);
+    opt.setAttribute('aria-label', t('todo.scope.optionAria', { area: label }));
+    const check = createSpanIn(doc);
+    check.className = 'tend-scope-check';
+    check.setAttribute('aria-hidden', 'true');
+    setIcon(check, SCOPE_CHECK_ICON);
+    const dot = createSpanIn(doc);
+    dot.className = `tend-scope-dot ${scopeDots[area]}`;
+    dot.setAttribute('aria-hidden', 'true');
+    const name = createSpanIn(doc);
+    name.className = 'tend-scope-name';
+    name.textContent = label;
+    opt.append(check, dot, name);
+    opt.addEventListener('click', () => toggleScopeArea(area));
+    const only = createElIn(doc, 'button');
+    only.type = 'button';
+    only.className = 'tend-scope-only';
+    only.setAttribute('data-scope-only', area);
+    only.setAttribute('title', t('todo.scope.onlyArea', { area: label }));
+    only.setAttribute('aria-label', t('todo.scope.onlyArea', { area: label }));
+    only.textContent = t('todo.scope.only');
+    only.addEventListener('click', () => onlyScopeArea(area));
+    item.append(opt, only);
+    scopeMenu.appendChild(item);
+  }
+  scopeWrap.append(scopeBtn, scopeMenu);
+
+  const scopeDivider = createSpanIn(doc);
+  scopeDivider.className = 'tend-scope-divider';
+  scopeDivider.setAttribute('aria-hidden', 'true');
+
+  const globalSearch = createDivIn(doc);
+  globalSearch.className = 'tend-globalsearch';
+  const searchIcon = createIcon(SEARCH_ICON, doc);
+  if (searchIcon) {
+    searchIcon.classList.add('tend-globalsearch-ic');
+    searchIcon.setAttribute('aria-hidden', 'true');
+    globalSearch.appendChild(searchIcon);
+  }
+  const todoSearchInput = createElIn(doc, 'input');
+  todoSearchInput.id = 'todoSearch';
+  todoSearchInput.className = 'tend-globalsearch-input';
+  todoSearchInput.type = 'search';
+  todoSearchInput.placeholder = t('todo.search.placeholder');
+  todoSearchInput.setAttribute('autocomplete', 'off');
+  todoSearchInput.setAttribute('spellcheck', 'false');
+  todoSearchInput.setAttribute('aria-label', t('todo.search.aria'));
+  todoSearchInput.addEventListener('input', () => setQuery(todoSearchInput.value));
+  const todoSearchClear = createElIn(doc, 'button');
+  todoSearchClear.type = 'button';
+  todoSearchClear.id = 'todoSearchClear';
+  todoSearchClear.className = 'tend-globalsearch-clear';
+  todoSearchClear.setAttribute('aria-label', t('todo.search.clear'));
+  todoSearchClear.setAttribute('title', t('todo.search.clear'));
+  todoSearchClear.hidden = true;
+  todoSearchClear.textContent = '×';
+  todoSearchClear.addEventListener('click', () => {
+    clearQuery();
+    try {
+      todoSearchInput.focus({ preventScroll: true });
+    } catch {
+      todoSearchInput.focus();
+    }
+  });
+  globalSearch.append(todoSearchInput, todoSearchClear);
+  scopeSearch.append(scopeWrap, scopeDivider, globalSearch);
+
+  const hitPill = createSpanIn(doc);
+  hitPill.id = 'searchHit';
+  hitPill.className = 'tend-hitpill';
+  hitPill.setAttribute('role', 'status');
+  hitPill.setAttribute('aria-live', 'polite');
+  hitPill.hidden = true;
+  scopeBar.append(scopeSearch, hitPill);
+  scopeBar.hidden = state.list !== 'quadrants';
+  topbar.append(listBar, scopeBar);
+  root.classList.toggle('tend-todo-quadrants', state.list === 'quadrants');
 
   // ---- 单个智能列表（切换后替换四象限宫格） ----
   const smartPanel = createElIn(doc, 'section');
@@ -287,6 +429,8 @@ export const render: ViewRenderer = (container, ctx) => {
     const next = normalizeTodoListId(id);
     if (state.list === next) return;
     state.list = next;
+    sectionLimits.clear();
+    closeScopeMenu();
     // 只在合法值上写设置；未实现宿主时保持内存状态即可。
     void ctx.plugin.setTodoList?.(next);
     paint();
@@ -332,10 +476,7 @@ export const render: ViewRenderer = (container, ctx) => {
   unassignedAdd.setAttribute('data-tend-add', UNASSIGNED_TARGET);
   setIconText(unassignedAdd, PLUS_ICON, t('common.add'));
   unassignedAdd.addEventListener('click', () => {
-    state.pending = null;
-    renderTarget();
-    input.focus();
-    input.scrollIntoView?.({ block: 'nearest' });
+    openNewTaskFromTodo(null);
   });
   const unassignedScan = createElIn(doc, 'button');
   unassignedScan.type = 'button';
@@ -431,10 +572,7 @@ export const render: ViewRenderer = (container, ctx) => {
     add.setAttribute('data-tend-add', meta.id);
     setIconText(add, PLUS_ICON, t('common.add'));
     add.addEventListener('click', () => {
-      state.pending = meta.id;
-      renderTarget();
-      input.focus();
-      input.scrollIntoView?.({ block: 'nearest' });
+      openNewTaskFromTodo(meta.id);
     });
     foot.appendChild(add);
 
@@ -452,22 +590,40 @@ export const render: ViewRenderer = (container, ctx) => {
     updateQuadrantControls(meta.id);
   }
 
-  root.append(quick, listBar, grid, smartPanel);
+  root.append(topbar, grid, smartPanel);
+  const delegatedLists: HTMLElement[] = [unassignedList, smartList];
+  for (const refs of quadrantRoots.values()) delegatedLists.push(refs.list);
 
-  // ---- 状态提示 ----
-
-  const renderTarget = (): void => {
-    if (state.pending === null) {
-      targetHint.textContent = t('todo.target.unassigned');
-      targetHint.setAttribute('data-tend-target', UNASSIGNED_TARGET);
+  // ---- 新建任务弹框（0.8）：象限入口只带默认象限，不再保留就地输入栏 ----
+  function openNewTaskFromTodo(quadrant: Quadrant | null): void {
+    if (ctx.openNewTask) {
+      ctx.openNewTask({ defaultQuadrant: quadrant });
       return;
     }
-    const meta = quadrantMeta(state.pending);
-    targetHint.textContent = t('todo.target.quadrant', { short: meta.short, title: meta.title });
-    targetHint.setAttribute('data-tend-target', state.pending);
-  };
+    openNewTaskModal({
+      container: ctx.root,
+      doc,
+      repository: ctx.plugin.repository,
+      projects: state.projects,
+      today: state.today,
+      defaultQuadrant: quadrant,
+      toast: (message) => ctx.toast.show(message),
+      resolveLanding: (date) => ctx.plugin.resolveTaskLanding?.(date),
+    });
+  }
 
   const toast = (message: string): void => ctx.toast.show(message);
+  const quickActions = createTaskQuickActionsController({
+    doc,
+    repository: ctx.plugin.repository,
+    projects: () => state.projects,
+    today: () => state.today,
+    focusTimer: ctx.focusTimer,
+    toast,
+    onChanged: () => {
+      void refresh();
+    },
+  });
 
   /** 打开共用「编辑任务」；描述角标额外把焦点放到描述框。 */
   function openEditor(task: Task, focusDescription = false): void {
@@ -512,6 +668,23 @@ export const render: ViewRenderer = (container, ctx) => {
 
   let pendingReload = false;
   let loading = false;
+  let lastRenderSignature: string | null = null;
+  let snapshotComplete = false;
+
+  function renderSignature(): string | null {
+    return buildRenderSignature(ctx.plugin.repository, [
+      state.today,
+      state.list,
+      state.collapsed,
+      state.hideCompleted,
+      state.query,
+      SCOPE_AREAS.map((area) => (state.scope[area] ? 1 : 0)),
+      language,
+      paintColorSkin,
+      ctx.plugin.repository.getInboxPath?.() ?? '',
+      contentFingerprint(state.projects),
+    ]);
+  }
 
   const refresh = async (): Promise<void> => {
     const repository = ctx.plugin.repository;
@@ -532,7 +705,11 @@ export const render: ViewRenderer = (container, ctx) => {
       if (state.disposed) return;
       state.tasks = tasks;
       state.projects = projects;
-      paint();
+      snapshotComplete = true;
+      const signature = renderSignature();
+      if (signature === null || signature !== lastRenderSignature) {
+        paint();
+      }
       locatePendingTask();
       locatePendingQuadrant();
     } catch (error) {
@@ -549,26 +726,108 @@ export const render: ViewRenderer = (container, ctx) => {
 
   // ---- 渲染 ----
 
-  const projectOf = (slug: string | undefined): Project | undefined =>
-    slug ? resolveProject(state.projects, slug) : undefined;
-
   function paint(): void {
     if (state.disposed) return;
-    quickType.refresh();
+    renderedTasks.clear();
+    sections.clear();
+    projectLookup = buildProjectLookup(state.projects);
+    paintColorSkin = currentTaskColorSkin(doc);
+    quickActions.reset();
+    const quadrants = state.list === 'quadrants';
+    root.classList.toggle('tend-todo-quadrants', quadrants);
+    scopeBar.hidden = !quadrants;
+    if (!quadrants) closeScopeMenu();
     const inboxPath = ctx.plugin.repository.getInboxPath?.() ?? '';
     const buckets = buildSmartLists(state.tasks, state.today, inboxPath);
     paintListBar(buckets);
 
-    if (state.list === 'quadrants') {
+    if (quadrants) {
       grid.hidden = false;
       smartPanel.hidden = true;
       paintQuadrants();
+      finishPaint();
       return;
     }
 
     grid.hidden = true;
     smartPanel.hidden = false;
     paintSmartList(buckets);
+    syncFilterUI();
+    updateHitPill(0, 0);
+    finishPaint();
+  }
+
+  function finishPaint(): void {
+    // 快照完整时才记录签名；只有部分快照时保持 null，等 refresh 补齐后再画一帧。
+    lastRenderSignature = snapshotComplete ? renderSignature() : null;
+  }
+
+  function getSectionLimit(key: SectionKey): number {
+    return sectionLimits.get(key) ?? INITIAL_SECTION_LIMIT;
+  }
+
+  function syncLoadMore(key: SectionKey): void {
+    const section = sections.get(key);
+    if (!section) return;
+    section.more?.remove();
+    section.more = null;
+    if (section.renderedCount >= section.tasks.length) return;
+    const wrapper = createDivIn(doc);
+    wrapper.className = 'tend-todo-loadmore';
+    const button = createElIn(doc, 'button');
+    button.type = 'button';
+    button.className = 'tend-todo-loadmore-btn';
+    button.setAttribute('data-tend-load-more', key);
+    button.setAttribute('data-tend-todo-load-more', key);
+    button.textContent = t('todo.loadMore', {
+      count: section.tasks.length - section.renderedCount,
+    });
+    wrapper.appendChild(button);
+    section.list.appendChild(wrapper);
+    section.more = wrapper;
+  }
+
+  function appendSectionRows(key: SectionKey, limit: number): void {
+    const section = sections.get(key);
+    if (!section) return;
+    const end = Math.min(limit, section.tasks.length);
+    if (end > section.renderedCount) {
+      const fragment = doc.createDocumentFragment();
+      for (let index = section.renderedCount; index < end; index += 1) {
+        const task = section.tasks[index];
+        if (task) fragment.appendChild(buildTaskRow(task, section.options));
+      }
+      section.more?.remove();
+      section.more = null;
+      section.list.appendChild(fragment);
+      section.renderedCount = end;
+    }
+    syncLoadMore(key);
+  }
+
+  function renderSection(
+    key: SectionKey,
+    list: HTMLElement,
+    tasks: Task[],
+    options: TaskRowOptions,
+  ): void {
+    list.textContent = '';
+    sections.set(key, {
+      list,
+      tasks,
+      options,
+      renderedCount: 0,
+      more: null,
+    });
+    appendSectionRows(key, getSectionLimit(key));
+  }
+
+  function loadMoreSection(keyValue: string): void {
+    const key = keyValue as SectionKey;
+    if (!sections.has(key)) return;
+    const nextLimit = getSectionLimit(key) + SECTION_LOAD_STEP;
+    sectionLimits.set(key, nextLimit);
+    appendSectionRows(key, nextLimit);
   }
 
   function paintListBar(buckets: SmartListBuckets): void {
@@ -584,18 +843,231 @@ export const render: ViewRenderer = (container, ctx) => {
     }
   }
 
+  // ---- 顶部「先选象限再搜索」组合筛选 ----
+
+  function getTokens(value: string): string[] {
+    const raw = String(value ?? '').trim();
+    if (!raw) return [];
+    return raw
+      .split(/\s+/)
+      .map((token) => token.replace(/^#+/, '').toLowerCase())
+      .filter(Boolean);
+  }
+
+  function matchTask(task: Task, tokens: readonly string[]): boolean {
+    if (!tokens.length) return true;
+    const project = task.projectId ? projectLookup(task.projectId) : undefined;
+    const haystack = [
+      task.title || '',
+      project?.name ?? '',
+      task.projectId ?? '',
+      (task.tags || []).join(' '),
+    ]
+      .join(' ')
+      .toLowerCase();
+    for (const token of tokens) {
+      if (!haystack.includes(token)) return false;
+    }
+    return true;
+  }
+
+  function isScopeArea(value: string): value is ScopeArea {
+    return (SCOPE_AREAS as readonly string[]).includes(value);
+  }
+
+  function selectedAreas(): ScopeArea[] {
+    return SCOPE_AREAS.filter((area) => state.scope[area]);
+  }
+
+  function allAreasSelected(): boolean {
+    return SCOPE_AREAS.every((area) => state.scope[area]);
+  }
+
+  function scopeAreaLabel(area: ScopeArea): string {
+    return area === 'unassigned' ? t('todo.scope.unassigned') : area;
+  }
+
+  function scopeSummary(): string {
+    const selected = selectedAreas();
+    if (selected.length === SCOPE_AREAS.length) return t('todo.scope.allAreas');
+    if (!selected.length) return t('todo.scope.none');
+    if (selected.length === 1) return scopeAreaLabel(selected[0]);
+    if (selected.length === 2) {
+      if (selected[0] === 'unassigned') {
+        return `${scopeAreaLabel(selected[0])} + ${scopeAreaLabel(selected[1])}`;
+      }
+      return `${scopeAreaLabel(selected[0])} · ${scopeAreaLabel(selected[1])}`;
+    }
+    return t('todo.scope.selectedCount', { count: selected.length });
+  }
+
+  function updateScopeUI(): void {
+    scopeText.textContent = scopeSummary();
+    let count = 0;
+    for (const area of SCOPE_AREAS) {
+      const on = !!state.scope[area];
+      if (on) count += 1;
+      const opt = scopeMenu.querySelector<HTMLElement>(`[data-scope="${area}"]`);
+      if (opt) {
+        opt.setAttribute('aria-selected', on ? 'true' : 'false');
+        opt.classList.toggle('on', on);
+      }
+    }
+    const all = count === SCOPE_AREAS.length;
+    scopeAll.setAttribute('aria-selected', all ? 'true' : 'false');
+    scopeAll.classList.toggle('is-partial', count > 0 && !all);
+    scopeAll.classList.toggle('on', all);
+  }
+
+  function syncFilterUI(): void {
+    const value = String(state.query ?? '');
+    if (todoSearchInput.value !== value) todoSearchInput.value = value;
+    todoSearchClear.hidden = value.length === 0;
+    updateScopeUI();
+  }
+
+  function updateHitPill(hits: number, total: number): void {
+    if (!getTokens(state.query).length || state.list !== 'quadrants') {
+      hitPill.hidden = true;
+      hitPill.textContent = '';
+      return;
+    }
+    hitPill.hidden = false;
+    hitPill.textContent = '';
+    // 用占位符把译文拆成文本段与加粗数字，避免控制字符触发 no-control-regex。
+    const hitsMark = '{hits}';
+    const totalMark = '{total}';
+    const template = t('todo.search.hit', { hits: hitsMark, total: totalMark });
+    const token = /\{(hits|total)\}/g;
+    let cursor = 0;
+    let match: RegExpExecArray | null;
+    while ((match = token.exec(template)) !== null) {
+      if (match.index > cursor) {
+        hitPill.appendChild(doc.createTextNode(template.slice(cursor, match.index)));
+      }
+      const strong = doc.createElement('b');
+      strong.textContent = String(match[1] === 'hits' ? hits : total);
+      hitPill.appendChild(strong);
+      cursor = match.index + match[0].length;
+    }
+    if (cursor < template.length) {
+      hitPill.appendChild(doc.createTextNode(template.slice(cursor)));
+    }
+  }
+
+  function openScopeMenu(): void {
+    state.scopeOpen = true;
+    scopeMenu.hidden = false;
+    scopeBtn.setAttribute('aria-expanded', 'true');
+    scopeWrap.classList.add('open');
+    updateScopeUI();
+  }
+
+  function closeScopeMenu(): void {
+    state.scopeOpen = false;
+    scopeMenu.hidden = true;
+    scopeBtn.setAttribute('aria-expanded', 'false');
+    scopeWrap.classList.remove('open');
+  }
+
+  function setQuery(value: string): void {
+    const next = String(value ?? '');
+    if (state.query === next) return;
+    state.query = next;
+    sectionLimits.clear();
+    paint();
+  }
+
+  function clearQuery(): void {
+    if (!state.query) {
+      syncFilterUI();
+      return;
+    }
+    state.query = '';
+    sectionLimits.clear();
+    paint();
+  }
+
+  function setScopeAll(on: boolean): void {
+    const next = !!on;
+    let changed = false;
+    for (const area of SCOPE_AREAS) {
+      if (state.scope[area] !== next) {
+        state.scope[area] = next;
+        changed = true;
+      }
+    }
+    if (!changed) {
+      syncFilterUI();
+      return;
+    }
+    sectionLimits.clear();
+    paint();
+  }
+
+  function toggleAllScope(): void {
+    setScopeAll(!allAreasSelected());
+  }
+
+  function toggleScopeArea(area: string): void {
+    if (!isScopeArea(area)) return;
+    state.scope[area] = !state.scope[area];
+    sectionLimits.clear();
+    paint();
+  }
+
+  function onlyScopeArea(area: string): void {
+    if (!isScopeArea(area)) return;
+    let changed = false;
+    for (const key of SCOPE_AREAS) {
+      const next = key === area;
+      if (state.scope[key] !== next) {
+        state.scope[key] = next;
+        changed = true;
+      }
+    }
+    if (changed) {
+      sectionLimits.clear();
+      paint();
+    } else {
+      syncFilterUI();
+    }
+    closeScopeMenu();
+  }
+
   function paintQuadrants(): void {
     const groups = groupTasksByQuadrant(state.tasks);
+    const tokens = getTokens(state.query);
+    const filtering = tokens.length > 0;
+    let hitCount = 0;
+    let scopeTotal = 0;
 
     // 待分配：全库无象限任务；未完成在前、已完成在后。
     const unassigned = listUnassignedTasks(state.tasks);
-    unassignedList.textContent = '';
-    for (const task of unassigned) {
-      unassignedList.appendChild(buildTaskRow(task, { showPath: true }));
+    const unassignedSelected = !!state.scope.unassigned;
+    const unassignedMatched =
+      unassignedSelected && filtering
+        ? unassigned.filter((task) => matchTask(task, tokens))
+        : unassigned;
+    const unassignedTokens = unassignedSelected ? tokens : [];
+    if (unassignedSelected) {
+      hitCount += unassignedMatched.length;
+      scopeTotal += unassigned.length;
     }
-    unassignedCount.textContent = String(countOpen(unassigned));
-    unassignedEmpty.hidden = unassigned.length > 0;
-    unassignedBox.classList.toggle('tend-todo-q-empty', unassigned.length === 0);
+    renderSection('unassigned', unassignedList, unassignedMatched, {
+      showPath: true,
+      tokens: unassignedTokens,
+    });
+    const unassignedFiltered = unassignedSelected && filtering;
+    unassignedCount.textContent = unassignedFiltered
+      ? `${unassignedMatched.length}/${unassigned.length}`
+      : String(countOpen(unassigned));
+    unassignedCount.classList.toggle('is-filtered', unassignedFiltered);
+    unassignedEmpty.hidden = unassignedMatched.length > 0;
+    unassignedEmpty.textContent = unassignedFiltered
+      ? t('todo.empty.noMatch')
+      : t('todo.empty.unassigned');
+    unassignedBox.classList.toggle('tend-todo-q-empty', unassignedMatched.length === 0);
     const doneUnassigned = unassigned.filter(
       (task) => !task.quadrant && task.status === 'done',
     );
@@ -605,23 +1077,50 @@ export const render: ViewRenderer = (container, ctx) => {
       const refs = quadrantRoots.get(quadrant);
       if (!refs) continue;
       const allTasks = groups[quadrant];
-      const filteredTasks = state.hideCompleted[quadrant]
+      const baseTasks = state.hideCompleted[quadrant]
         ? allTasks.filter((task) => task.status !== 'done')
         : allTasks;
+      const selected = !!state.scope[quadrant];
+      const matchedTasks =
+        selected && filtering
+          ? baseTasks.filter((task) => matchTask(task, tokens))
+          : baseTasks;
+      const rowTokens = selected ? tokens : [];
+      if (selected) {
+        hitCount += matchedTasks.length;
+        scopeTotal += baseTasks.length;
+      }
       const collapsed = state.collapsed[quadrant];
-      refs.list.textContent = '';
       refs.list.hidden = collapsed;
       refs.foot.hidden = collapsed;
-      // 折叠时只保留标题行，不渲染任务行；展开后按当前显隐设置重建。
-      if (!collapsed) {
-        for (const task of filteredTasks) refs.list.appendChild(buildTaskRow(task));
+      // 折叠时只保留标题行，不渲染任务行；展开后按当前显隐 / 过滤设置重建。
+      if (collapsed) {
+        refs.list.textContent = '';
+        sections.set(quadrant, {
+          list: refs.list,
+          tasks: matchedTasks,
+          options: { tokens: rowTokens },
+          renderedCount: 0,
+          more: null,
+        });
+      } else {
+        renderSection(quadrant, refs.list, matchedTasks, { tokens: rowTokens });
       }
-      // 计数始终只统计未完成数量，不因折叠或隐藏已完成而改变含义。
-      refs.count.textContent = String(countOpen(allTasks));
-      refs.empty.hidden = collapsed || filteredTasks.length > 0;
-      refs.box.classList.toggle('tend-todo-q-empty', filteredTasks.length === 0);
+      const filtered = selected && filtering;
+      refs.count.textContent = filtered
+        ? `${matchedTasks.length}/${baseTasks.length}`
+        : String(countOpen(allTasks));
+      refs.count.classList.toggle('is-filtered', filtered);
+      refs.empty.hidden = collapsed || matchedTasks.length > 0;
+      refs.empty.textContent = filtered
+        ? t('todo.empty.noMatch')
+        : t('todo.empty.default');
+      refs.box.classList.toggle('tend-todo-q-empty', matchedTasks.length === 0);
       updateQuadrantControls(quadrant);
     }
+
+    syncFilterUI();
+    updateHitPill(hitCount, scopeTotal);
   }
 
   // ---- 象限标题控制：最小化 / 最大化、隐藏 / 显示已完成 ----
@@ -629,14 +1128,14 @@ export const render: ViewRenderer = (container, ctx) => {
   function toggleQuadrantCollapsed(quadrant: Quadrant): void {
     const next = !state.collapsed[quadrant];
     state.collapsed[quadrant] = next;
-    paintQuadrants();
+    paint();
     void persistQuadrantSetting('todoCollapsed', quadrant, next);
   }
 
   function toggleQuadrantHideCompleted(quadrant: Quadrant): void {
     const next = !state.hideCompleted[quadrant];
     state.hideCompleted[quadrant] = next;
-    paintQuadrants();
+    paint();
     void persistQuadrantSetting('todoHideCompleted', quadrant, next);
   }
 
@@ -707,10 +1206,7 @@ export const render: ViewRenderer = (container, ctx) => {
     smartTitle.setAttribute('title', smartListHint(id, state.today));
     smartCount.textContent = t('todo.count.items', { count: tasks.length });
     smartPlan.hidden = id !== 'inbox';
-    smartList.textContent = '';
-    for (const task of tasks) {
-      smartList.appendChild(buildTaskRow(task, { showPath: true, draggable: false }));
-    }
+    renderSection('smart', smartList, tasks, { showPath: true, draggable: false });
     const empty = tasks.length === 0;
     smartEmpty.hidden = !empty;
     smartEmpty.textContent = '';
@@ -729,11 +1225,39 @@ export const render: ViewRenderer = (container, ctx) => {
     smartPanel.setAttribute('data-tend-smart', id);
   }
 
+  function appendHighlighted(
+    parent: HTMLElement,
+    text: string,
+    tokens: readonly string[],
+  ): void {
+    const raw = String(text ?? '');
+    const unique = [...new Set(tokens.filter(Boolean))].sort((a, b) => b.length - a.length);
+    if (!raw || !unique.length) {
+      parent.appendChild(doc.createTextNode(raw));
+      return;
+    }
+    const escaped = unique.map((token) => token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const re = new RegExp(`(${escaped.join('|')})`, 'gi');
+    const parts = raw.split(re);
+    for (let index = 0; index < parts.length; index += 1) {
+      const part = parts[index];
+      if (!part) continue;
+      if (index % 2 === 1) {
+        const mark = doc.createElement('mark');
+        mark.className = 'tend-hl';
+        mark.textContent = part;
+        parent.appendChild(mark);
+      } else {
+        parent.appendChild(doc.createTextNode(part));
+      }
+    }
+  }
+
   function buildTaskRow(
     task: Task,
-    options: { showPath?: boolean; draggable?: boolean } = {},
+    options: TaskRowOptions = {},
   ): HTMLElement {
-    const draggable = options.draggable !== false;
+    const tokens = options.tokens ?? [];
     const row = createElIn(doc, 'article');
     row.className = 'tend-todo-task';
     row.setAttribute('data-tend-task', task.id);
@@ -758,10 +1282,6 @@ export const render: ViewRenderer = (container, ctx) => {
         : t('todo.aria.completeTask', { title: task.title }),
     );
     setIcon(checkbox, CHECK_ICON);
-    checkbox.addEventListener('click', (event) => {
-      event.stopPropagation();
-      void toggleTask(task);
-    });
 
     const body = createDivIn(doc);
     body.className = 'tend-todo-taskbody';
@@ -769,7 +1289,7 @@ export const render: ViewRenderer = (container, ctx) => {
     const title = createDivIn(doc);
     title.className = 'tend-todo-tasktitle';
     const colorHex = task.taskColor
-      ? taskColorHex(task.taskColor, currentTaskColorSkin(doc))
+      ? taskColorHex(task.taskColor, paintColorSkin)
       : undefined;
     if (colorHex) {
       const colorBar = createSpanIn(doc);
@@ -788,7 +1308,7 @@ export const render: ViewRenderer = (container, ctx) => {
       setIcon(iconEl, iconDef.svg);
       title.appendChild(iconEl);
     }
-    title.appendChild(doc.createTextNode(task.title || t('todo.untitled')));
+    appendHighlighted(title, task.title || t('todo.untitled'), tokens);
 
     const pills = createDivIn(doc);
     pills.className = 'tend-todo-pills';
@@ -809,12 +1329,22 @@ export const render: ViewRenderer = (container, ctx) => {
       pill.textContent = estimate;
       pills.appendChild(pill);
     }
-    const project = projectOf(task.projectId);
+    const project = projectLookup(task.projectId);
     if (project || task.projectId) {
       const pill = createSpanIn(doc);
       pill.className = 'tend-todo-pill tend-todo-pill-project';
-      pill.textContent = project?.name ?? task.projectId ?? '';
-      pill.setAttribute('title', t('todo.pill.projectTitle', { name: project?.name ?? task.projectId ?? '' }));
+      const projectName = project?.name ?? task.projectId ?? '';
+      appendHighlighted(pill, projectName, tokens);
+      pill.setAttribute('title', t('todo.pill.projectTitle', { name: projectName }));
+      pills.appendChild(pill);
+    }
+    for (const rawTag of task.tags ?? []) {
+      const tag = String(rawTag ?? '').replace(/^#/, '');
+      if (!tag) continue;
+      const pill = createSpanIn(doc);
+      pill.className = 'tend-todo-pill tend-todo-pill-tag';
+      pill.appendChild(doc.createTextNode('#'));
+      appendHighlighted(pill, tag, tokens);
       pills.appendChild(pill);
     }
     // 计划日：只认 ⏳；没有就不显示，绝不用 📅 兜底。
@@ -847,12 +1377,6 @@ export const render: ViewRenderer = (container, ctx) => {
         t('todo.aria.editDescription', { title: task.title || t('todo.untitled') }),
       );
       pill.setAttribute('title', t('todo.pill.descriptionTitle'));
-      pill.addEventListener('click', (event) => {
-        event.stopPropagation();
-        event.preventDefault();
-        openEditor(task, true);
-      });
-      pill.addEventListener('mousedown', (event) => event.stopPropagation());
       pills.appendChild(pill);
     }
     if ((task.linkedNote ?? '').trim()) {
@@ -866,12 +1390,6 @@ export const render: ViewRenderer = (container, ctx) => {
         t('todo.aria.openNote', { title: task.title || t('todo.untitled') }),
       );
       pill.setAttribute('title', t('todo.pill.noteTitle', { path: task.linkedNote ?? '' }));
-      pill.addEventListener('click', (event) => {
-        event.stopPropagation();
-        event.preventDefault();
-        void openLinkedNote(task);
-      });
-      pill.addEventListener('mousedown', (event) => event.stopPropagation());
       pills.appendChild(pill);
     }
     // 待分配行额外带所在笔记路径；四象限行不带。
@@ -896,12 +1414,6 @@ export const render: ViewRenderer = (container, ctx) => {
     setIcon(remove, DELETE_ICON);
     remove.setAttribute('aria-label', t('todo.aria.deleteTask', { title: titleText }));
     remove.setAttribute('title', t('todo.action.deleteTask'));
-    remove.addEventListener('click', (event) => {
-      event.stopPropagation();
-      event.preventDefault();
-      void confirmDeleteTask(task);
-    });
-    remove.addEventListener('mousedown', (event) => event.stopPropagation());
 
     const edit = createElIn(doc, 'button');
     edit.type = 'button';
@@ -909,58 +1421,140 @@ export const render: ViewRenderer = (container, ctx) => {
     setIcon(edit, EDIT_ICON);
     edit.setAttribute('aria-label', t('todo.aria.editTask', { title: titleText }));
     edit.setAttribute('title', t('todo.action.editTaskTitle'));
-    edit.addEventListener('click', (event) => {
-      event.stopPropagation();
-      event.preventDefault();
-      openEditor(task);
-    });
-    edit.addEventListener('mousedown', (event) => event.stopPropagation());
 
     actions.append(remove, edit);
     row.append(checkbox, body, actions);
-
-    row.addEventListener('click', () => {
-      if (state.draggingId) return;
-      void toggleTask(task);
-    });
-    row.addEventListener('keydown', (event) => {
-      // 焦点在复选框上时，空格 / 回车会先触发按钮自己的 click；
-      // 这里只处理行本身获得焦点的情况，避免同一次按键切换两次。
-      if (event.target !== row) return;
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        void toggleTask(task);
-      }
-    });
-
-    // ---- 跨象限拖拽（F-33） ----
-    // 原生 HTML5 `draggable` 在 Electron / Chromium 里不可靠（B6），
-    // 这里改用指针事件；`dragstart/dragover/drop` 处理器保留给合成事件测试。
-    if (draggable) {
-      row.addEventListener('mousedown', (event) => beginPointerDrag(event, task, row));
-    }
-    row.addEventListener('dragstart', (event) => {
-      if (!draggable || event.isTrusted) {
-        // 真机残留的原生拖拽（文本/文件）一律取消，交给指针拖拽。
-        event.preventDefault();
-        return;
-      }
-      state.draggingId = task.id;
-      row.classList.add('tend-todo-task-dragging');
-      try {
-        event.dataTransfer?.setData('text/plain', task.id);
-        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-      } catch {
-        // jsdom / 老浏览器没有 dataTransfer，不影响内部拖拽状态
-      }
-    });
-    row.addEventListener('dragend', () => {
-      state.draggingId = null;
-      row.classList.remove('tend-todo-task-dragging');
-      clearDropHighlights();
-    });
+    quickActions.attach(row, task);
+    renderedTasks.set(task.id, task);
 
     return row;
+  }
+
+  // ---- 列表级事件委托：每个列表固定 5 个监听器，监听数量与行数无关（O(1)） ----
+
+  function taskForRow(row: Element | null): Task | undefined {
+    if (!row) return undefined;
+    const id = row.getAttribute('data-tend-task');
+    if (!id) return undefined;
+    return renderedTasks.get(id) ?? state.tasks.find((task) => task.id === id);
+  }
+
+  function rowFromTarget(target: EventTarget | null, list: HTMLElement): HTMLElement | null {
+    if (!target || typeof (target as Element).closest !== 'function') return null;
+    const row = (target as Element).closest<HTMLElement>('.tend-todo-task');
+    if (!row || !list.contains(row)) return null;
+    return row;
+  }
+
+  function onListClick(event: MouseEvent): void {
+    const list = event.currentTarget as HTMLElement | null;
+    const rawTarget = event.target;
+    const target =
+      rawTarget && typeof (rawTarget as Element).closest === 'function'
+        ? (rawTarget as Element)
+        : null;
+    if (!list || !target) return;
+    const more = target.closest<HTMLElement>('[data-tend-load-more]');
+    if (more && list.contains(more)) {
+      event.stopPropagation();
+      loadMoreSection(more.getAttribute('data-tend-load-more') ?? '');
+      return;
+    }
+    const row = rowFromTarget(target, list);
+    if (!row) return;
+    const task = taskForRow(row);
+    if (!task) return;
+    if (target.closest('.tend-todo-cb')) {
+      event.stopPropagation();
+      void toggleTask(task);
+      return;
+    }
+    const pill = target.closest<HTMLElement>('[data-tend-pill]');
+    if (pill && row.contains(pill)) {
+      const kind = pill.getAttribute('data-tend-pill');
+      if (kind === 'description') {
+        event.stopPropagation();
+        event.preventDefault();
+        openEditor(task, true);
+        return;
+      }
+      if (kind === 'linkedNote') {
+        event.stopPropagation();
+        event.preventDefault();
+        void openLinkedNote(task);
+        return;
+      }
+    }
+    if (target.closest('.tend-todo-delete')) {
+      event.stopPropagation();
+      event.preventDefault();
+      void confirmDeleteTask(task);
+      return;
+    }
+    if (target.closest('.tend-todo-edit')) {
+      event.stopPropagation();
+      event.preventDefault();
+      openEditor(task);
+      return;
+    }
+    if (target.closest('[data-tend-row-actions], [data-tend-action-menu]')) return;
+    if (state.draggingId) return;
+    void toggleTask(task);
+  }
+
+  function onListKeydown(event: KeyboardEvent): void {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const list = event.currentTarget as HTMLElement | null;
+    if (!list) return;
+    const target = event.target as HTMLElement | null;
+    if (!target || typeof target.classList?.contains !== 'function') return;
+    if (!target.classList.contains('tend-todo-task')) return;
+    if (!list.contains(target)) return;
+    const task = taskForRow(target);
+    if (!task) return;
+    event.preventDefault();
+    void toggleTask(task);
+  }
+
+  function onListMousedown(event: MouseEvent): void {
+    const list = event.currentTarget as HTMLElement | null;
+    if (!list || list === smartList) return;
+    const row = rowFromTarget(event.target, list);
+    if (!row) return;
+    const task = taskForRow(row);
+    if (!task) return;
+    beginPointerDrag(event, task, row);
+  }
+
+  function onListDragstart(event: DragEvent): void {
+    const list = event.currentTarget as HTMLElement | null;
+    if (!list) return;
+    const row = rowFromTarget(event.target, list);
+    if (!row) return;
+    const task = taskForRow(row);
+    if (!task) return;
+    if (list === smartList || event.isTrusted) {
+      // 真机残留的原生拖拽（文本/文件）一律取消，交给指针拖拽。
+      event.preventDefault();
+      return;
+    }
+    state.draggingId = task.id;
+    row.classList.add('tend-todo-task-dragging');
+    try {
+      event.dataTransfer?.setData('text/plain', task.id);
+      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+    } catch {
+      // jsdom / 老浏览器没有 dataTransfer，不影响内部拖拽状态
+    }
+  }
+
+  function onListDragend(event: DragEvent): void {
+    const list = event.currentTarget as HTMLElement | null;
+    if (!list) return;
+    const row = rowFromTarget(event.target, list);
+    if (row) row.classList.remove('tend-todo-task-dragging');
+    state.draggingId = null;
+    clearDropHighlights();
   }
 
   // ---- 指针拖拽：5px 阈值，elementFromPoint 找目标象限 ----
@@ -1163,10 +1757,55 @@ export const render: ViewRenderer = (container, ctx) => {
 
   // ---- 搜索定位（F-126）：滚动到目标行并短暂高亮 ----
   let locateTimer: number | null = null;
+
+  function findTaskSection(id: string): { key: SectionKey; index: number } | null {
+    for (const [key, section] of sections) {
+      const index = section.tasks.findIndex((task) => task.id === id);
+      if (index >= 0) return { key, index };
+    }
+    return null;
+  }
+
+  function ensureTaskRendered(id: string): boolean {
+    let match = findTaskSection(id);
+    if (!match) return false;
+    const quadrant = QUADRANTS.find((item) => item === match?.key);
+    if (quadrant && state.collapsed[quadrant]) {
+      state.collapsed[quadrant] = false;
+      paint();
+      match = findTaskSection(id);
+      if (!match) return false;
+    }
+    const section = sections.get(match.key);
+    if (!section) return false;
+    if (match.index < section.renderedCount) return true;
+    const currentLimit = getSectionLimit(match.key);
+    const nextLimit = Math.max(
+      currentLimit,
+      Math.ceil((match.index + 1) / SECTION_LOAD_STEP) * SECTION_LOAD_STEP,
+    );
+    sectionLimits.set(match.key, nextLimit);
+    appendSectionRows(match.key, nextLimit);
+    return true;
+  }
+
   function locatePendingTask(): void {
     const id = takeTaskLocate();
     if (!id) return;
-    const row = root.querySelector<HTMLElement>(`[data-tend-task="${cssEscape(id)}"]`);
+    const selector = `[data-tend-task="${cssEscape(id)}"]`;
+    let row = root.querySelector<HTMLElement>(selector);
+    if (!row) {
+      ensureTaskRendered(id);
+      row = root.querySelector<HTMLElement>(selector);
+    }
+    // 目标任务可能被当前搜索过滤掉：清空关键词恢复完整列表后再定位。
+    if (!row && state.list === 'quadrants' && getTokens(state.query).length) {
+      state.query = '';
+      sectionLimits.clear();
+      paint();
+      ensureTaskRendered(id);
+      row = root.querySelector<HTMLElement>(selector);
+    }
     if (!row) {
       // 目标任务可能刚被删除或在别的筛选里：退回四象限顶部，不做假定位
       toast(t('todo.toast.notInQuadrants'));
@@ -1178,92 +1817,9 @@ export const render: ViewRenderer = (container, ctx) => {
     if (locateTimer !== null) window.clearTimeout(locateTimer);
     locateTimer = window.setTimeout(() => {
       locateTimer = null;
-      row.classList.remove('tend-todo-task-located');
+      row?.classList.remove('tend-todo-task-located');
     }, 2000);
   }
-
-  // ---- 添加（F-23–F-26） ----
-
-  async function submit(): Promise<void> {
-    if (state.submitting) return;
-    const raw = input.value;
-    if (!raw.trim()) {
-      input.focus();
-      return;
-    }
-
-    const parsed = parseQuickTask(raw, {
-      projects: state.projects,
-      defaultQuadrant: state.pending,
-      today: state.today,
-    });
-    if (!parsed.ok) {
-      toast(parsed.message);
-      input.focus();
-      return;
-    }
-
-    state.submitting = true;
-    addButton.disabled = true;
-    try {
-      const draft = parsed.task;
-      const landing = ctx.plugin.resolveTaskLanding?.(state.today);
-      const appearance = readTaskAppearanceSelects(quickColor, quickIcon, quickColorCustom);
-      await ctx.plugin.repository.createTask({
-        title: draft.title,
-        // undefined = 待分配：createTask / formatTaskLine 不写 #Qn。
-        quadrant: draft.quadrant,
-        estimatedMinutes: draft.estimatedMinutes,
-        projectId: draft.projectId,
-        scheduledDate: draft.scheduledDate,
-        dueDate: draft.dueDate,
-        taskColor: appearance.taskColor,
-        taskIcon: appearance.taskIcon,
-        taskType: quickType.getValue() || undefined,
-        filePath: landing?.filePath,
-      });
-      input.value = '';
-      quickColorCustom.value = DEFAULT_CUSTOM_TASK_COLOR;
-      quickColor.setValue('');
-      quickIcon.setValue('');
-      quickType.setValue('');
-      state.pending = DEFAULT_QUADRANT;
-      renderTarget();
-      if (!draft.quadrant) {
-        toast(
-          draft.projectName
-            ? t('todo.toast.addedUnassignedProject', { project: draft.projectName })
-            : t('todo.toast.addedUnassigned'),
-        );
-      } else {
-        const meta = quadrantMeta(draft.quadrant);
-        toast(
-          draft.projectName
-            ? t('todo.toast.addedQuadrantProject', { quadrant: meta.short, project: draft.projectName })
-            : t('todo.toast.addedQuadrant', { quadrant: meta.short, title: meta.title }),
-        );
-      }
-      if (landing?.fellBack) {
-        toast(t('todo.toast.fellBackInbox'));
-      }
-      addButton.disabled = false;
-      input.focus();
-      await refresh();
-    } catch (error) {
-      toast(t('todo.toast.addFailed', { error: (error as Error).message }));
-    } finally {
-      state.submitting = false;
-      addButton.disabled = false;
-    }
-  }
-
-  input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      void submit();
-    }
-  });
-  addButton.addEventListener('click', () => void submit());
 
   // ---- 拖拽落点 ----
 
@@ -1312,7 +1868,7 @@ export const render: ViewRenderer = (container, ctx) => {
     try {
       await ctx.plugin.repository.updateTask(
         id,
-        { quadrant: target } as Partial<Task>,
+        { quadrant: target },
         task.raw,
       );
       if (target === null) {
@@ -1330,7 +1886,20 @@ export const render: ViewRenderer = (container, ctx) => {
 
   // ---- 订阅与清理 ----
 
-  const unsubscribe = subscribeRepositoryRefresh(ctx.plugin.repository, refresh);
+  for (const list of delegatedLists) {
+    list.addEventListener('click', onListClick);
+    list.addEventListener('keydown', onListKeydown);
+    list.addEventListener('mousedown', onListMousedown);
+    list.addEventListener('dragstart', onListDragstart);
+    list.addEventListener('dragend', onListDragend);
+  }
+
+  const unsubscribe = subscribeRepositoryRefresh(
+    ctx.plugin.repository,
+    refresh,
+    undefined,
+    ctx.suspension,
+  );
 
   // 命令 / 横幅切到某个固定列表：视图已经挂载时也要立刻切换，不重建壳。
   const onListIntent = (event: Event): void => {
@@ -1359,8 +1928,24 @@ export const render: ViewRenderer = (container, ctx) => {
     paint();
   });
 
+  const onDocumentClick = (event: MouseEvent): void => {
+    if (!state.scopeOpen) return;
+    const target = event.target as Node | null;
+    if (target && scopeWrap.contains(target)) return;
+    closeScopeMenu();
+  };
+  const onDocumentKeydown = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape' || !state.scopeOpen) return;
+    event.preventDefault();
+    closeScopeMenu();
+  };
+  doc.addEventListener('click', onDocumentClick);
+  doc.addEventListener('keydown', onDocumentKeydown);
+
   ctx.onDispose(() => {
     state.disposed = true;
+    doc.removeEventListener('click', onDocumentClick);
+    doc.removeEventListener('keydown', onDocumentKeydown);
     unsubscribeSkin();
     unsubscribeClock();
     detachPointerDrag?.();
@@ -1373,8 +1958,16 @@ export const render: ViewRenderer = (container, ctx) => {
       window.clearTimeout(quadrantLocateTimer);
       quadrantLocateTimer = null;
     }
+    for (const list of delegatedLists) {
+      list.removeEventListener('click', onListClick);
+      list.removeEventListener('keydown', onListKeydown);
+      list.removeEventListener('mousedown', onListMousedown);
+      list.removeEventListener('dragstart', onListDragstart);
+      list.removeEventListener('dragend', onListDragend);
+    }
     unsubscribe();
     unsubscribeLocate();
+    quickActions.destroy();
     ctx.root.removeEventListener('tend:todo-list', onListIntent);
     root.remove();
   });
@@ -1383,7 +1976,7 @@ export const render: ViewRenderer = (container, ctx) => {
   const projectsSnapshot = peekProjects(ctx.plugin.repository);
   if (tasksSnapshot !== null) state.tasks = tasksSnapshot;
   if (projectsSnapshot !== null) state.projects = projectsSnapshot;
-  renderTarget();
+  snapshotComplete = tasksSnapshot !== null && projectsSnapshot !== null;
   if (tasksSnapshot !== null || projectsSnapshot !== null) {
     paint();
   } else {
@@ -1398,14 +1991,3 @@ function cssEscape(value: string): string {
   return value.replace(/["\\]/g, '\\$&');
 }
 
-function hintItem(doc: Document, code: string, label: string): HTMLElement {
-  const wrap = createSpanIn(doc);
-  wrap.className = 'tend-todo-hintitem';
-  const kbd = createElIn(doc, 'kbd');
-  kbd.className = 'tend-kbd';
-  kbd.textContent = code;
-  const text = createSpanIn(doc);
-  text.textContent = label;
-  wrap.append(kbd, text);
-  return wrap;
-}

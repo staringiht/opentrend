@@ -81,7 +81,11 @@ export class FrontmatterStore {
   private readonly inflightLists = new Map<EntityKind, Promise<StoredEntity[]>>();
   /** 每类失效代次：加载过程中若被事件标脏，完成后不写入陈旧列表缓存。 */
   private readonly kindGenerations = new Map<EntityKind, number>();
+  /** 同波次共享全库文件清单（短 TTL，路径变更立即失效）。 */
+  private snapshotCache: { paths: string[]; expiresAt: number } | null = null;
   private readonly disposers: Array<() => void> = [];
+  private readonly listConcurrency = 12;
+  private readonly snapshotTtlMs = 100;
 
   constructor(options: FrontmatterStoreOptions) {
     this.port = options.port;
@@ -90,6 +94,8 @@ export class FrontmatterStore {
     this.onInvalidate = options.onInvalidate;
     this.disposers.push(
       this.port.onFileEvent((event, path, oldPath) => {
+        // 任何可能改变文件清单的事件都让全库枚举缓存立即失效。
+        this.invalidateSnapshot();
         if (event === 'rename' && oldPath) {
           this.invalidatePath(oldPath);
           this.invalidatePath(path);
@@ -116,6 +122,7 @@ export class FrontmatterStore {
     this.listCaches.clear();
     this.dirtyKinds.clear();
     this.inflightLists.clear();
+    this.invalidateSnapshot();
     for (const kind of Object.keys(ENTITY_FOLDERS) as EntityKind[]) {
       this.kindGenerations.set(kind, (this.kindGenerations.get(kind) ?? 0) + 1);
     }
@@ -124,6 +131,7 @@ export class FrontmatterStore {
   /** 释放事件订阅（仓储 dispose 时调用）。 */
   dispose(): void {
     this.inflightLists.clear();
+    this.invalidateSnapshot();
     for (const off of this.disposers.splice(0)) {
       try {
         off();
@@ -168,6 +176,21 @@ export class FrontmatterStore {
     this.kindGenerations.set(kind, (this.kindGenerations.get(kind) ?? 0) + 1);
   }
 
+  private invalidateSnapshot(): void {
+    this.snapshotCache = null;
+  }
+
+  /** 同波次共享的全库 Markdown 路径清单（短 TTL）。 */
+  private snapshotPaths(): string[] {
+    const now = Date.now();
+    if (this.snapshotCache && now < this.snapshotCache.expiresAt) {
+      return this.snapshotCache.paths;
+    }
+    const paths = this.port.listMarkdownFiles().map((file) => file.path);
+    this.snapshotCache = { paths, expiresAt: now + this.snapshotTtlMs };
+    return paths;
+  }
+
   private invalidatePath(path: string): void {
     const normalized = normalizePath(path);
     const kind = this.kindForPath(normalized);
@@ -177,6 +200,7 @@ export class FrontmatterStore {
 
   private invalidateKindPath(kind: EntityKind, path: string): void {
     const normalized = normalizePath(path);
+    this.invalidateSnapshot();
     this.pathCache(kind).delete(normalized);
     this.markKindDirty(kind);
     this.onInvalidate?.(kind, normalized);
@@ -190,9 +214,7 @@ export class FrontmatterStore {
   /** 某类实体应有的所有文件路径（按路径排序）。 */
   listPaths(kind: EntityKind): string[] {
     const folder = this.folderFor(kind);
-    return this.port
-      .listMarkdownFiles()
-      .map((file) => file.path)
+    return this.snapshotPaths()
       .filter((path) => path === folder || path.startsWith(`${folder}/`))
       .filter((path) => !path.slice(folder.length + 1).includes('/'))
       .sort((a, b) => a.localeCompare(b));
@@ -242,13 +264,22 @@ export class FrontmatterStore {
       for (const cachedPath of [...cache.keys()]) {
         if (!pathSet.has(cachedPath)) cache.delete(cachedPath);
       }
-      const result: StoredEntity[] = [];
+      const results: Array<StoredEntity | null> = new Array<StoredEntity | null>(paths.length).fill(null);
       const slicer = createTimeSlicer({ budgetMs: 8, maxItems: 32 });
-      for (const path of paths) {
-        const entity = await this.readEntity(kind, path);
-        if (entity) result.push(entity);
-        await slicer.maybeYield();
-      }
+      let cursor = 0;
+      const worker = async (): Promise<void> => {
+        while (true) {
+          const index = cursor;
+          cursor += 1;
+          if (index >= paths.length) return;
+          const entity = await this.readEntity(kind, paths[index]);
+          results[index] = entity;
+          await slicer.maybeYield();
+        }
+      };
+      const workers = Math.min(this.listConcurrency, paths.length);
+      await Promise.all(Array.from({ length: workers }, () => worker()));
+      const result = results.filter((entity): entity is StoredEntity => entity !== null);
       if ((this.kindGenerations.get(kind) ?? 0) === generation) {
         this.listCaches.set(kind, result);
         this.dirtyKinds.delete(kind);

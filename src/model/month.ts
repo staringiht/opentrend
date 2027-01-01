@@ -13,6 +13,7 @@
  * 不读写 vault、不碰 DOM，视图与测试都调用这里。
  */
 import type { Task } from './types';
+import { compareZh } from './collator';
 import { effectiveWeekDate, type WeekTaskSource } from './week';
 import { daysInMonth, formatDate, parseDate, weekdayOf } from '../storage/date';
 import { t } from '../i18n';
@@ -229,7 +230,7 @@ function compareEntries(a: MonthEntry, b: MonthEntry): number {
   const ea = a.task.estimatedMinutes ?? 0;
   const eb = b.task.estimatedMinutes ?? 0;
   if (ea !== eb) return eb - ea;
-  return a.task.title.localeCompare(b.task.title, 'zh-Hans-CN');
+  return compareZh(a.task.title, b.task.title);
 }
 
 function quadrantRank(task: Task): number {

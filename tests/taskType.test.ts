@@ -140,7 +140,7 @@ describe('repository: 自定义任务类型写回', () => {
     expect(port.peek(FILE)).toBe(
       '- [ ] 丙 #Q1  ⏱ 30m 🏷️ 生活  <!-- keep -->  \n',
     );
-    await repo.updateTask(task.id, { taskType: null as unknown as string | undefined });
+    await repo.updateTask(task.id, { taskType: null });
     expect(port.peek(FILE)).toBe(`${raw}\n`);
     const [after] = await repo.listTasks();
     expect(after.taskType).toBeUndefined();

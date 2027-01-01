@@ -185,12 +185,12 @@ describe('待办清单：切换条与记忆', () => {
     expect(state.todoListWrites).toEqual(['quadrants']);
   });
 
-  it('切到智能列表时宫格隐藏、快速添加卡保留', async () => {
+  it('切到智能列表时宫格隐藏，旧的顶部就地输入栏已移除', async () => {
     const { root } = await mount();
     await clickList(root, 'inbox');
     expect(root.querySelector<HTMLElement>('.tend-todo-grid')?.hidden).toBe(true);
-    expect(root.querySelector('.tend-todo-quick')).not.toBeNull();
-    expect(root.querySelector('.tend-todo-input')).not.toBeNull();
+    expect(root.querySelector('.tend-todo-quick')).toBeNull();
+    expect(root.querySelector('.tend-todo-input')).toBeNull();
   });
 });
 
@@ -297,21 +297,24 @@ describe('智能列表：横幅跳转与快速添加落点', () => {
     expect(root.querySelector('.tend-day-title')).not.toBeNull();
   });
 
-  it('当前文件不可用时快速添加回退收件箱并 toast，不自动盖今天', async () => {
+  it('全局新建弹框：回退收件箱并 toast，不自动盖今天', async () => {
     const { root, repo } = await mount(
       { newTaskLanding: 'current' },
       { landing: { filePath: INBOX, fellBack: true } },
     );
-    const input = root.querySelector<HTMLInputElement>('.tend-todo-input')!;
+    root.querySelector<HTMLButtonElement>('[data-tend-new-task]')!.click();
+    await flush(2);
+    const modal = root.querySelector<HTMLElement>('.tend-modal')!;
+    const input = modal.querySelector<HTMLInputElement>('[data-tend-field="title"]')!;
     input.value = '随手记一条';
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush(2);
+    modal.querySelector<HTMLButtonElement>('.tend-modal-btn-primary')!.click();
     await flush();
     const created = (await repo.listTasks()).find((task) => task.title === '随手记一条')!;
     expect(created.filePath).toBe(INBOX);
     expect(created.scheduledDate).toBeUndefined();
     expect(created.dueDate).toBeUndefined();
-    expect(root.querySelector('.tend-toast')?.textContent).toContain(
-      '当前没有可写入的笔记，已放入收件箱',
-    );
+    expect(root.querySelector('.tend-toast')?.textContent).toContain('已回退到收件箱');
   });
 });

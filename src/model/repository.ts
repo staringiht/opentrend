@@ -12,10 +12,15 @@ import type {
   NewRecurrenceRule,
   NewTask,
   Note,
+  NoteSummary,
   Project,
+  Quadrant,
   RecurrenceRule,
   RepositoryChange,
   Task,
+  TaskColor,
+  TaskPriority,
+  TaskResult,
 } from './types';
 
 /**
@@ -57,6 +62,50 @@ export interface GoalFieldPatch {
   order?: number;
 }
 
+
+/**
+ * 任务更新补丁：日期 / 文本 / 标签等可清空字段允许 `null`（写回时删除 token），
+ * `undefined` 仍表示「不改」。
+ */
+export type TaskUpdatePatch = Partial<
+  Omit<
+    Task,
+    | 'dueDate'
+    | 'scheduledDate'
+    | 'startDate'
+    | 'completedAt'
+    | 'createdAt'
+    | 'description'
+    | 'linkedNote'
+    | 'quadrant'
+    | 'projectId'
+    | 'priority'
+    | 'recurrence'
+    | 'taskColor'
+    | 'taskIcon'
+    | 'taskType'
+    | 'result'
+    | 'blockId'
+  >
+> & {
+  dueDate?: string | null;
+  scheduledDate?: string | null;
+  startDate?: string | null;
+  completedAt?: string | null;
+  createdAt?: string | null;
+  description?: string | null;
+  linkedNote?: string | null;
+  quadrant?: Quadrant | null;
+  projectId?: string | null;
+  priority?: TaskPriority | null;
+  recurrence?: string | null;
+  taskColor?: TaskColor | null;
+  taskIcon?: string | null;
+  taskType?: string | null;
+  result?: TaskResult | null;
+  blockId?: string | null;
+};
+
 /** 取消订阅函数。 */
 export type Unsubscribe = () => void;
 
@@ -75,6 +124,13 @@ export interface TendRepository {
   hasTaskSnapshot?(): boolean;
   /** 当前同步任务快照版本号（任何任务内容变化时自增）。 */
   readonly snapshotVersion?: number;
+  /** 实体集合单调版本号（可选，供视图签名替代深序列化）。 */
+  readonly projectsVersion?: number;
+  readonly notesVersion?: number;
+  readonly goalsVersion?: number;
+  readonly rulesVersion?: number;
+  /** 仓储是否已经释放（加法接口；视图复用缓存据此判断仓库是否仍活跃）。 */
+  isDisposed?(): boolean;
   /** 版本化只读排序任务快照；同版本在多个消费者之间共享。 */
   getTaskSnapshot?(): { version: number; tasks: readonly Task[] } | null;
   getTask(id: string): Promise<Task | null>;
@@ -83,14 +139,18 @@ export interface TendRepository {
    * 更新任务。`expectedRaw` 是用户操作时手里的整行原文快照；
    * 外部改动后必须按它判 content-changed，而不是按索引刚刷新的 raw。
    */
-  updateTask(id: string, patch: Partial<Task>, expectedRaw?: string): Promise<Task>;
+  updateTask(id: string, patch: TaskUpdatePatch, expectedRaw?: string): Promise<Task>;
+  /** 切换完成状态（加法接口，等价于按当前状态写回 updateTask）。 */
+  toggleTask?(id: string, expectedRaw?: string): Promise<Task>;
+  /** 显式设置是否完成（加法接口，等价于写回 updateTask 的 status）。 */
+  setTaskCompleted?(id: string, completed: boolean, expectedRaw?: string): Promise<Task>;
   /**
    * 批量更新任务（加法接口）。
    *
    * 全部定位成功才写盘；整批共享一条撤销记录。用于「批量结转逾期 / 到期任务」。
    */
   updateTasks?(
-    updates: ReadonlyArray<{ id: string; patch: Partial<Task>; expectedRaw?: string }>,
+    updates: ReadonlyArray<{ id: string; patch: TaskUpdatePatch; expectedRaw?: string }>,
   ): Promise<Task[]>;
   /**
    * 把任务移到另一个文件（加法接口）。
@@ -158,6 +218,15 @@ export interface TendRepository {
 
   // ---- Note（便签） ----
   listNotes(): Promise<Note[]>;
+  /**
+   * 轻量便签摘要：只读 frontmatter 元数据，不读取正文（加法接口）。
+   * 统计 / 列表 / 首屏用它减读盘；需要正文时再调用 {@link hydrateNotes}。
+   */
+  listNoteSummaries?(): Promise<NoteSummary[]>;
+  /**
+   * 按需批量水合便签正文（加法接口）：按 id 批量读取并复用缓存 / in-flight 去重。
+   */
+  hydrateNotes?(ids: string[]): Promise<Note[]>;
   /** 同步读取已加载的便签快照；未加载时返回 null。 */
   peekNotes?(): Note[] | null;
   getNote(id: string): Promise<Note | null>;

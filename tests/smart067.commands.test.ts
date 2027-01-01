@@ -87,6 +87,11 @@ describe('快捷命令：注册', () => {
       '新建便签',
       '在新任务里插入当前时间',
       '导出与导入',
+      '打开 Bases 任务表',
+      '打开 Bases 项目表',
+      '打开 Bases 目标表',
+      '打开 Bases 便签表',
+      '打开 Bases 循环规则表',
     ]);
     const backup = commands.find((command) => command.id === 'open-export-import');
     expect(backup?.name).toBe('导出与导入');
@@ -119,26 +124,21 @@ describe('快捷命令：注册', () => {
 });
 
 describe('壳层命令动作', () => {
-  it('快速添加任务：切到待办清单并聚焦现有输入框', async () => {
+  it('快速添加任务：打开全局新建任务弹框', async () => {
     const shellRef = mount('home');
     shellRef.focusTodoQuickAdd();
-    const root = shellRef.root;
-    expect(shellRef.currentView).toBe('todo');
-    expect(document.activeElement).toBe(root.querySelector('.tend-todo-input'));
+    const modal = shellRef.root.querySelector<HTMLElement>('.tend-modal');
+    expect(modal).not.toBeNull();
+    expect(modal!.querySelector('[data-tend-field="title"]')).not.toBeNull();
+    expect(modal!.querySelector('[data-tend-natural-input]')).toBeNull();
   });
 
-  it('插入当前时间：空输入写成 HH:mm 加尾空格，已有内容插在光标处', async () => {
+  it('插入当前时间：作为标题输入框的初始值', async () => {
     const shellRef = mount('home');
     shellRef.focusTodoQuickAdd('09:30 ');
-    const input = shellRef.root.querySelector<HTMLInputElement>('.tend-todo-input')!;
+    const input = shellRef.root.querySelector<HTMLInputElement>('[data-tend-field="title"]')!;
     expect(input.value).toBe('09:30 ');
-    expect(input.selectionStart).toBe(6);
-
-    input.value = '写方案 ';
-    input.setSelectionRange(4, 4);
-    shellRef.focusTodoQuickAdd('09:30 ');
-    expect(input.value).toBe('写方案 09:30 ');
-    expect(input.selectionStart).toBe(10);
+    expect(shellRef.root.querySelector('[data-tend-natural-input]')).toBeNull();
   });
 
   it('跳到今日：进入日待办且显示本地今天', async () => {

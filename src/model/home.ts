@@ -4,7 +4,7 @@
  * 全部是纯函数，不碰 DOM，也不读 storage——视图把 Repository 的结果传进来即可。
  * 这样问候语分档、日期格式、✅ 统计与拖拽吸附都能用单测锁住。
  */
-import type { Note, Project, Task } from './types';
+import type { Note, NoteSummary, Project, Task } from './types';
 import {
   addDays,
   compareDates,
@@ -150,7 +150,7 @@ export function isDueToday(task: Task, today: string): boolean {
  */
 export function countOverview(
   tasks: readonly Task[],
-  notes: readonly Note[],
+  notes: readonly (Note | NoteSummary)[],
   projects: readonly Project[],
   today: string,
 ): OverviewCounts {

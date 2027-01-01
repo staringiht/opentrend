@@ -66,7 +66,6 @@ import {
   remainingDays,
   sortProjectTasks,
   spanProgress,
-  tasksOfProject,
   projectSpanDays,
   type ProjectFilter,
 } from '../model/project';
@@ -80,6 +79,8 @@ import { appendIcon, setIcon, setIconText, createDivIn, createElIn, createSpanIn
 import type { ViewContext, ViewRenderer } from './types';
 import { createLoadingState, peekGoals, peekProjects, peekTasks } from './loading';
 import { subscribeRepositoryRefresh } from '../ui/refreshThrottle';
+
+const PROJECT_TASK_PAGE_SIZE = 100;
 
 /** 三个 Tab（F-79）。 */
 type ProjectTab = 'tasks' | 'goals' | 'info';
@@ -231,6 +232,7 @@ export const render: ViewRenderer = (container, ctx) => {
      * 由底部把手展开；表能力不能弱化，所以 DOM 始终在，仅切换 hidden。
      */
     taskTableOpen: false,
+    visibleTaskLimit: PROJECT_TASK_PAGE_SIZE,
   };
 
   const root = createDivIn(doc);
@@ -453,8 +455,48 @@ export const render: ViewRenderer = (container, ctx) => {
       : null;
   }
 
+  let taskBucketsByKey: Map<string, Task[]> | null = null;
+  let taskBucketsSource: readonly Task[] | null = null;
+
+  function buildTaskBuckets(tasks: readonly Task[]): Map<string, Task[]> {
+    const map = new Map<string, Task[]>();
+    for (const task of tasks) {
+      const ref = task.projectId?.trim().toLowerCase();
+      if (!ref) continue;
+      const bucket = map.get(ref);
+      if (bucket) bucket.push(task);
+      else map.set(ref, [task]);
+    }
+    return map;
+  }
+
+  function bucketTasksForProject(project: Project): Task[] {
+    if (taskBucketsSource !== state.tasks || !taskBucketsByKey) {
+      taskBucketsSource = state.tasks;
+      taskBucketsByKey = buildTaskBuckets(state.tasks);
+    }
+    const keys = [
+      project.slug.toLowerCase(),
+      project.name.trim().toLowerCase(),
+      project.id.toLowerCase(),
+      project.filePath.toLowerCase(),
+    ];
+    const seen = new Set<string>();
+    const result: Task[] = [];
+    for (const key of keys) {
+      const bucket = taskBucketsByKey.get(key);
+      if (!bucket) continue;
+      for (const task of bucket) {
+        if (seen.has(task.id)) continue;
+        seen.add(task.id);
+        result.push(task);
+      }
+    }
+    return result;
+  }
+
   function projectTasks(project: Project): Task[] {
-    return sortProjectTasks(tasksOfProject(state.tasks, project));
+    return sortProjectTasks(bucketTasksForProject(project));
   }
 
   // ---- 整体重绘 ----
@@ -550,7 +592,7 @@ export const render: ViewRenderer = (container, ctx) => {
     const remaining = remainingDays(project, today);
     if (remaining !== undefined) left.textContent = t('proj.card.remaining', { days: remaining });
 
-    const stats = projectTaskStats(projectTasks(project));
+    const stats = projectTaskStats(bucketTasksForProject(project));
     const progress = createDivIn(doc);
     progress.className = 'tend-pjcard-progress';
     const bar = createDivIn(doc);
@@ -584,7 +626,11 @@ export const render: ViewRenderer = (container, ctx) => {
     card.addEventListener('click', () => {
       if (state.selectedId === project.id) return;
       state.selectedId = project.id;
-      paint();
+      for (const el of list.querySelectorAll('.tend-pjcard.tend-on')) {
+        el.classList.remove('tend-on');
+      }
+      card.classList.add('tend-on');
+      paintBody(project);
     });
     return card;
   }
@@ -675,7 +721,31 @@ export const render: ViewRenderer = (container, ctx) => {
 
     const tbody = createElIn(doc, 'tbody');
     const tasks = projectTasks(project);
-    for (const task of tasks) tbody.appendChild(buildTaskRow(task));
+    const renderTaskRows = (): void => {
+      tbody.textContent = '';
+      const visibleTasks = tasks.slice(0, state.visibleTaskLimit);
+      for (const task of visibleTasks) tbody.appendChild(buildTaskRow(task));
+      if (tasks.length > visibleTasks.length) {
+        const remaining = tasks.length - visibleTasks.length;
+        const moreTr = createElIn(doc, 'tr');
+        moreTr.className = 'ot-load-more-row';
+        const moreTd = createElIn(doc, 'td');
+        moreTd.colSpan = 5;
+        const moreButton = createElIn(doc, 'button');
+        moreButton.type = 'button';
+        moreButton.className = 'ot-load-more';
+        moreButton.setAttribute('data-tend-project-load-more', '');
+        moreButton.textContent = t('table.loadMore', { count: remaining });
+        moreButton.addEventListener('click', () => {
+          state.visibleTaskLimit += PROJECT_TASK_PAGE_SIZE;
+          renderTaskRows();
+        });
+        moreTd.appendChild(moreButton);
+        moreTr.appendChild(moreTd);
+        tbody.appendChild(moreTr);
+      }
+    };
+    renderTaskRows();
 
     table.append(thead, tbody);
     tableWrap.appendChild(table);
@@ -1509,7 +1579,7 @@ export const render: ViewRenderer = (container, ctx) => {
     name.addEventListener('click', () => openGoalModal(project, goal.level, goal));
     const date = createSpanIn(doc);
     date.className = 'tend-pjgdate';
-    date.textContent = goal.targetDate ? formatGoalDate(goal.targetDate) : '—';
+    date.textContent = goal.targetDate ? formatGoalDate(goal.targetDate, todayLocal(now())) : '—';
     const pct = createSpanIn(doc);
     pct.className = 'tend-pjgpct';
     pct.style.color = color;
@@ -2724,7 +2794,12 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   // ---- 订阅与清理 ----
-  const unsubscribe = subscribeRepositoryRefresh(ctx.plugin.repository, refresh);
+  const unsubscribe = subscribeRepositoryRefresh(
+    ctx.plugin.repository,
+    refresh,
+    undefined,
+    ctx.suspension,
+  );
 
   // 跨日重算「该回顾」计数与列表：项目文件没变，日期条件变了也要更新。
   const unsubscribeClock = ctx.clock.subscribe(() => {

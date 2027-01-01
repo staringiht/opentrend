@@ -16,27 +16,81 @@ function nowMs(): number {
   return Date.now();
 }
 
-export function yieldToMain(): Promise<void> {
-  if (typeof MessageChannel !== 'undefined') {
-    return new Promise((resolve) => {
-      const channel = new MessageChannel();
-      let settled = false;
-      const finish = (): void => {
-        if (settled) return;
-        settled = true;
-        try {
-          channel.port1.close();
-          channel.port2.close();
-        } catch {
-          // 某些环境不支持 close；关闭失败不影响已 resolve 的 Promise。
-        }
-        resolve();
-      };
-      channel.port1.onmessage = finish;
+let sharedChannel: MessageChannel | null = null;
+let sharedChannelCtor: typeof MessageChannel | null = null;
+let sharedChannelBroken = false;
+const yieldQueue: Array<() => void> = [];
+let yieldScheduled = false;
+
+function getSharedChannel(): MessageChannel | null {
+  if (typeof MessageChannel === 'undefined') return null;
+  if (sharedChannel && sharedChannelCtor !== MessageChannel) {
+    // Global constructor was replaced (e.g., polyfill/instrumentation): recreate once.
+    if (!yieldQueue.length) {
       try {
-        channel.port2.postMessage(null);
+        sharedChannel.port1.close();
+        sharedChannel.port2.close();
       } catch {
-        finish();
+        // Ignore close errors.
+      }
+      sharedChannel = null;
+      sharedChannelBroken = false;
+    }
+  }
+  if (sharedChannelBroken) return null;
+  if (!sharedChannel) {
+    try {
+      const channel = new MessageChannel();
+      sharedChannelCtor = MessageChannel;
+      channel.port1.onmessage = () => {
+        yieldScheduled = false;
+        const count = yieldQueue.length;
+        for (let i = 0; i < count; i++) {
+          const resolve = yieldQueue.shift();
+          resolve?.();
+        }
+        if (yieldQueue.length && !yieldScheduled) {
+          yieldScheduled = true;
+          try {
+            channel.port2.postMessage(null);
+          } catch {
+            flushYieldQueue();
+          }
+        }
+      };
+      // Avoid keeping Node.js / Vitest event loops alive on idle port.
+      (channel.port1 as unknown as { unref?: () => void }).unref?.();
+      (channel.port2 as unknown as { unref?: () => void }).unref?.();
+      sharedChannel = channel;
+    } catch {
+      sharedChannelBroken = true;
+      return null;
+    }
+  }
+  return sharedChannel;
+}
+
+function flushYieldQueue(): void {
+  yieldScheduled = false;
+  while (yieldQueue.length) {
+    yieldQueue.shift()?.();
+  }
+}
+
+export function yieldToMain(): Promise<void> {
+  const channel = getSharedChannel();
+  if (channel) {
+    return new Promise((resolve) => {
+      yieldQueue.push(resolve);
+      if (!yieldScheduled) {
+        yieldScheduled = true;
+        try {
+          channel.port2.postMessage(null);
+        } catch {
+          sharedChannelBroken = true;
+          sharedChannel = null;
+          flushYieldQueue();
+        }
       }
     });
   }

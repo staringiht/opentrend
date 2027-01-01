@@ -15,11 +15,14 @@ import {
   setIcon,
   setIconText,
 } from '../ui/dom';
-import { t } from '../i18n';
+import { language, t } from '../i18n';
 import type { ViewRenderer } from './types';
-import { createLoadingState, peekNotes, peekTasks } from './loading';
+import { mountTodayFocusCard } from '../ui/todayFocusCard';
+import { createTaskQuickActionsController } from '../ui/taskQuickActions';
+import { createLoadingState, peekNotes, peekProjects, peekTasks } from './loading';
 import { subscribeRepositoryRefresh } from '../ui/refreshThrottle';
-import type { Note, Task } from '../model/types';
+import { buildRenderSignature, contentFingerprint } from './renderSignature';
+import type { Note, NoteSummary, Project, Task } from '../model/types';
 import { takeHomeNoteJump } from '../model/jumpIntent';
 import {
   DAY_HEIGHT,
@@ -103,6 +106,7 @@ export const render: ViewRenderer = (container, ctx) => {
   const state = {
     notes: [] as Note[],
     tasks: [] as Task[],
+    projects: [] as Project[],
     /** 正在拖拽的便签 id，防止 onChange 重绘把拖拽节点换掉。 */
     dragging: false,
     disposed: false,
@@ -121,11 +125,105 @@ export const render: ViewRenderer = (container, ctx) => {
   /** 左侧「全部便签」分页渲染上限：首屏 50 条，滚动到底再 +50。 */
   let noteRenderLimit = 50;
   let refreshToken = 0;
+  let lastRenderSignature: string | null = null;
+  /** 全量便签元数据（只含 frontmatter），用于计数 / 筛选 / 日期分组。 */
+  let noteSummaries: NoteSummary[] = [];
+  /** 已水合的便签正文/完整字段，按 id 缓存，避免未展示便签触发正文读盘。 */
+  const noteCacheById = new Map<string, Note>();
+
+  function toNoteSummary(note: Note): NoteSummary {
+    return {
+      id: note.id,
+      filePath: note.filePath,
+      date: note.date,
+      startTime: note.startTime,
+      durationMinutes: note.durationMinutes,
+      color: note.color,
+      width: note.width,
+      height: note.height,
+      starred: note.starred,
+      linkedNote: note.linkedNote,
+    };
+  }
+
+  function materializeNote(summary: NoteSummary): Note {
+    const cached = noteCacheById.get(summary.id);
+    return {
+      ...(cached ?? { id: summary.id, filePath: summary.filePath, content: '' }),
+      id: summary.id,
+      filePath: summary.filePath,
+      date: summary.date,
+      startTime: summary.startTime,
+      durationMinutes: summary.durationMinutes,
+      color: summary.color,
+      width: summary.width,
+      height: summary.height,
+      starred: summary.starred,
+      linkedNote: summary.linkedNote,
+      content: cached?.content ?? '',
+    };
+  }
+
+  function rebuildStateNotes(): void {
+    state.notes = noteSummaries.map(materializeNote);
+  }
+
+  function captureTaskVersion(): number | undefined {
+    try {
+      const version = ctx.plugin.repository?.snapshotVersion;
+      return typeof version === 'number' && Number.isFinite(version) ? version : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function renderSignature(taskVersion?: number): string | null {
+    return buildRenderSignature(
+      ctx.plugin.repository,
+      [
+        todayOf(ctx.clock.now()),
+        state.displayedDate,
+        state.selectedId,
+        state.query,
+        state.filter,
+        noteRenderLimit,
+        language,
+        ctx.plugin.settings.nickname,
+        ctx.plugin.settings.motto,
+        contentFingerprint(state.notes),
+        contentFingerprint(state.projects),
+      ],
+      taskVersion,
+    );
+  }
 
   const root = createDivIn(doc);
   root.className = 'tend-home';
   container.appendChild(root);
   const loadingState = createLoadingState(root, doc);
+  const focusSlot = createDivIn(doc);
+  focusSlot.className = 'tend-today-focus-slot';
+  const quickActions = createTaskQuickActionsController({
+    doc,
+    repository: ctx.plugin.repository,
+    projects: () => state.projects,
+    today: () => todayOf(ctx.clock.now()),
+    focusTimer: ctx.focusTimer,
+    toast: (message) => ctx.toast.show(message),
+    onChanged: () => {
+      void refresh();
+    },
+  });
+  const focusCard = mountTodayFocusCard({
+    container: focusSlot,
+    doc,
+    tasks: state.tasks,
+    projects: state.projects,
+    today: initialToday,
+    onToggle: (task) => toggleHomeFocusTask(task),
+    onBeforeRender: (container) => quickActions.pruneWithin(container),
+    onRowMount: (row, task) => quickActions.attach(row, task),
+  });
 
   // ---- 左栏：问候卡 + 全部便签列表 ----
   const side = createDivIn(doc);
@@ -230,6 +328,7 @@ export const render: ViewRenderer = (container, ctx) => {
     if (noteRenderLimit >= total) return;
     noteRenderLimit += 50;
     renderNotesList();
+    void hydrateVisibleNotes();
   };
   notesListEl.addEventListener('scroll', onNotesScroll);
 
@@ -338,7 +437,7 @@ export const render: ViewRenderer = (container, ctx) => {
   canvas.appendChild(hours);
   timeline.append(tlHead, canvas);
 
-  root.append(side, timeline);
+  root.append(focusSlot, side, timeline);
 
   // ---- 数据加载与渲染 ----
 
@@ -407,6 +506,51 @@ export const render: ViewRenderer = (container, ctx) => {
     const filtered = filterHomeNotes(state.notes, today, state.query, state.filter);
     const index = filtered.findIndex((item) => item.id === note.id);
     if (index >= noteRenderLimit) noteRenderLimit = index + 1;
+  }
+
+  function visibleNoteIds(limit: number): string[] {
+    if (state.query.trim() !== '') return state.notes.map((note) => note.id);
+    const today = todayOf(ctx.clock.now());
+    return filterHomeNotes(state.notes, today, '', state.filter)
+      .slice(0, limit)
+      .map((note) => note.id);
+  }
+
+  async function hydrateNoteIds(ids: string[], force = false): Promise<boolean> {
+    const repository = ctx.plugin.repository;
+    if (typeof repository?.hydrateNotes !== 'function') return false;
+    const unique = [...new Set(ids)].filter((id) => force || !noteCacheById.has(id));
+    if (unique.length === 0) return false;
+    try {
+      const hydrated = await repository.hydrateNotes(unique);
+      if (state.disposed) return false;
+      for (const note of hydrated) noteCacheById.set(note.id, note);
+      if (noteSummaries.length > 0) rebuildStateNotes();
+      return hydrated.length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  async function hydrateVisibleNotes(): Promise<void> {
+    const ids = visibleNoteIds(noteRenderLimit);
+    const changed = await hydrateNoteIds(ids);
+    if (changed && !state.disposed) {
+      renderNotesList();
+      if (state.selectedId) scrollSelectedIntoList();
+    }
+  }
+
+  async function hydrateDateNotes(date: string): Promise<void> {
+    const ids = noteSummaries.filter((summary) => summary.date === date).map((summary) => summary.id);
+    const changed = await hydrateNoteIds(ids);
+    if (changed && !state.disposed && state.displayedDate === date) renderTimeline();
+  }
+
+  async function hydrateAllForSearch(): Promise<void> {
+    const ids = noteSummaries.map((summary) => summary.id);
+    const changed = await hydrateNoteIds(ids);
+    if (changed && !state.disposed && state.query.trim() !== '') renderNotesList();
   }
 
   function renderNotesList(): void {
@@ -497,12 +641,32 @@ export const render: ViewRenderer = (container, ctx) => {
     timeline.classList.toggle('tend-tl-has-notes', notes.length > 0);
   }
 
-  function paintAll(): void {
+  async function toggleHomeFocusTask(task: Task): Promise<void> {
+    const next = task.status === 'done' ? 'open' : 'done';
+    try {
+      await ctx.plugin.repository.updateTask(task.id, { status: next }, task.raw);
+      ctx.toast.show(next === 'done' ? t('todo.toast.done') : t('todo.toast.restored'));
+      await refresh();
+    } catch (error) {
+      ctx.toast.show(t('todo.toast.completeFailed', { error: (error as Error).message }));
+      await refresh();
+    }
+  }
+
+  function paintAll(taskVersion?: number): void {
     if (state.disposed) return;
+    quickActions.reset();
     updateHeader(ctx.clock.now());
     renderStats();
+    focusCard.update({
+      tasks: state.tasks,
+      projects: state.projects,
+      today: todayOf(ctx.clock.now()),
+    });
     renderNotesList();
     renderTimeline();
+    // 记录本次绘制对应的签名，避免紧随其后的 refresh 在数据未变时必双绘（B8）。
+    lastRenderSignature = renderSignature(taskVersion);
   }
 
   const refresh = async (): Promise<void> => {
@@ -513,15 +677,74 @@ export const render: ViewRenderer = (container, ctx) => {
       return;
     }
     const token = ++refreshToken;
+    const taskVersion = captureTaskVersion();
     try {
-      const [notes, tasks] = await Promise.all([
-        repository.listNotes(),
-        repository.listTasks(),
-      ]);
-      if (state.disposed || token !== refreshToken) return;
-      state.notes = notes;
+      const useSummaries =
+        typeof repository.listNoteSummaries === 'function' &&
+        typeof repository.hydrateNotes === 'function';
+      let tasks: Task[];
+      let projects: Project[];
+      if (useSummaries && repository.listNoteSummaries && repository.hydrateNotes) {
+        const [summaries, nextTasks, nextProjects] = await Promise.all([
+          repository.listNoteSummaries(),
+          repository.listTasks(),
+          typeof repository.listProjects === 'function'
+            ? repository.listProjects()
+            : Promise.resolve([] as Project[]),
+        ]);
+        if (state.disposed || token !== refreshToken) return;
+        tasks = nextTasks;
+        projects = nextProjects;
+        const alive = new Set(summaries.map((summary) => summary.id));
+        for (const id of [...noteCacheById.keys()]) {
+          if (!alive.has(id)) noteCacheById.delete(id);
+        }
+        // 首屏按需水合：当前页可见便签（首屏 50 条）+ 当前展示日期的时间轴便签。
+        const ids = new Set<string>();
+        const today = todayOf(ctx.clock.now());
+        if (state.query.trim() !== '') {
+          for (const summary of summaries) ids.add(summary.id);
+        } else {
+          const placeholderNotes = summaries.map((summary) => materializeNote(summary));
+          const visible = filterHomeNotes(placeholderNotes, today, '', state.filter).slice(
+            0,
+            noteRenderLimit,
+          );
+          for (const note of visible) ids.add(note.id);
+        }
+        for (const summary of summaries) {
+          if (summary.date === state.displayedDate) ids.add(summary.id);
+        }
+        if (pendingNoteId) ids.add(pendingNoteId);
+        if (ids.size > 0) {
+          const hydrated = await repository.hydrateNotes([...ids]);
+          if (state.disposed || token !== refreshToken) return;
+          for (const note of hydrated) noteCacheById.set(note.id, note);
+        }
+        noteSummaries = summaries;
+        rebuildStateNotes();
+      } else {
+        const [notes, nextTasks, nextProjects] = await Promise.all([
+          repository.listNotes(),
+          repository.listTasks(),
+          typeof repository.listProjects === 'function'
+            ? repository.listProjects()
+            : Promise.resolve([] as Project[]),
+        ]);
+        if (state.disposed || token !== refreshToken) return;
+        tasks = nextTasks;
+        projects = nextProjects;
+        noteSummaries = notes.map(toNoteSummary);
+        noteCacheById.clear();
+        for (const note of notes) noteCacheById.set(note.id, note);
+        state.notes = notes;
+      }
       state.tasks = tasks;
-      paintAll();
+      state.projects = projects;
+      const signature = renderSignature(taskVersion);
+      if (signature === null || signature !== lastRenderSignature) {
+        paintAll(taskVersion);
+      }
       locatePendingNote();
       if (!state.scrolled) {
         state.scrolled = true;
@@ -684,6 +907,7 @@ export const render: ViewRenderer = (container, ctx) => {
     renderTimeline();
     if (state.selectedId) {
       centerCard(state.selectedId, smooth);
+      void hydrateDateNotes(nextDate);
       return;
     }
     if (nextDate === todayOf(ctx.clock.now())) {
@@ -693,6 +917,7 @@ export const render: ViewRenderer = (container, ctx) => {
     const first = notesForDate(state.notes, nextDate)[0];
     if (first) centerCard(first.id, smooth);
     else scrollCanvasTo(grid.offsetTop + (8 / 24) * DAY_HEIGHT - 12, smooth);
+    void hydrateDateNotes(nextDate);
   }
 
   // ---- Dashboard 双击便签跳转：让目标便签可见 ----
@@ -912,12 +1137,24 @@ export const render: ViewRenderer = (container, ctx) => {
     goDate(todayOf(ctx.clock.now()), true);
   });
 
+  let searchHydratedForQuery = false;
+
   searchInput.addEventListener('input', () => {
-    state.query = searchInput.value;
+    const nextValue = searchInput.value;
+    state.query = nextValue;
     noteRenderLimit = 50;
     renderNotesList();
+    if (nextValue.trim() === '') {
+      searchHydratedForQuery = false;
+      return;
+    }
+    if (!searchHydratedForQuery) {
+      searchHydratedForQuery = true;
+      void hydrateAllForSearch();
+    }
   });
   searchClear.addEventListener('click', () => {
+    searchHydratedForQuery = false;
     state.query = '';
     searchInput.value = '';
     noteRenderLimit = 50;
@@ -1106,6 +1343,8 @@ export const render: ViewRenderer = (container, ctx) => {
   const unsubscribeRepository = subscribeRepositoryRefresh(
     ctx.plugin.repository,
     refresh,
+    undefined,
+    ctx.suspension,
   );
 
   const unsubscribeClock = ctx.clock.subscribe((now) => {
@@ -1141,16 +1380,25 @@ export const render: ViewRenderer = (container, ctx) => {
     unsubscribeRepository();
     unsubscribeClock();
     unsubscribeSettings();
+    focusCard.destroy();
+    quickActions.destroy();
     ctx.root.removeEventListener('tend:home-new-note', onNewNoteIntent);
     root.remove();
   });
 
   const tasksSnapshot = peekTasks(ctx.plugin.repository);
   const notesSnapshot = peekNotes(ctx.plugin.repository);
+  const projectsSnapshot = peekProjects(ctx.plugin.repository);
   if (tasksSnapshot !== null) state.tasks = tasksSnapshot;
-  if (notesSnapshot !== null) state.notes = notesSnapshot;
+  if (notesSnapshot !== null) {
+    state.notes = notesSnapshot;
+    noteSummaries = notesSnapshot.map(toNoteSummary);
+    noteCacheById.clear();
+    for (const note of notesSnapshot) noteCacheById.set(note.id, note);
+  }
+  if (projectsSnapshot !== null) state.projects = projectsSnapshot;
   if (tasksSnapshot !== null || notesSnapshot !== null) {
-    paintAll();
+    paintAll(captureTaskVersion());
   } else {
     updateHeader(ctx.clock.now());
     loadingState.show();

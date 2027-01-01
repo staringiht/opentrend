@@ -45,6 +45,7 @@ import { setIcon, createDivIn, createElIn, createSpanIn } from '../ui/dom';
 import { t } from '../i18n';
 import type { ViewRenderer } from './types';
 import { createLoadingState, peekNotes, peekProjects, peekTasks } from './loading';
+import { createVersionedMemo } from './modelCache';
 import { subscribeRepositoryRefresh } from '../ui/refreshThrottle';
 
 type CalendarMode = 'month' | 'week' | 'day';
@@ -244,10 +245,14 @@ export const render: ViewRenderer = (container, ctx) => {
   const projectOf = (slug: string | undefined): Project | undefined =>
     slug ? resolveProject(state.projects, slug) : undefined;
 
+  const entriesMemo = createVersionedMemo(
+    (tasks: readonly Task[], notes: readonly Note[]) => collectCalendarEntries(tasks, notes),
+  );
+
   function paint(): void {
     if (state.disposed) return;
     state.today = todayLocal(ctx.clock.now());
-    const entries = collectCalendarEntries(state.tasks, state.notes);
+    const entries = entriesMemo.get(state.tasks, state.notes);
 
     body.textContent = '';
     body.setAttribute('data-tend-calendar-mode', state.mode);
@@ -595,7 +600,14 @@ export const render: ViewRenderer = (container, ctx) => {
   async function openSource(entry: CalendarEntry): Promise<void> {
     const target = entryTarget(entry);
     state.locatedId = entry.id;
-    paint();
+    for (const el of body.querySelectorAll('.tend-calendar-entry-located')) {
+      el.classList.remove('tend-calendar-entry-located');
+    }
+    const entryEl = body.querySelector<HTMLElement>(
+      `[data-tend-calendar-entry="${window.CSS?.escape ? window.CSS.escape(entry.id) : entry.id.replace(/["\\]/g, '\\$&')}"]`,
+    );
+    if (entryEl) entryEl.classList.add('tend-calendar-entry-located');
+    else paint();
     if (typeof ctx.plugin.revealLine === 'function') {
       try {
         const ok = await ctx.plugin.revealLine(target.path, target.line);
@@ -631,7 +643,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
   // ---- 订阅与清理 ----
 
-  const unsubscribe = subscribeRepositoryRefresh(repository, refresh);
+  const unsubscribe = subscribeRepositoryRefresh(repository, refresh, undefined, ctx.suspension);
 
   const unsubscribeClock = ctx.clock.subscribe(() => {
     if (state.disposed) return;

@@ -17,6 +17,7 @@
  * 绝不使用 PRD 示例里的个人生日做默认值。
  */
 import type { Task } from './types';
+import { compareZh } from './collator';
 import { addDays, compareDates, formatDate, parseDate, weekdayOf } from '../storage/date';
 import { t } from '../i18n';
 
@@ -238,7 +239,7 @@ export function tasksInWeek(
     const left = completionOf(a)!;
     const right = completionOf(b)!;
     if (left !== right) return compareDates(left, right);
-    return (a.title || '').localeCompare(b.title || '', 'zh-Hans-CN');
+    return compareZh(a.title || '', b.title || '');
   });
 }
 

@@ -14,17 +14,7 @@
  */
 import type { Project, Quadrant, Task } from '../model/types';
 import type { TendRepository } from '../model/repository';
-import { parseQuickTask, resolveProject } from '../model/todo';
-import {
-  createTaskColorCustomInput,
-  createTaskColorSelect,
-  createTaskIconSelect,
-  createTaskTypeSelect,
-  readTaskAppearanceSelects,
-  type TaskColorQuickSelect,
-  type TaskIconQuickSelect,
-  type TaskTypeQuickSelect,
-} from '../ui/taskAppearance';
+import { resolveProject } from '../model/todo';
 import {
   addWeeks,
   buildWeek,
@@ -35,11 +25,19 @@ import {
   type WeekColumn,
   type WeekEntry,
 } from '../model/week';
+import {
+  buildWeekLoop,
+  formatLoopDiff,
+  formatLoopHours,
+  loopBarPercent,
+  type WeekLoop,
+  type WeekLoopDay,
+} from '../model/weekLoop';
 import { formatDuration } from '../model/day';
 import { todayLocal } from '../storage/date';
-import { collectTaskTypes } from '../storage/taskLine';
-import { setIcon, createDivIn, createElIn, createSpanIn } from '../ui/dom';
-import { t } from '../i18n';
+import { createDailySummaryStore } from '../storage/dailySummaryStore';
+import { applyCssProps, setIcon, createDivIn, createElIn, createSpanIn } from '../ui/dom';
+import { language, t } from '../i18n';
 import {
   openWeeklyReviewNote,
   reviewFailureMessage,
@@ -48,10 +46,8 @@ import {
 import type { ViewRenderer } from './types';
 import { createLoadingState, peekProjects, peekTasks } from './loading';
 import { subscribeRepositoryRefresh } from '../ui/refreshThrottle';
-
-const PLUS_ICON =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
-  'stroke-linecap="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>';
+import { createTaskQuickActionsController } from '../ui/taskQuickActions';
+import { buildRenderSignature, contentFingerprint } from './renderSignature';
 
 const CHECK_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" ' +
@@ -77,12 +73,10 @@ export const render: ViewRenderer = (container, ctx) => {
     projects: [] as Project[],
     /** 正在拖拽的任务 id。 */
     draggingId: null as string | null,
-    /** 正在就地输入的那一列（日期）；null 表示没有打开。 */
-    addingDate: null as string | null,
-    submitting: false,
     loading: false,
     pendingReload: false,
     disposed: false,
+    summaries: new Map<string, string>(),
   };
 
   const root = createDivIn(doc);
@@ -124,14 +118,30 @@ export const render: ViewRenderer = (container, ctx) => {
 
   head.append(headText, actions);
 
-  // ---- F-46 七列看板 ----
+  // ---- F-46 七列看板 + 周度闭环汇总 ----
+  const loopSummary = createDivIn(doc);
+  loopSummary.className = 'tend-week-loop';
+  loopSummary.setAttribute('data-tend-week-loop', '');
+
   const board = createDivIn(doc);
   board.className = 'tend-week-board';
   board.setAttribute('role', 'list');
 
-  root.append(head, board);
+  root.append(head, loopSummary, board);
 
   let toast = (message: string): void => ctx.toast.show(message);
+
+  const quickActions = createTaskQuickActionsController({
+    doc,
+    repository: ctx.plugin.repository,
+    projects: () => state.projects,
+    today: () => state.today,
+    focusTimer: ctx.focusTimer,
+    toast: (message) => toast(message),
+    onChanged: () => {
+      void refresh();
+    },
+  });
 
   function navButton(label: string, title: string): HTMLButtonElement {
     const button = createElIn(doc, 'button');
@@ -146,13 +156,11 @@ export const render: ViewRenderer = (container, ctx) => {
   prev.addEventListener('click', () => shiftWeek(-1));
   next.addEventListener('click', () => shiftWeek(1));
   todayButton.addEventListener('click', () => {
-    state.addingDate = null;
     state.weekStart = startOfIsoWeek(todayLocal(ctx.clock.now()));
     paint();
   });
 
   function shiftWeek(delta: number): void {
-    state.addingDate = null;
     state.weekStart = addWeeks(state.weekStart, delta);
     paint();
   }
@@ -172,6 +180,20 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   // ---- 数据加载 ----
+
+  let lastRenderSignature: string | null = null;
+
+  function renderSignature(): string | null {
+    const summaries = [...state.summaries.entries()].sort(([a], [b]) => a.localeCompare(b));
+    return buildRenderSignature(repository, [
+      state.weekStart,
+      todayLocal(ctx.clock.now()),
+      language,
+      repository?.getRootFolder?.() ?? ctx.plugin.settings.rootFolder ?? 'Tend',
+      contentFingerprint(state.projects),
+      contentFingerprint(summaries),
+    ]);
+  }
 
   const refresh = async (): Promise<void> => {
     if (!repository || typeof repository.listTasks !== 'function') {
@@ -193,7 +215,21 @@ export const render: ViewRenderer = (container, ctx) => {
       if (state.disposed) return;
       state.tasks = tasks;
       state.projects = projects;
-      paint();
+      if (typeof repository.readVaultFile === 'function') {
+        try {
+          const store = createDailySummaryStore(repository, summaryRootFolder());
+          const loaded = await store.readAll();
+          if (state.disposed) return;
+          state.summaries = loaded;
+        } catch {
+          // 读取每日小结失败不阻断周任务看板；下次保存时会重新读写。
+        }
+      }
+      const signature = renderSignature();
+      if (signature === null || signature !== lastRenderSignature) {
+        paint();
+        if (signature !== null) lastRenderSignature = signature;
+      }
     } catch (error) {
       if (!state.disposed) toast(t('week.loadFailed', { error: (error as Error).message }));
     } finally {
@@ -213,6 +249,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
   function paint(): void {
     if (state.disposed) return;
+    quickActions.reset();
     const today = todayLocal(ctx.clock.now());
     state.today = today;
     const data = buildWeek(state.tasks, state.weekStart, today);
@@ -231,17 +268,141 @@ export const render: ViewRenderer = (container, ctx) => {
     heading.setAttribute('title', t('week.ruleHint'));
     meta.textContent = formatWeekCount(data.total);
     root.setAttribute('data-tend-week-start', data.start);
-    paintBoard(data);
+    const loop = buildWeekLoop(state.tasks, state.weekStart, today);
+    paintLoopSummary(loop, data);
+    paintBoard(data, loop);
   }
 
-  function paintBoard(data: WeekBoard): void {
+  function summaryRootFolder(): string {
+    return repository?.getRootFolder?.() ?? ctx.plugin.settings.rootFolder ?? 'Tend';
+  }
+
+  function paintLoopSummary(loop: WeekLoop, data: WeekBoard): void {
+    loopSummary.textContent = '';
+    const plan = formatLoopHours(loop.totals.planMinutes);
+    const actual = formatLoopHours(loop.totals.actualMinutes);
+    const diff = formatLoopDiff(loop.totals.diffMinutes);
+    const rate = loop.totals.completionPercent;
+    loopSummary.setAttribute('data-tend-week-plan', String(loop.totals.planMinutes));
+    loopSummary.setAttribute('data-tend-week-actual', String(loop.totals.actualMinutes));
+    loopSummary.setAttribute('data-tend-week-rate', String(rate));
+    const diffTone =
+      loop.totals.diffMinutes < 0 ? 'behind' : loop.totals.diffMinutes > 0 ? 'over' : 'on';
+    loopSummary.setAttribute('data-tend-week-diff-tone', diffTone);
+
+    const top = createDivIn(doc);
+    top.className = 'tend-week-loop-head';
+    const title = createElIn(doc, 'h3');
+    title.className = 'tend-week-loop-title';
+    title.textContent = t('week.loop.title');
+    const range = createSpanIn(doc);
+    range.className = 'tend-week-loop-range';
+    range.textContent = formatWeekHeading(data);
+    const legend = createDivIn(doc);
+    legend.className = 'tend-week-loop-legend';
+    const legendPlan = createSpanIn(doc);
+    legendPlan.className = 'tend-week-loop-legend-item';
+    const planDot = createSpanIn(doc);
+    planDot.className = 'tend-week-loop-dot plan';
+    legendPlan.append(planDot, t('week.loop.legendPlan'));
+    const legendActual = createSpanIn(doc);
+    legendActual.className = 'tend-week-loop-legend-item';
+    const actualDot = createSpanIn(doc);
+    actualDot.className = 'tend-week-loop-dot actual';
+    legendActual.append(actualDot, t('week.loop.legendActual'));
+    legend.append(legendPlan, legendActual);
+    top.append(title, range, legend);
+
+    const metrics = createDivIn(doc);
+    metrics.className = 'tend-week-loop-metrics';
+    const metric = (label: string, value: string, attr: string, sub: string, tone?: string): HTMLElement => {
+      const box = createDivIn(doc);
+      box.className = 'tend-week-loop-metric';
+      const labelEl = createSpanIn(doc);
+      labelEl.className = 'tend-week-loop-k';
+      labelEl.textContent = label;
+      const valueEl = createElIn(doc, 'b');
+      valueEl.className = `tend-week-loop-v${tone ? ` is-${tone}` : ''}`;
+      valueEl.setAttribute(`data-tend-week-${attr}`, '');
+      valueEl.textContent = value;
+      const subEl = createSpanIn(doc);
+      subEl.className = 'tend-week-loop-s';
+      subEl.textContent = sub;
+      box.append(labelEl, valueEl, subEl);
+      return box;
+    };
+    const diffSub =
+      loop.totals.diffMinutes < 0
+        ? t('week.loop.diffBehind', { diff: formatLoopHours(Math.abs(loop.totals.diffMinutes)) })
+        : loop.totals.diffMinutes > 0
+          ? t('week.loop.diffOver', { diff: formatLoopHours(loop.totals.diffMinutes) })
+          : t('week.loop.diffEven');
+    metrics.append(
+      metric(
+        t('week.loop.plan'),
+        plan,
+        'plan',
+        t('week.loop.planSub', { count: loop.totals.totalCount }),
+      ),
+      metric(t('week.loop.actual'), actual, 'actual', t('week.loop.actualSub', {
+        done: loop.totals.completedCount,
+        total: loop.totals.totalCount,
+      })),
+      metric(t('week.loop.diff'), diff, 'diff', diffSub, diffTone),
+    );
+
+    const rateBox = createDivIn(doc);
+    rateBox.className = 'tend-week-loop-rate';
+    const rateTop = createDivIn(doc);
+    rateTop.className = 'tend-week-loop-rate-top';
+    const rateLabel = createSpanIn(doc);
+    rateLabel.textContent = t('week.loop.rate');
+    const rateValue = createElIn(doc, 'b');
+    rateValue.setAttribute('data-tend-week-rate-percent', '');
+    rateValue.textContent = `${rate}%`;
+    rateTop.append(rateLabel, rateValue);
+    const bar = createDivIn(doc);
+    bar.className = 'tend-week-loop-bar';
+    const barPlan = createSpanIn(doc);
+    barPlan.className = 'tend-week-loop-bar-plan';
+    const barActual = createSpanIn(doc);
+    barActual.className = 'tend-week-loop-bar-actual';
+    applyCssProps(barActual, {
+      '--tend-week-rate-width': `${Math.max(0, Math.min(100, rate))}%`,
+    });
+    bar.append(barPlan, barActual);
+    const cap = createDivIn(doc);
+    cap.className = 'tend-week-loop-cap';
+    const capLeft = createSpanIn(doc);
+    capLeft.textContent = t('week.loop.capActual', { actual });
+    const capRight = createSpanIn(doc);
+    capRight.textContent = t('week.loop.capPlan', { plan });
+    cap.append(capLeft, capRight);
+    rateBox.append(rateTop, bar, cap);
+    metrics.appendChild(rateBox);
+
+    const summary = createDivIn(doc);
+    summary.className = 'tend-week-loop-summary';
+    summary.setAttribute('data-tend-week-summary', '');
+    summary.textContent = t('week.loop.summary', { plan, actual, rate });
+
+    loopSummary.append(top, metrics, summary);
+  }
+
+  function paintBoard(data: WeekBoard, loop: WeekLoop): void {
     board.textContent = '';
+    let maxDayMinutes = 1;
+    for (const day of loop.days) {
+      maxDayMinutes = Math.max(maxDayMinutes, day.planMinutes, day.actualMinutes);
+    }
+    const dayByDate = new Map(loop.days.map((day) => [day.date, day]));
     for (const column of data.columns) {
-      board.appendChild(buildColumn(column));
+      const day = dayByDate.get(column.date);
+      if (day) board.appendChild(buildColumn(column, day, maxDayMinutes));
     }
   }
 
-  function buildColumn(column: WeekColumn): HTMLElement {
+  function buildColumn(column: WeekColumn, loopDay: WeekLoopDay, maxDayMinutes: number): HTMLElement {
     const el = createElIn(doc, 'section');
     el.className = 'tend-week-col';
     el.setAttribute('data-tend-week-col', column.date);
@@ -268,6 +429,45 @@ export const render: ViewRenderer = (container, ctx) => {
     count.setAttribute('data-tend-week-count', column.date);
     headEl.append(day, count);
 
+    // 每日「计划 vs 实际」双条对比条：上方计划、下方实际；悬停显示精确小时数与状态。
+    const planActual = createDivIn(doc);
+    planActual.className = 'tend-week-planactual';
+    planActual.setAttribute('data-tend-week-planactual', column.date);
+    planActual.setAttribute('data-tend-week-status', loopDay.status);
+    const statusLabel = t(`week.loop.status.${loopDay.status}` as const);
+    const tip = t('week.loop.dayTitle', {
+      plan: formatLoopHours(loopDay.planMinutes),
+      actual: formatLoopHours(loopDay.actualMinutes),
+      status: statusLabel,
+    });
+    planActual.setAttribute('title', tip);
+    planActual.setAttribute('aria-label', tip);
+    const planRow = createDivIn(doc);
+    planRow.className = 'tend-week-pa-row tend-week-pa-plan';
+    const planFill = createSpanIn(doc);
+    planFill.className = 'tend-week-pa-fill';
+    applyCssProps(planFill, {
+      '--tend-week-bar': `${loopBarPercent(loopDay.planMinutes, maxDayMinutes)}%`,
+    });
+    planRow.appendChild(planFill);
+    const actualRow = createDivIn(doc);
+    actualRow.className = `tend-week-pa-row tend-week-pa-actual is-${loopDay.status}`;
+    const actualFill = createSpanIn(doc);
+    actualFill.className = 'tend-week-pa-fill';
+    applyCssProps(actualFill, {
+      '--tend-week-bar': `${loopBarPercent(loopDay.actualMinutes, maxDayMinutes)}%`,
+    });
+    actualRow.appendChild(actualFill);
+    const paMeta = createDivIn(doc);
+    paMeta.className = 'tend-week-pa-meta';
+    const paHours = createSpanIn(doc);
+    paHours.textContent = `${formatLoopHours(loopDay.planMinutes)} / ${formatLoopHours(loopDay.actualMinutes)}`;
+    const paState = createSpanIn(doc);
+    paState.className = `tend-week-pa-state is-${loopDay.status}`;
+    paState.textContent = statusLabel;
+    paMeta.append(paHours, paState);
+    planActual.append(planRow, actualRow, paMeta);
+
     const list = createDivIn(doc);
     list.className = 'tend-week-list';
     list.setAttribute('data-tend-week-list', column.date);
@@ -287,34 +487,51 @@ export const render: ViewRenderer = (container, ctx) => {
 
     const foot = createDivIn(doc);
     foot.className = 'tend-week-foot';
-    if (state.addingDate === column.date) {
-      foot.appendChild(buildQuickInput(column));
-    } else {
-      const add = createElIn(doc, 'button');
-      add.type = 'button';
-      add.className = 'tend-week-add';
-      add.setAttribute('data-tend-week-add', column.date);
-      const addLabel = t('week.addAria', {
-        weekday: column.weekday,
-        date: column.shortDate,
+    const noteWrap = createDivIn(doc);
+    noteWrap.className = 'tend-week-notewrap';
+    const noteLabel = createSpanIn(doc);
+    noteLabel.className = 'tend-week-notelabel';
+    noteLabel.textContent = t('week.note.label');
+    const note = createDivIn(doc);
+    note.className = 'tend-week-note';
+    note.setAttribute('contenteditable', 'true');
+    note.setAttribute('spellcheck', 'false');
+    note.setAttribute('role', 'textbox');
+    note.setAttribute('data-tend-week-note', column.date);
+    note.setAttribute(
+      'aria-label',
+      t('week.note.aria', { weekday: column.weekday, date: column.shortDate }),
+    );
+    note.setAttribute('data-placeholder', t('week.note.placeholder'));
+    let originalNote = state.summaries.get(column.date) ?? '';
+    note.textContent = originalNote;
+    const commitNote = (): void => {
+      const next = (note.textContent ?? '').replace(/\s+/g, ' ').trim();
+      if (next === originalNote) return;
+      const previous = originalNote;
+      originalNote = next;
+      void saveSummary(column.date, next, note, previous).then((ok) => {
+        if (!ok) originalNote = previous;
       });
-      add.setAttribute('aria-label', addLabel);
-      add.setAttribute('title', addLabel);
-      // 原型底栏只有一枚「＋」，不带「添加」二字。
-      setIcon(add, PLUS_ICON);
-      add.addEventListener('click', () => {
-        state.addingDate = column.date;
-        paint();
-        board
-          .querySelector<HTMLInputElement>(
-            `.tend-week-quickinput[data-tend-week-quick="${column.date}"]`,
-          )
-          ?.focus();
-      });
-      foot.appendChild(add);
-    }
+    };
+    note.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        commitNote();
+        note.blur();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        note.textContent = originalNote;
+        note.blur();
+      }
+    });
+    note.addEventListener('blur', () => {
+      commitNote();
+    });
+    noteWrap.append(noteLabel, note);
+    foot.appendChild(noteWrap);
 
-    el.append(headEl, list, foot);
+    el.append(headEl, planActual, list, foot);
 
     // ---- F-50 拖拽改期（支持跨周） ----
     el.addEventListener('dragover', (event) => {
@@ -415,8 +632,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
     card.addEventListener('dragstart', (event) => {
       state.draggingId = task.id;
-      state.addingDate = null;
-      card.classList.add('tend-week-card-dragging');
+        card.classList.add('tend-week-card-dragging');
       try {
         event.dataTransfer?.setData('text/plain', task.id);
         if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
@@ -442,144 +658,30 @@ export const render: ViewRenderer = (container, ctx) => {
         void toggleTask(task);
       }
     });
+    quickActions.attach(card, task);
 
     return card;
   }
 
-  // ---- F-48 列底快速添加 ----
+  // ---- 每日小结：Enter 保存、Esc 取消、失焦保存并写回 Markdown ----
 
-  function buildQuickInput(column: WeekColumn): HTMLElement {
-    const wrap = createDivIn(doc);
-    wrap.className = 'tend-week-quick';
-
-    const input = createElIn(doc, 'input');
-    input.type = 'text';
-    input.className = 'tend-week-quickinput';
-    input.setAttribute('data-tend-week-quick', column.date);
-    input.placeholder = t('week.quickPlaceholder', { weekday: column.weekday });
-    input.setAttribute(
-      'aria-label',
-      t('week.quickAria', { weekday: column.weekday, date: column.shortDate }),
-    );
-
-    const hint = createDivIn(doc);
-    hint.className = 'tend-week-quickhint';
-    hint.textContent = `⏳ ${column.date}`;
-
-    const colorCustom = createTaskColorCustomInput(doc);
-    colorCustom.classList.add('tend-week-quick-color-custom');
-    colorCustom.setAttribute('data-tend-week-quick-color-custom', column.date);
-    colorCustom.setAttribute('data-tend-quick-color-custom', '');
-    const colorSelect = createTaskColorSelect(doc, { customInput: colorCustom });
-    colorSelect.element.classList.add('tend-week-quick-select');
-    colorSelect.element.setAttribute('data-tend-week-quick-color', column.date);
-    colorSelect.element.setAttribute('data-tend-quick-color', '');
-    const iconSelect = createTaskIconSelect(doc);
-    iconSelect.element.classList.add('tend-week-quick-select');
-    iconSelect.element.setAttribute('data-tend-week-quick-icon', column.date);
-    iconSelect.element.setAttribute('data-tend-quick-icon', '');
-    const typeSelect = createTaskTypeSelect(doc, {
-      types: () => collectTaskTypes(state.tasks),
-    });
-    typeSelect.element.classList.add('tend-week-quick-select');
-    typeSelect.element.setAttribute('data-tend-week-quick-type', column.date);
-    typeSelect.element.setAttribute('data-tend-quick-type', '');
-
-    const submit = (): void =>
-      void submitQuick(column.date, input, colorSelect, iconSelect, typeSelect, colorCustom);
-
-    input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        submit();
-      } else if (event.key === 'Escape') {
-        event.preventDefault();
-        state.addingDate = null;
-        paint();
-      }
-    });
-    const ok = createElIn(doc, 'button');
-    ok.type = 'button';
-    ok.className = 'tend-week-quickok';
-    ok.textContent = t('week.quickSave');
-    ok.setAttribute('data-tend-week-quicksave', column.date);
-    ok.addEventListener('click', submit);
-
-    wrap.append(
-      input,
-      typeSelect.element,
-      colorSelect.element,
-      colorCustom,
-      iconSelect.element,
-      hint,
-      ok,
-    );
-    return wrap;
-  }
-
-  async function submitQuick(
+  async function saveSummary(
     date: string,
-    input: HTMLInputElement,
-    colorSelect: TaskColorQuickSelect,
-    iconSelect: TaskIconQuickSelect,
-    typeSelect: TaskTypeQuickSelect,
-    colorCustom: HTMLInputElement,
-  ): Promise<void> {
-    if (!repository || state.submitting) return;
-    const raw = input.value.trim();
-    if (!raw) {
-      toast(t('week.quickEmpty'));
-      input.focus();
-      return;
-    }
-    const parsed = parseQuickTask(raw, {
-      projects: state.projects,
-      today: state.today,
-    });
-    if (!parsed.ok) {
-      toast(parsed.message);
-      input.focus();
-      return;
-    }
-    state.submitting = true;
-    input.disabled = true;
+    summary: string,
+    noteEl: HTMLElement,
+    previous: string,
+  ): Promise<boolean> {
+    if (!repository) return false;
     try {
-      const landing = ctx.plugin.resolveTaskLanding?.(date);
-      // 列日期只是「没写日期时」的默认计划日：
-      // - 解析出计划日 → 以它为准；
-      // - 只解析出截止日 → 不再用列日期补计划日，避免一条任务被写成两个日期。
-      const scheduledDate = parsed.task.scheduledDate
-        ? parsed.task.scheduledDate
-        : parsed.task.dueDate
-          ? undefined
-          : date;
-      const appearance = readTaskAppearanceSelects(colorSelect, iconSelect, colorCustom);
-      await repository.createTask({
-        title: parsed.task.title,
-        quadrant: parsed.task.quadrant,
-        estimatedMinutes: parsed.task.estimatedMinutes,
-        projectId: parsed.task.projectId,
-        scheduledDate,
-        dueDate: parsed.task.dueDate,
-        taskColor: appearance.taskColor,
-        taskIcon: appearance.taskIcon,
-        taskType: typeSelect.getValue() || undefined,
-        filePath: landing?.filePath,
-      });
-      typeSelect.setValue('');
-      state.addingDate = null;
-      toast(
-        landing?.fellBack
-          ? t('week.quickInboxFallback')
-          : t('week.quickAdded', { date }),
-      );
-      await refresh();
+      const store = createDailySummaryStore(repository, summaryRootFolder());
+      await store.write(date, summary);
+      state.summaries.set(date, summary);
+      toast(t('week.note.saved', { date }));
+      return true;
     } catch (error) {
-      toast(t('week.quickFailed', { error: (error as Error).message }));
-      input.disabled = false;
-      input.focus();
-    } finally {
-      state.submitting = false;
+      noteEl.textContent = previous;
+      toast(t('week.note.saveFailed', { error: (error as Error).message }));
+      return false;
     }
   }
 
@@ -625,7 +727,7 @@ export const render: ViewRenderer = (container, ctx) => {
 
   // ---- 订阅与清理 ----
 
-  const unsubscribe = subscribeRepositoryRefresh(repository, refresh);
+  const unsubscribe = subscribeRepositoryRefresh(repository, refresh, undefined, ctx.suspension);
 
   const unsubscribeClock = ctx.clock.subscribe(() => {
     if (state.disposed) return;
@@ -637,6 +739,7 @@ export const render: ViewRenderer = (container, ctx) => {
     state.disposed = true;
     unsubscribe();
     unsubscribeClock();
+    quickActions.destroy();
     root.remove();
   });
 

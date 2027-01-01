@@ -11,21 +11,49 @@ export interface DateParts {
   day: number;
 }
 
-const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DATE_CACHE_LIMIT = 4096;
+const DATE_CACHE = new Map<string, DateParts | null>();
 
 function pad2(value: number): string {
   return value < 10 ? `0${value}` : String(value);
 }
 
+function digit(code: number): number {
+  return code >= 48 && code <= 57 ? code - 48 : -1;
+}
+
 /** 解析 `YYYY-MM-DD`；非法日期（含 2026-02-30）返回 null。 */
 export function parseDate(value: string): DateParts | null {
-  const match = DATE_RE.exec(value);
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) return null;
-  return { year, month, day };
+  if (value.length !== 10 || value.charCodeAt(4) !== 45 || value.charCodeAt(7) !== 45) {
+    return null;
+  }
+  const cached = DATE_CACHE.get(value);
+  if (cached !== undefined) return cached;
+
+  const y0 = digit(value.charCodeAt(0));
+  const y1 = digit(value.charCodeAt(1));
+  const y2 = digit(value.charCodeAt(2));
+  const y3 = digit(value.charCodeAt(3));
+  const m0 = digit(value.charCodeAt(5));
+  const m1 = digit(value.charCodeAt(6));
+  const d0 = digit(value.charCodeAt(8));
+  const d1 = digit(value.charCodeAt(9));
+
+  let result: DateParts | null = null;
+  if (y0 >= 0 && y1 >= 0 && y2 >= 0 && y3 >= 0 && m0 >= 0 && m1 >= 0 && d0 >= 0 && d1 >= 0) {
+    const year = y0 * 1000 + y1 * 100 + y2 * 10 + y3;
+    const month = m0 * 10 + m1;
+    const day = d0 * 10 + d1;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month)) {
+      result = Object.freeze({ year, month, day });
+    }
+  }
+
+  if (DATE_CACHE.size >= DATE_CACHE_LIMIT) {
+    DATE_CACHE.clear();
+  }
+  DATE_CACHE.set(value, result);
+  return result;
 }
 
 /** 是否是合法的 `YYYY-MM-DD`。 */
@@ -38,8 +66,14 @@ export function formatDate(year: number, month: number, day: number): string {
   return `${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}`;
 }
 
+const MONTH_DAYS = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
 /** 某年某月的天数。 */
 export function daysInMonth(year: number, month: number): number {
+  if (month === 2) {
+    return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28;
+  }
+  if (month >= 1 && month <= 12) return MONTH_DAYS[month];
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 

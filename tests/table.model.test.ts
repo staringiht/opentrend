@@ -2,11 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   buildTableGroups,
   computeSubtaskProgress,
+  computeTableFilterCounts,
   filterTableTasks,
   formatEstimate,
+  formatShortDate,
+  formatTotalHours,
   groupTableTasks,
   isTaskDueToday,
   isTaskOverdue,
+  projectLabel,
+  projectNameMap,
   quadrantLabel,
   sortTableTasks,
 } from '../src/model/table';
@@ -184,5 +189,126 @@ describe('任务表模型', () => {
     expect(isTaskOverdue(task({ id: 'c', dueDate: '2026-12-14', status: 'done' }), TODAY)).toBe(false);
     expect(isTaskDueToday(task({ id: 'd', dueDate: TODAY }), TODAY)).toBe(true);
     expect(isTaskDueToday(task({ id: 'e', dueDate: TODAY, status: 'done' }), TODAY)).toBe(false);
+  });
+});
+
+describe('任务表模型 · 0.8.0 Airtable 新能力', () => {
+  it('短日期与合计工时格式', () => {
+    expect(formatShortDate('2026-01-09')).toBe('1/9');
+    expect(formatShortDate('2026-12-15')).toBe('12/15');
+    expect(formatShortDate(undefined)).toBe('');
+    expect(formatShortDate('not-a-date')).toBe('');
+    expect(formatTotalHours(0)).toBe('0h');
+    expect(formatTotalHours(90)).toBe('1.5h');
+    expect(formatTotalHours(120)).toBe('2h');
+    expect(formatTotalHours(Number.NaN)).toBe('0h');
+  });
+
+  it('快捷筛选计数：all / open / done / today / overdue / nodate / q1', () => {
+    const tasks = [
+      task({ id: 'q1-overdue', quadrant: 'Q1', dueDate: '2026-12-13' }),
+      task({ id: 'today', quadrant: 'Q2', dueDate: TODAY }),
+      task({ id: 'planned', quadrant: 'Q3', scheduledDate: TODAY }),
+      task({ id: 'q1-done', quadrant: 'Q1', status: 'done', completedAt: '2026-12-14' }),
+      task({ id: 'nodate', quadrant: 'Q4' }),
+    ];
+    expect(computeTableFilterCounts(tasks, TODAY)).toEqual({
+      all: 5,
+      open: 4,
+      done: 1,
+      today: 2,
+      overdue: 1,
+      nodate: 1,
+      q1: 2,
+    });
+    expect(filterTableTasks(tasks, { filter: 'q1', today: TODAY }).map((t) => t.id)).toEqual([
+      'q1-overdue',
+      'q1-done',
+    ]);
+  });
+
+  it('项目名称映射与标签回退', () => {
+    const names = projectNameMap(PROJECTS);
+    expect(names.get('发布计划')).toBe('发布计划');
+    expect(projectLabel('发布计划', PROJECTS)).toBe('发布计划');
+    expect(projectLabel('不存在的项目', PROJECTS)).toBe('不存在的项目');
+    expect(projectLabel(undefined, PROJECTS)).toBe('');
+    expect(projectLabel('发布计划', names)).toBe('发布计划');
+  });
+
+  it('按状态分组：未完成在前、已完成在后，不分组时保持单组', () => {
+    const tasks = [
+      task({ id: 'done', status: 'done' }),
+      task({ id: 'open1' }),
+      task({ id: 'done2', status: 'done' }),
+      task({ id: 'open2' }),
+    ];
+    const groups = groupTableTasks(tasks, 'status');
+    expect(groups.map((g) => g.key)).toEqual(['open', 'done']);
+    expect(groups[0].tasks.map((t) => t.id)).toEqual(['open1', 'open2']);
+    expect(groups[1].tasks.map((t) => t.id)).toEqual(['done', 'done2']);
+    expect(groupTableTasks(tasks, 'none')).toHaveLength(1);
+    expect(groupTableTasks(tasks, 'none')[0].tasks).toHaveLength(4);
+  });
+
+  it('排序支持升降序与新增列键：标题 / 类型 / 象限 / 状态 / 项目 / 工时 / 计划日 / 描述 / 完成时间', () => {
+    const tasks = [
+      task({
+        id: 'b',
+        title: 'Bravo',
+        taskType: 'work',
+        quadrant: 'Q2',
+        projectId: '发布计划',
+        estimatedMinutes: 60,
+        scheduledDate: '2026-12-16',
+        description: 'bravo',
+        completedAt: '2026-12-14',
+      }),
+      task({
+        id: 'a',
+        title: 'Alpha',
+        taskType: 'research',
+        quadrant: 'Q1',
+        projectId: '发布计划',
+        estimatedMinutes: 30,
+        scheduledDate: '2026-12-15',
+        description: 'alpha',
+        status: 'done',
+        completedAt: '2026-12-15',
+      }),
+      task({
+        id: 'c',
+        title: 'Charlie',
+        quadrant: 'Q4',
+        estimatedMinutes: 120,
+        scheduledDate: '2026-12-17',
+        description: 'charlie',
+      }),
+    ];
+    expect(sortTableTasks(tasks, 'title').map((t) => t.id)).toEqual(['a', 'b', 'c']);
+    expect(sortTableTasks(tasks, 'title', [], -1).map((t) => t.id)).toEqual(['c', 'b', 'a']);
+    expect(sortTableTasks(tasks, 'type').map((t) => t.id)).toEqual(['c', 'a', 'b']);
+    expect(sortTableTasks(tasks, 'quadrant').map((t) => t.id)).toEqual(['a', 'b', 'c']);
+    expect(sortTableTasks(tasks, 'status').map((t) => t.id)).toEqual(['b', 'c', 'a']);
+    expect(sortTableTasks(tasks, 'est').map((t) => t.id)).toEqual(['a', 'b', 'c']);
+    expect(sortTableTasks(tasks, 'est', [], -1).map((t) => t.id)).toEqual(['c', 'b', 'a']);
+    expect(sortTableTasks(tasks, 'sched').map((t) => t.id)).toEqual(['a', 'b', 'c']);
+    expect(sortTableTasks(tasks, 'desc').map((t) => t.id)).toEqual(['a', 'b', 'c']);
+    expect(sortTableTasks(tasks, 'doneAt').map((t) => t.id)).toEqual(['b', 'a', 'c']);
+    expect(sortTableTasks(tasks, 'project', PROJECTS).map((t) => t.id)).toEqual(['c', 'a', 'b']);
+    expect(sortTableTasks(tasks, 'id').map((t) => t.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('按子任务完成比例排序', () => {
+    const tasks = [task({ id: 'none' }), task({ id: 'half' }), task({ id: 'all' })];
+    const progress = new Map([
+      ['half', { done: 1, total: 2 }],
+      ['all', { done: 2, total: 2 }],
+    ]);
+    expect(sortTableTasks(tasks, 'sub', [], 1, progress).map((t) => t.id)).toEqual([
+      'half',
+      'all',
+      'none',
+    ]);
   });
 });

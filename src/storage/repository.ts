@@ -1,4 +1,4 @@
-import { cancelTimer, scheduleTimer, type TimerHandle } from './yieldToMain';
+import { cancelTimer, scheduleTimer, yieldToMain, type TimerHandle } from './yieldToMain';
 /**
  * TendRepository 的 Markdown 实现。
  *
@@ -17,6 +17,7 @@ import type {
   NewRecurrenceRule,
   NewTask,
   Note,
+  NoteSummary,
   Project,
   RecurrenceRule,
   RepositoryChange,
@@ -27,6 +28,7 @@ import type {
   GoalFieldPatch,
   ProjectFieldPatch,
   TendRepository,
+  TaskUpdatePatch,
   Unsubscribe,
 } from '../model/repository';
 import { parseDate, todayLocal } from './date';
@@ -186,8 +188,12 @@ export class MarkdownTendRepository implements TendRepository {
   private unsubscribeMetadata: Unsubscribe = () => {};
   /** 便签正文的派生缓存；按文件路径失效，列表重复读取不再回读磁盘。 */
   private readonly noteCache = new Map<string, Note>();
+  /** 便签正文读取去重：同一路径并发 hydrate 共享同一个 Promise。 */
+  private readonly noteInFlight = new Map<string, Promise<Note>>();
   /** 循环规则备注的派生缓存；按文件路径失效。 */
   private readonly ruleCache = new Map<string, RecurrenceRule>();
+  /** 循环规则缓存失效代次：并发水合期间被标脏时不回写陈旧规则。 */
+  private readonly ruleCacheGenerations = new Map<string, number>();
   /**
    * 循环实例生成的串行队列。
    *
@@ -447,12 +453,17 @@ export class MarkdownTendRepository implements TendRepository {
       return;
     }
     if (this.disposed || token !== this.buildToken) return;
-    // 小缓存同步校验（不额外插入微任务，保证首帧立即水合）；大库分片让出主线程。
+    // 小缓存同步校验（不额外插入微任务，保证首帧立即水合）；大缓存先让出主线程，
+    // 避免 JSON 解析阻塞壳的同步首屏绘制。
     const scopeKey = this.currentScanScopeKey();
-    const parsed =
-      raw.length <= 200_000
-        ? parseIndexCache(raw, scopeKey)
-        : await parseIndexCacheAsync(raw, scopeKey);
+    let parsed: IndexCacheData | null;
+    if (raw.length > 50_000) {
+      await yieldToMain();
+      if (this.disposed || token !== this.buildToken) return;
+      parsed = await parseIndexCacheAsync(raw, scopeKey);
+    } else {
+      parsed = parseIndexCache(raw, scopeKey);
+    }
     if (this.disposed || token !== this.buildToken) return;
     if (!parsed) return;
     const hydrated = this.index.hydrateFromCache(parsed);
@@ -628,7 +639,9 @@ export class MarkdownTendRepository implements TendRepository {
     this.index.dispose();
     this.store.dispose();
     this.noteCache.clear();
+    this.noteInFlight.clear();
     this.ruleCache.clear();
+    this.ruleCacheGenerations.clear();
     this.listeners.clear();
     this.unsubscribeMetadata();
     this.unsubscribeMetadata = () => {};
@@ -701,7 +714,9 @@ export class MarkdownTendRepository implements TendRepository {
     this.store.setRootFolder(next);
     this.index.setRootFolder(next);
     this.noteCache.clear();
+    this.noteInFlight.clear();
     this.ruleCache.clear();
+    this.ruleCacheGenerations.clear();
     this.ready = false;
     this.scanComplete = false;
     this.indexStale = false;
@@ -757,13 +772,38 @@ export class MarkdownTendRepository implements TendRepository {
     };
   }
 
+  private projectsVersionCounter = 0;
+  private notesVersionCounter = 0;
+  private goalsVersionCounter = 0;
+  private rulesVersionCounter = 0;
+
   /** 同步任务快照版本号（供统计 / 汇总 / 视图共享）。 */
   get snapshotVersion(): number {
     return this.index.snapshotVersion;
   }
 
+  get projectsVersion(): number {
+    return this.projectsVersionCounter;
+  }
+
+  get notesVersion(): number {
+    return this.notesVersionCounter;
+  }
+
+  get goalsVersion(): number {
+    return this.goalsVersionCounter;
+  }
+
+  get rulesVersion(): number {
+    return this.rulesVersionCounter;
+  }
+
   getSnapshotVersion(): number {
     return this.index.snapshotVersion;
+  }
+
+  isDisposed(): boolean {
+    return this.disposed;
   }
 
   /** 版本化只读排序任务快照；无快照时返回 null。 */
@@ -771,7 +811,63 @@ export class MarkdownTendRepository implements TendRepository {
     return this.index.getTaskSnapshot();
   }
 
+  private bumpEntityVersion(entity: RepositoryChange['entity']): void {
+    switch (entity) {
+      case 'project':
+        this.projectsVersionCounter += 1;
+        break;
+      case 'note':
+        this.notesVersionCounter += 1;
+        break;
+      case 'goal':
+        this.goalsVersionCounter += 1;
+        break;
+      case 'recurrence':
+        this.rulesVersionCounter += 1;
+        break;
+      default:
+        break;
+    }
+  }
+
   private emit(change: RepositoryChange): void {
+    let kinds: ReadonlyArray<RepositoryChange['entity']> | undefined;
+    let paths: readonly string[] | undefined;
+    if (change.changes?.length) {
+      const seenKinds = new Set<RepositoryChange['entity']>();
+      const seenPaths = new Set<string>();
+      for (const item of change.changes) {
+        this.bumpEntityVersion(item.entity);
+        seenKinds.add(item.entity);
+        if (item.id) {
+          const hashIdx = item.id.indexOf('#');
+          seenPaths.add(hashIdx >= 0 ? item.id.slice(0, hashIdx) : item.id);
+        }
+      }
+      kinds = [...seenKinds];
+      if (seenPaths.size > 0) paths = [...seenPaths];
+    } else {
+      this.bumpEntityVersion(change.entity);
+      kinds = [change.entity];
+      if (change.id) {
+        const hashIdx = change.id.indexOf('#');
+        paths = [hashIdx >= 0 ? change.id.slice(0, hashIdx) : change.id];
+      }
+    }
+    if (!change.kinds && kinds) {
+      Object.defineProperty(change, 'kinds', {
+        value: kinds,
+        enumerable: false,
+        configurable: true,
+      });
+    }
+    if (!change.paths && paths) {
+      Object.defineProperty(change, 'paths', {
+        value: paths,
+        enumerable: false,
+        configurable: true,
+      });
+    }
     for (const listener of this.listeners) {
       try {
         listener(change);
@@ -861,8 +957,14 @@ export class MarkdownTendRepository implements TendRepository {
   }
 
   private handleEntityInvalidation(kind: EntityKind, path: string): void {
-    if (kind === 'note') this.noteCache.delete(path);
-    if (kind === 'recurrence') this.ruleCache.delete(path);
+    if (kind === 'note') {
+      this.noteCache.delete(path);
+      this.noteInFlight.delete(path);
+    }
+    if (kind === 'recurrence') {
+      this.ruleCache.delete(path);
+      this.ruleCacheGenerations.set(path, (this.ruleCacheGenerations.get(path) ?? 0) + 1);
+    }
   }
 
   // ---- Task ----
@@ -929,7 +1031,7 @@ export class MarkdownTendRepository implements TendRepository {
    * 写回冲突必须以它为准：外部 modify 可能已经把索引刷新成新内容，
    * 若退回索引当前 raw 就会把补丁写到外部刚改过的行上（B4）。
    */
-  async updateTask(id: string, patch: Partial<Task>, expectedRaw?: string): Promise<Task> {
+  async updateTask(id: string, patch: TaskUpdatePatch, expectedRaw?: string): Promise<Task> {
     this.assertActive();
     await this.ensureWritable();
     // 读当前值只为算 completedAt，不能刷新 baseline：用户手里的原文快照
@@ -984,6 +1086,29 @@ export class MarkdownTendRepository implements TendRepository {
     return updated;
   }
 
+  /** 切换完成状态；写回与撤销记录完全复用 updateTask。 */
+  async toggleTask(id: string, expectedRaw?: string): Promise<Task> {
+    this.assertActive();
+    await this.ensureWritable();
+    const current = this.index.peekTask(id);
+    if (!current) throw new Error('任务不存在或已被外部修改');
+    const next = current.status === 'done' ? 'open' : 'done';
+    return this.updateTask(id, { status: next }, expectedRaw ?? current.raw);
+  }
+
+  /** 显式设置完成状态；写回与撤销记录完全复用 updateTask。 */
+  async setTaskCompleted(id: string, completed: boolean, expectedRaw?: string): Promise<Task> {
+    this.assertActive();
+    await this.ensureWritable();
+    const current = this.index.peekTask(id);
+    if (!current) throw new Error('任务不存在或已被外部修改');
+    return this.updateTask(
+      id,
+      { status: completed ? 'done' : 'open' },
+      expectedRaw ?? current.raw,
+    );
+  }
+
   async deleteTask(id: string): Promise<void> {
     this.assertActive();
     await this.ensureWritable();
@@ -1034,7 +1159,7 @@ export class MarkdownTendRepository implements TendRepository {
   }
 
   /** 把 UI 侧的 `Partial<Task>` 收窄成行补丁，字段口径与 `updateTask` 完全一致。 */
-  private toLinePatch(update: { id: string; patch: Partial<Task>; expectedRaw?: string }): {
+  private toLinePatch(update: { id: string; patch: TaskUpdatePatch; expectedRaw?: string }): {
     id: string;
     patch: TaskLinePatch;
     expectedRaw?: string;
@@ -1097,11 +1222,68 @@ export class MarkdownTendRepository implements TendRepository {
 
   async listNotes(): Promise<Note[]> {
     const entities = await this.store.list('note');
+    this.pruneNoteCaches(entities);
+    return Promise.all(entities.map((entity) => this.hydrateNote(entity)));
+  }
+
+  /**
+   * 轻量便签摘要：只读 frontmatter 元数据，不触发任何便签正文读盘。
+   */
+  async listNoteSummaries(): Promise<NoteSummary[]> {
+    const entities = await this.store.list('note');
+    this.pruneNoteCaches(entities);
+    return entities.map((entity) => this.noteSummaryFromEntity(entity));
+  }
+
+  /**
+   * 按需批量水合指定便签 id 的正文：复用 noteCache / noteInFlight，有限并发 12。
+   */
+  async hydrateNotes(ids: string[]): Promise<Note[]> {
+    const uniqueIds = [...new Set(ids)];
+    if (uniqueIds.length === 0) return [];
+    const results: Array<Note | null> = new Array<Note | null>(uniqueIds.length).fill(null);
+    let cursor = 0;
+    const concurrency = Math.min(this.noteHydrateConcurrency, uniqueIds.length);
+    const worker = async (): Promise<void> => {
+      while (true) {
+        const index = cursor;
+        cursor += 1;
+        if (index >= uniqueIds.length) return;
+        const entity = await this.store.read('note', uniqueIds[index]);
+        if (!entity) continue;
+        results[index] = await this.hydrateNote(entity);
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+    return results.filter((note): note is Note => note !== null);
+  }
+
+  private readonly noteHydrateConcurrency = 12;
+
+  private pruneNoteCaches(entities: readonly StoredEntity[]): void {
     const alive = new Set(entities.map((entity) => entity.filePath));
     for (const path of [...this.noteCache.keys()]) {
       if (!alive.has(path)) this.noteCache.delete(path);
     }
-    return Promise.all(entities.map((entity) => this.hydrateNote(entity)));
+    for (const path of [...this.noteInFlight.keys()]) {
+      if (!alive.has(path)) this.noteInFlight.delete(path);
+    }
+  }
+
+  private noteSummaryFromEntity(entity: StoredEntity): NoteSummary {
+    const meta = noteFromFrontMatter(entity.frontMatter);
+    return {
+      id: entity.filePath,
+      filePath: entity.filePath,
+      date: meta.date,
+      startTime: meta.startTime,
+      durationMinutes: meta.durationMinutes,
+      color: meta.color,
+      width: meta.width,
+      height: meta.height,
+      starred: meta.starred,
+      linkedNote: meta.linkedNote,
+    };
   }
 
   /** 同步已加载的便签快照；列表尚未加载（或正文缓存不全）时返回 null。 */
@@ -1176,19 +1358,30 @@ export class MarkdownTendRepository implements TendRepository {
   }
 
   private async hydrateNote(entity: StoredEntity): Promise<Note> {
-    const cached = this.noteCache.get(entity.filePath);
+    const path = entity.filePath;
+    const cached = this.noteCache.get(path);
     if (cached) return cloneNote(cached);
-    const content = await this.port.read(entity.filePath);
-    const note: Note = {
-      id: entity.filePath,
-      filePath: entity.filePath,
-      ...noteFromFrontMatter(entity.frontMatter),
-      // 落盘时正文末尾会补一个换行（Markdown 文件惯例），读回时去掉，
-      // 保证 createNote/updateNote 的入参与返回值一致。
-      content: extractBody(content).replace(/\r?\n$/, ''),
+    const existing = this.noteInFlight.get(path);
+    if (existing) return existing.then(cloneNote);
+    const load = (async (): Promise<Note> => {
+      const content = await this.port.read(path);
+      const note: Note = {
+        id: path,
+        filePath: path,
+        ...noteFromFrontMatter(entity.frontMatter),
+        // 落盘时正文末尾会补一个换行（Markdown 文件惯例），读回时去掉，
+        // 保证 createNote/updateNote 的入参与返回值一致。
+        content: extractBody(content).replace(/\r?\n$/, ''),
+      };
+      this.noteCache.set(path, note);
+      return note;
+    })();
+    this.noteInFlight.set(path, load);
+    const cleanup = (): void => {
+      if (this.noteInFlight.get(path) === load) this.noteInFlight.delete(path);
     };
-    this.noteCache.set(entity.filePath, note);
-    return cloneNote(note);
+    void load.then(cleanup, cleanup);
+    return load.then(cloneNote);
   }
 
   /** 只替换正文，保留 frontmatter 原样（含用户手动加的其他字段）。 */
@@ -1392,10 +1585,14 @@ export class MarkdownTendRepository implements TendRepository {
   }
 
   private async hydrateRuleCached(entity: StoredEntity): Promise<RecurrenceRule> {
-    const cached = this.ruleCache.get(entity.filePath);
+    const path = entity.filePath;
+    const cached = this.ruleCache.get(path);
     if (cached) return cloneRecurrenceRule(cached);
+    const generation = this.ruleCacheGenerations.get(path) ?? 0;
     const rule = this.hydrateRecurrence(entity, await this.readRuleNote(entity));
-    this.ruleCache.set(entity.filePath, rule);
+    if ((this.ruleCacheGenerations.get(path) ?? 0) === generation) {
+      this.ruleCache.set(path, rule);
+    }
     return cloneRecurrenceRule(rule);
   }
 

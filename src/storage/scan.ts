@@ -43,16 +43,29 @@ export interface ScannedTaskLine {
 export function scanTaskLines(content: string): ScannedTaskLine[] {
   if (!content) return [];
   const lines = content.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.endsWith('\r')) lines[i] = line.slice(0, -1);
+  }
+  return scanTaskLinesFromLines(lines);
+}
+
+/**
+ * 在已按行拆好（且已去掉行尾 `\r`）的数组上扫描任务行，
+ * 供 `parseTasksFromContent` 复用同一份行数组，避免二次拆行。
+ */
+export function scanTaskLinesFromLines(lines: readonly string[]): ScannedTaskLine[] {
+  if (!lines.length) return [];
   const result: ScannedTaskLine[] = [];
   let index = 0;
 
   // frontmatter 只认「开头 --- 且有闭合 ---/...」的块。
   // 开头单独一行 --- 也可能只是分隔线（未闭合时 Obsidian 不会把它当 frontmatter），
   // 这种情况必须继续往下扫，否则整篇笔记的任务都会被吞掉。
-  if (lines.length && /^\uFEFF?---[ \t]*$/.test(lines[0] ?? '')) {
+  if (/^\uFEFF?---[ \t]*$/.test(lines[0] ?? '')) {
     let close = -1;
     for (let probe = 1; probe < lines.length; probe++) {
-      const raw = (lines[probe] ?? '').replace(/\r$/, '');
+      const raw = lines[probe] ?? '';
       if (raw === '---' || raw === '...') {
         close = probe;
         break;
@@ -64,7 +77,7 @@ export function scanTaskLines(content: string): ScannedTaskLine[] {
   let fenceChar = '';
   let fenceLength = 0;
   for (; index < lines.length; index++) {
-    const raw = (lines[index] ?? '').replace(/\r$/, '');
+    const raw = lines[index] ?? '';
     if (fenceChar) {
       if (isFenceClose(raw, fenceChar, fenceLength)) {
         fenceChar = '';

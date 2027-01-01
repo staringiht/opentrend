@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 0.6.8：快速添加的自然语言日期真正写回任务行。
- *
- * 覆盖待办清单与周待办列底两条入口；固定今天 2026-03-04（周三）。
+ * 0.6.8 / 0.8：自然语言日期从全局新建任务弹框写入任务行。
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { MemoryVaultPort } from './helpers/memoryVault';
@@ -28,7 +26,7 @@ status: active
 function createHost(): TendPluginHost & { settings: TendSettings } {
   const settings = { ...createDefaultSettings(), lastSeenReleaseNotesVersion: '0.6.7' };
   const listeners = new Set<(next: TendSettings) => void>();
-  const host = {
+  return {
     settings,
     repository: null as never,
     getVersion: () => '0.6.7',
@@ -44,7 +42,6 @@ function createHost(): TendPluginHost & { settings: TendSettings } {
       return () => listeners.delete(listener);
     },
   };
-  return host;
 }
 
 let shell: TendShell | null = null;
@@ -64,11 +61,8 @@ async function flush(times = 10): Promise<void> {
   for (let i = 0; i < times; i += 1) await Promise.resolve();
 }
 
-async function mount(
-  view: 'todo' | 'week',
-  tasks = '# 收件箱\n',
-): Promise<{ root: HTMLElement; repo: MarkdownTendRepository; port: MemoryVaultPort }> {
-  const port = new MemoryVaultPort({ [INBOX]: tasks, ...PROJECTS });
+async function mount(): Promise<{ root: HTMLElement; port: MemoryVaultPort }> {
+  const port = new MemoryVaultPort({ [INBOX]: '# 收件箱\n', ...PROJECTS });
   const repo = new MarkdownTendRepository({ port, now: () => NOW });
   await repo.initialize();
   container = createDiv();
@@ -80,158 +74,75 @@ async function mount(
     host,
     doc: document,
     now: () => NOW,
-    initialView: view,
+    initialView: 'todo',
   });
   await flush();
-  return { root: shell.root, repo, port };
+  return { root: shell.root, port };
 }
 
-function setInput(input: HTMLInputElement, value: string): void {
+async function openV3(root: HTMLElement): Promise<HTMLElement> {
+  root.querySelector<HTMLButtonElement>('[data-tend-new-task]')!.click();
+  await flush(2);
+  return root.querySelector<HTMLElement>('.tend-modal')!;
+}
+
+function setTitle(modal: HTMLElement, value: string): void {
+  const input = modal.querySelector<HTMLInputElement>('[data-tend-field="title"]')!;
   input.value = value;
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-async function submitTodo(root: HTMLElement, value: string): Promise<HTMLInputElement> {
-  const input = root.querySelector<HTMLInputElement>('.tend-todo-input')!;
-  setInput(input, value);
-  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-  await flush();
-  return input;
+function choose(modal: HTMLElement, kind: string, optionSelector: string): void {
+  modal.querySelector<HTMLButtonElement>(`[data-tend-select-btn="${kind}"]`)!.click();
+  modal.querySelector<HTMLButtonElement>(optionSelector)!.click();
 }
 
-function toastText(root: HTMLElement): string {
-  return root.querySelector<HTMLElement>('.tend-toast')?.textContent ?? '';
+async function submit(root: HTMLElement, title: string, setup?: (modal: HTMLElement) => void): Promise<void> {
+  const modal = await openV3(root);
+  setTitle(modal, title);
+  setup?.(modal);
+  modal.querySelector<HTMLButtonElement>('.tend-modal-btn-primary')!.click();
+  await flush();
 }
 
 function lineOf(port: MemoryVaultPort, title: string): string {
   return port.peek(INBOX)!.split('\n').find((line) => line.includes(title))!;
 }
 
-function countTaskLines(port: MemoryVaultPort): number {
-  return port.peek(INBOX)!.split('\n').filter((line) => /^- \[[ x]\]/.test(line)).length;
-}
-
-describe('待办清单快速添加', () => {
-  it('「写周报 明天 /q1 /30m」写明天的 ⏳，标题不再残留明天', async () => {
-    const { root, port } = await mount('todo');
-    await submitTodo(root, '写周报 明天 /q1 /30m');
-
+describe('全局新建任务：日期与结构化字段写回', () => {
+  it('选择明天、Q1 与 30 分钟：写 ⏳、象限与估时，标题不残留日期词', async () => {
+    const { root, port } = await mount();
+    await submit(root, '写周报', (modal) => {
+      modal.querySelector<HTMLButtonElement>('[data-tend-date-key="tomorrow"]')!.click();
+      choose(modal, 'quadrant', '[data-tend-quadrant-option="Q1"]');
+      modal.querySelector<HTMLButtonElement>('[data-tend-more-toggle]')!.click();
+      choose(modal, 'duration', '[data-tend-duration-option="30"]');
+    });
     const line = lineOf(port, '写周报');
     expect(line).toMatch(/^- \[ \] 写周报 /);
     expect(line).toContain('⏳ 2026-03-05');
     expect(line).toContain('#Q1');
     expect(line).toContain('⏱ 30m');
-    expect(line).not.toContain('明天');
     expect(line).not.toContain('📅');
   });
 
-  it('「讨论明天的会议」照常创建，标题完整且没有日期', async () => {
-    const { root, port } = await mount('todo');
-    await submitTodo(root, '讨论明天的会议');
-
-    const line = lineOf(port, '讨论明天的会议');
-    expect(line).toMatch(/^- \[ \] 讨论明天的会议/);
-    expect(line).not.toContain('⏳');
-    expect(line).not.toContain('📅');
-  });
-
-  it('「写周报 明天截止」只写 📅 不写 ⏳', async () => {
-    const { root, port } = await mount('todo');
-    await submitTodo(root, '写周报 明天截止');
-
+  it('手动选择日期只写计划日 ⏳，不写截止日 📅', async () => {
+    const { root, port } = await mount();
+    await submit(root, '写周报', (modal) => {
+      const dateInput = modal.querySelector<HTMLInputElement>('[data-tend-field="scheduledDate"]')!;
+      dateInput.value = '2026-03-05';
+      dateInput.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     const line = lineOf(port, '写周报');
-    expect(line).toContain('📅 2026-03-05');
-    expect(line).not.toContain('⏳');
-    expect(line).not.toContain('截止');
+    expect(line).toContain('⏳ 2026-03-05');
+    expect(line).not.toContain('📅');
   });
 
-  it('「写周报 下下周一」不创建任务，toast 说明原因，输入框保留原文', async () => {
-    const { root, port } = await mount('todo');
-    const before = countTaskLines(port);
-    const input = await submitTodo(root, '写周报 下下周一');
-
-    expect(countTaskLines(port)).toBe(before);
-    expect(toastText(root)).toContain('下下周');
-    expect(toastText(root)).toContain('下周一');
-    expect(input.value).toBe('写周报 下下周一');
-  });
-
-  it('「写周报 本周」「写周报 周一」不猜日期，输入保留', async () => {
-    for (const raw of ['写周报 本周', '写周报 周一']) {
-      const { root, port } = await mount('todo');
-      const before = countTaskLines(port);
-      const input = await submitTodo(root, raw);
-      expect(countTaskLines(port)).toBe(before);
-      expect(toastText(root)).toContain('完整说法');
-      expect(input.value).toBe(raw);
-      shell?.destroy();
-      shell = null;
-      container?.remove();
-      container = null;
-      document.body.innerHTML = '';
-    }
-  });
-
-  it('停在「无日期」时只写标题，不自动盖今天', async () => {
-    const { root, port } = await mount('todo');
-    root.querySelector<HTMLElement>('[data-tend-todo-list="nodate"]')!.click();
-    await flush(2);
-    await submitTodo(root, '只写标题');
-
+  it('没有填写日期时只写标题，不自动盖今天', async () => {
+    const { root, port } = await mount();
+    await submit(root, '只写标题');
     const line = lineOf(port, '只写标题');
     expect(line).not.toContain('⏳');
     expect(line).not.toContain('📅');
-  });
-
-  it('停在「今日」时只写标题，也不自动盖今天', async () => {
-    const { root, port } = await mount('todo');
-    root.querySelector<HTMLElement>('[data-tend-todo-list="today"]')!.click();
-    await flush(2);
-    await submitTodo(root, '裸任务不加日期');
-
-    const line = lineOf(port, '裸任务不加日期');
-    expect(line).not.toContain('⏳');
-    expect(line).not.toContain('📅');
-  });
-});
-
-describe('周待办列底添加（与快速添加同一套解析）', () => {
-  async function addInColumn(
-    root: HTMLElement,
-    date: string,
-    value: string,
-  ): Promise<void> {
-    root
-      .querySelector<HTMLElement>(`.tend-week-col[data-tend-week-col="${date}"] [data-tend-week-add]`)!
-      .click();
-    await flush(2);
-    const input = root.querySelector<HTMLInputElement>(
-      `[data-tend-week-quick="${date}"]`,
-    )!;
-    input.value = value;
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    await flush();
-  }
-
-  it('没有日期说法时仍写列日期', async () => {
-    const { root, port } = await mount('week');
-    await addInColumn(root, '2026-03-07', '买菜');
-    expect(lineOf(port, '买菜')).toContain('⏳ 2026-03-07');
-  });
-
-  it('解析出计划日时以解析结果为准，不被列日期覆盖', async () => {
-    const { root, port } = await mount('week');
-    await addInColumn(root, '2026-03-07', '整理 明天');
-    const line = lineOf(port, '整理');
-    expect(line).toContain('⏳ 2026-03-05');
-    expect(line).not.toContain('⏳ 2026-03-07');
-  });
-
-  it('只解析出截止日时不再用列日期补计划日', async () => {
-    const { root, port } = await mount('week');
-    await addInColumn(root, '2026-03-07', '截止任务 明天截止');
-    const line = lineOf(port, '截止任务');
-    expect(line).toContain('📅 2026-03-05');
-    expect(line).not.toContain('⏳');
   });
 });

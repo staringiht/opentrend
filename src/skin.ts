@@ -86,6 +86,16 @@ export interface SkinControllerOptions {
   onCssChange: (listener: () => void) => () => void;
 }
 
+/**
+ * 监听皮肤 / 配色变化的便捷入口（Bases 等独立视图共用）。
+ *
+ * 行为与 createSkinController 完全一致；提供这个语义化名字让没有壳层的视图
+ * 也能统一用 applySkin + applyPalette + watchSkin 跟随 6 套配色与明暗模式。
+ */
+export function watchSkin(options: SkinControllerOptions): SkinController {
+  return createSkinController(options);
+}
+
 export function createSkinController(options: SkinControllerOptions): SkinController {
   const { root, doc, onCssChange } = options;
   let mode = options.mode;

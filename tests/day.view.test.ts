@@ -330,13 +330,16 @@ describe('空态与跳转（F-43 / F-35）', () => {
     expect(shell?.currentView).toBe('todo');
   });
 
-  it('＋任务 跳到四象限并把焦点放到快速输入框', async () => {
+  it('＋任务 打开全局新建任务弹框并默认今天日期', async () => {
     const { root } = await mountDay();
     root.querySelector<HTMLElement>('[data-tend-day-add]')!.click();
-    expect(shell?.currentView).toBe('todo');
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    const input = document.querySelector<HTMLInputElement>('.tend-todo-input');
+    const modal = root.querySelector<HTMLElement>('.tend-modal');
+    expect(modal).not.toBeNull();
+    const input = modal!.querySelector<HTMLInputElement>('[data-tend-field="title"]');
     expect(input).not.toBeNull();
-    expect(document.activeElement).toBe(input);
+    expect(modal!.querySelector('[data-tend-natural-input]')).toBeNull();
+    expect(modal!.querySelector<HTMLInputElement>('[data-tend-field="scheduledDate"]')!.value).toBe(
+      '2026-03-04',
+    );
   });
 });

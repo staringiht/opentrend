@@ -63,8 +63,14 @@ export function createThrottledRefresh(
   };
 }
 
+export interface RefreshSuspensionGate {
+  isSuspended(): boolean;
+  onResume(listener: () => void): () => void;
+}
+
 /**
  * 订阅仓库变更：用户直接变更立即刷新，后台/外部事件按节流合并。
+ * 可选传入 suspension gate：壳层 detach 时跳过后台刷新并记 dirty，reattach 时补刷一次。
  * 返回取消订阅函数（同时清理节流定时器）。
  */
 export function subscribeRepositoryRefresh(
@@ -73,17 +79,31 @@ export function subscribeRepositoryRefresh(
   } | undefined,
   refresh: () => void | Promise<void>,
   intervalMs = UI_REFRESH_THROTTLE_MS,
+  suspension?: RefreshSuspensionGate,
 ): () => void {
   if (!repository || typeof repository.onChange !== 'function') return () => {};
   const throttle = createThrottledRefresh(refresh, intervalMs);
+  let dirtyWhileSuspended = false;
   const unsubscribe = repository.onChange((change) => {
+    if (suspension?.isSuspended()) {
+      dirtyWhileSuspended = true;
+      return;
+    }
     if (change && change.source === 'user') {
       throttle.flush();
       return;
     }
     throttle.schedule();
   });
+  const unsubscribeResume = suspension
+    ? suspension.onResume(() => {
+        if (!dirtyWhileSuspended) return;
+        dirtyWhileSuspended = false;
+        throttle.schedule();
+      })
+    : () => {};
   return () => {
+    unsubscribeResume();
     unsubscribe();
     throttle.cancel();
   };

@@ -10,20 +10,22 @@
  */
 import {
   applyCssProps,
-  applyCssStyles,
   setIcon,
   setIconText,
   createDivIn,
   createElIn,
   createSpanIn,
 } from '../ui/dom';
-import { t } from '../i18n';
+import { language, t } from '../i18n';
 import type { ViewRenderer } from './types';
+import { mountTodayFocusCard } from '../ui/todayFocusCard';
+import { createTaskQuickActionsController } from '../ui/taskQuickActions';
 import { createLoadingState, peekNotes, peekProjects, peekTasks } from './loading';
 import { subscribeRepositoryRefresh } from '../ui/refreshThrottle';
+import { buildRenderSignature, contentFingerprint } from './renderSignature';
 import type { ModalHandle } from '../ui/modal';
 import type { TodoListId } from '../model/smartList';
-import type { Note, Project, Quadrant, Task } from '../model/types';
+import type { Note, NoteSummary, Project, Quadrant, Task } from '../model/types';
 import { QUADRANTS } from '../model/types';
 import {
   DAY_HEIGHT,
@@ -76,6 +78,15 @@ import {
   requestTableJump,
   requestTodoJump,
 } from '../model/jumpIntent';
+import {
+  materializeNote as materializeNoteSummary,
+  toNoteSummary,
+} from './dashboard/noteSummary';
+import {
+  createDashboardTooltip,
+  type DashTipSource,
+  type DashTipSpec,
+} from './dashboard/tips';
 
 const PENCIL_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
@@ -90,19 +101,7 @@ const TRASH_ICON =
   '<path d="M6.8 7.2l.8 11.2a1.6 1.6 0 0 0 1.6 1.5h5.6a1.6 1.6 0 0 0 1.6-1.5l.8-11.2"/>' +
   '<path d="M10.4 10.6v5.6M13.6 10.6v5.6"/></svg>';
 
-interface DashTipSpec {
-  title?: string;
-  badges?: string[];
-  meta?: string[];
-  body?: string;
-  list?: string[];
-  /** 传空字符串则不渲染列表小标题（热力图浮层用）。 */
-  listHead?: string;
-  more?: string;
-  empty?: string;
-}
 
-type DashTipSource = DashTipSpec | (() => DashTipSpec);
 
 const MONTH_KEYS = [
   'date.month.jan',
@@ -136,6 +135,57 @@ export const render: ViewRenderer = (container, ctx) => {
   };
 
   let refreshToken = 0;
+  let lastRenderSignature: string | null = null;
+  /** 便签元数据缓存 + 已按需水合的正文。 */
+  let noteSummaries: NoteSummary[] = [];
+  const noteCacheById = new Map<string, Note>();
+  /** Dashboard 各列表首屏上限（B6）：默认 30，点「加载更多」再 +30。 */
+  const DASH_LIST_PAGE = 30;
+  const listLimits = new Map<string, number>();
+  const listLimit = (key: string): number => listLimits.get(key) ?? DASH_LIST_PAGE;
+  const expandListLimit = (key: string): number => {
+    const next = listLimit(key) + DASH_LIST_PAGE;
+    listLimits.set(key, next);
+    return next;
+  };
+
+  function materializeNote(summary: NoteSummary): Note {
+    return materializeNoteSummary(summary, noteCacheById);
+  }
+
+  function rebuildStateNotes(): void {
+    state.notes = noteSummaries.map(materializeNote);
+  }
+
+  function captureTaskVersion(): number | undefined {
+    try {
+      const version = ctx.plugin.repository?.snapshotVersion;
+      return typeof version === 'number' && Number.isFinite(version) ? version : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function captureTaskSnapshot(): { version?: number; tasks?: readonly Task[] } {
+    const repository = ctx.plugin.repository;
+    try {
+      if (typeof repository?.getTaskSnapshot === 'function') {
+        const snapshot = repository.getTaskSnapshot();
+        if (snapshot) {
+          return {
+            version:
+              typeof snapshot.version === 'number' && Number.isFinite(snapshot.version)
+                ? snapshot.version
+                : undefined,
+            tasks: snapshot.tasks,
+          };
+        }
+      }
+    } catch {
+      // 回退到读取 snapshotVersion / listTasks
+    }
+    return { version: captureTaskVersion() };
+  }
   let latestData: DashboardData | null = null;
   let latestSummary = completionSummary([], ctx.clock.now());
   let latestHeatmap: DailyHeatmapData | null = null;
@@ -144,23 +194,44 @@ export const render: ViewRenderer = (container, ctx) => {
   let heatmapPlotEl: HTMLElement | null = null;
   let heatmapMonthRowEl: HTMLElement | null = null;
   let heatmapGridEl: HTMLElement | null = null;
-  let activeTipAnchor: HTMLElement | null = null;
 
   const root = createDivIn(doc);
   root.className = 'tend-home home';
   container.appendChild(root);
   const loadingState = createLoadingState(root, doc);
+  const focusSlot = createDivIn(doc);
+  focusSlot.className = 'tend-today-focus-slot';
+  root.appendChild(focusSlot);
+  const quickActions = createTaskQuickActionsController({
+    doc,
+    repository: ctx.plugin.repository,
+    projects: () => state.projects,
+    today: () => todayOf(ctx.clock.now()),
+    focusTimer: ctx.focusTimer,
+    toast: (message) => ctx.toast.show(message),
+    onChanged: () => {
+      void refresh();
+    },
+  });
+  const focusCard = mountTodayFocusCard({
+    container: focusSlot,
+    doc,
+    tasks: state.tasks,
+    projects: state.projects,
+    today: todayOf(ctx.clock.now()),
+    onToggle: (task) => toggleHomeTask(task),
+    onBeforeRender: (container) => quickActions.pruneWithin(container),
+    onRowMount: (row, task) => quickActions.attach(row, task),
+  });
 
   // ---- 自绘悬停浮层：跟随皮肤变量，固定在当前项旁边，不挡正在看的项 ----
-  const tooltip = createDivIn(doc);
-  tooltip.className = 'tend-dash-tooltip tend-tooltip';
-  tooltip.setAttribute('role', 'tooltip');
-  tooltip.setAttribute('data-tend-tooltip', '');
-  tooltip.setAttribute('data-tend-dash-tooltip', '');
-  tooltip.hidden = true;
-  root.appendChild(tooltip);
-
-  const boundTipEls = new WeakSet<HTMLElement>();
+  const tipCtrl = createDashboardTooltip({
+    doc,
+    root,
+    onBeforeShow: () => {
+      if (pinnedHeatmapDate) setHeatmapPinned(null);
+    },
+  });
   const field = (label: string, value: string): string =>
     t('home.dash.tip.field', { label, value });
   const taskTitle = (task: Task): string => task.title || t('todo.untitled');
@@ -182,172 +253,12 @@ export const render: ViewRenderer = (container, ctx) => {
   }
 
   function hideTip(): void {
-    tooltip.hidden = true;
-    activeTipAnchor = null;
-    tooltip.removeAttribute('data-tend-tooltip-for');
-    tooltip.classList.remove('is-pinned');
+    tipCtrl.hide();
     if (pinnedHeatmapDate) setHeatmapPinned(null);
-  }
-
-  function renderTip(spec: DashTipSpec): boolean {
-    tooltip.textContent = '';
-    if (spec.title) {
-      const title = createDivIn(doc);
-      title.className = 'tend-dash-tip-title';
-      title.textContent = spec.title;
-      if (spec.badges) {
-        for (const badgeText of spec.badges) {
-          const badge = createElIn(doc, 'small');
-          badge.className = 'tend-dash-tip-badge';
-          badge.textContent = badgeText;
-          title.appendChild(badge);
-        }
-      }
-      tooltip.appendChild(title);
-    }
-    if (spec.meta) {
-      for (const line of spec.meta) {
-        if (!line) continue;
-        const meta = createDivIn(doc);
-        meta.className = 'tend-dash-tip-line';
-        meta.textContent = line;
-        tooltip.appendChild(meta);
-      }
-    }
-    if (spec.list && spec.list.length > 0) {
-      if (spec.listHead !== '') {
-        const head = createDivIn(doc);
-        head.className = 'tend-dash-tip-listhead';
-        head.textContent = spec.listHead ?? t('home.dash.tip.tasks');
-        tooltip.appendChild(head);
-      }
-      const list = createElIn(doc, 'ul');
-      list.className = 'tend-dash-tip-list';
-      for (const item of spec.list) {
-        const li = createElIn(doc, 'li');
-        li.textContent = item;
-        list.appendChild(li);
-      }
-      tooltip.appendChild(list);
-    }
-    if (spec.more) {
-      const more = createDivIn(doc);
-      more.className = 'tend-dash-tip-more';
-      more.textContent = spec.more;
-      tooltip.appendChild(more);
-    }
-    if (spec.body) {
-      const body = createDivIn(doc);
-      body.className = 'tend-dash-tip-body';
-      body.textContent = spec.body;
-      tooltip.appendChild(body);
-    }
-    if (spec.empty) {
-      const empty = createDivIn(doc);
-      empty.className = 'tend-dash-tip-empty';
-      empty.textContent = spec.empty;
-      tooltip.appendChild(empty);
-    }
-    return tooltip.childNodes.length > 0;
-  }
-
-  function positionTip(anchor: HTMLElement): void {
-    activeTipAnchor = anchor;
-    const win = doc.defaultView;
-    const vw = win?.innerWidth || 1024;
-    const vh = win?.innerHeight || 768;
-    const rect = anchor.getBoundingClientRect();
-    const text = tooltip.textContent ?? '';
-    const gap = 8;
-    // `position: fixed` is resolved against the nearest containing block
-    // (e.g. `.tend-root { container-type: inline-size }` or a host transform),
-    // not necessarily the viewport. Probe the actual origin at (0, 0) and
-    // subtract it so the tooltip lands on viewport coordinates.
-    applyCssStyles(tooltip, { left: '0px', top: '0px' });
-    const origin = tooltip.getBoundingClientRect();
-    const originX = origin.left;
-    const originY = origin.top;
-    const width = tooltip.offsetWidth || Math.min(320, Math.max(160, text.length * 12));
-    const height = tooltip.offsetHeight || Math.min(220, 44 + text.length / 10);
-    let left = rect.left + rect.width / 2 - width / 2;
-    left = Math.max(8, Math.min(left, Math.max(8, vw - width - 8)));
-    const aboveTop = rect.top - height - gap;
-    const belowTop = rect.bottom + gap;
-    const fitsAbove = aboveTop >= 8;
-    const fitsBelow = belowTop + height <= vh - 8;
-    let top: number;
-    let placement: string;
-    if (fitsAbove) {
-      top = aboveTop;
-      placement = 'top';
-    } else if (fitsBelow) {
-      top = belowTop;
-      placement = 'bottom';
-    } else {
-      // Neither side fully fits in the viewport: keep the 8px gap and let
-      // the tooltip overflow the tighter edge instead of covering the anchor.
-      const spaceAbove = Math.max(0, rect.top - 8);
-      const spaceBelow = Math.max(0, vh - rect.bottom - 8);
-      if (spaceAbove >= spaceBelow) {
-        top = aboveTop;
-        placement = 'top';
-      } else {
-        top = belowTop;
-        placement = 'bottom';
-      }
-    }
-    applyCssStyles(tooltip, {
-      left: `${left - originX}px`,
-      top: `${top - originY}px`,
-    });
-    tooltip.setAttribute('data-placement', placement);
-  }
-
-  function showTip(anchor: HTMLElement, source: DashTipSource): void {
-    if (pinnedHeatmapDate) setHeatmapPinned(null);
-    const spec = typeof source === 'function' ? source() : source;
-    if (!renderTip(spec)) {
-      hideTip();
-      return;
-    }
-    tooltip.hidden = false;
-    tooltip.classList.remove('is-pinned');
-    positionTip(anchor);
-    const id =
-      anchor.getAttribute('data-tend-task') ??
-      anchor.getAttribute('data-date') ??
-      anchor.getAttribute('data-project-id') ??
-      '';
-    if (id) tooltip.setAttribute('data-tend-tooltip-for', id);
-    else tooltip.removeAttribute('data-tend-tooltip-for');
   }
 
   function attachTip(target: HTMLElement, source: DashTipSource): void {
-    const bind = (el: HTMLElement): void => {
-      if (boundTipEls.has(el)) return;
-      boundTipEls.add(el);
-      el.setAttribute('data-tend-tip', '');
-      const show = (): void => showTip(el, source);
-      el.addEventListener('mouseenter', show);
-      el.addEventListener('mouseover', (event) => {
-        const node = event.target as Element | null;
-        if (node && typeof node.closest === 'function') {
-          const owner = node.closest('[data-tend-tip]');
-          if (owner && owner !== el) return;
-        }
-        show();
-      });
-      el.addEventListener('mouseleave', hideTip);
-      el.addEventListener('mouseout', (event) => {
-        const related = event.relatedTarget as Node | null;
-        if (related && el.contains(related)) return;
-        hideTip();
-      });
-      el.addEventListener('focus', show);
-      el.addEventListener('blur', hideTip);
-    };
-    bind(target);
-    for (const child of target.querySelectorAll<HTMLElement>('*')) bind(child);
+    tipCtrl.attach(target, source);
   }
 
   function bindDblclick(target: HTMLElement, handler: () => void): void {
@@ -579,14 +490,8 @@ export const render: ViewRenderer = (container, ctx) => {
   function showHeatmapTip(cell: HTMLElement, date: string, pinned: boolean): void {
     const day = latestHeatmap?.days.find((item) => item.date === date);
     if (!day || day.isFuture) return;
-    if (!renderTip(heatmapTip(day, pinned))) {
-      hideTip();
-      return;
-    }
-    tooltip.hidden = false;
-    tooltip.classList.toggle('is-pinned', pinned);
-    positionTip(cell);
-    tooltip.setAttribute('data-tend-tooltip-for', date);
+    tipCtrl.show(cell, heatmapTip(day, pinned), { pinned });
+    tipCtrl.element.setAttribute('data-tend-tooltip-for', date);
   }
 
   function restoreHeatmapTip(): void {
@@ -1084,6 +989,7 @@ export const render: ViewRenderer = (container, ctx) => {
       heatmapMonthRowEl.appendChild(label);
     }
     heatmapGridEl.textContent = '';
+    const fragment = doc.createDocumentFragment();
     for (const day of data.days) {
       const cell = createElIn(doc, 'button');
       cell.type = 'button';
@@ -1110,8 +1016,9 @@ export const render: ViewRenderer = (container, ctx) => {
         cell.setAttribute('aria-pressed', selected ? 'true' : 'false');
         bindHeatmapCell(cell, day);
       }
-      heatmapGridEl.appendChild(cell);
+      fragment.appendChild(cell);
     }
+    heatmapGridEl.appendChild(fragment);
   }
 
   function measureHeatmapWidth(): number {
@@ -1127,6 +1034,23 @@ export const render: ViewRenderer = (container, ctx) => {
     heatmapWeeks = next;
     renderHeatmap();
     restoreHeatmapTip();
+  }
+
+  function renderSignature(taskVersion?: number): string | null {
+    return buildRenderSignature(
+      ctx.plugin.repository,
+      [
+        todayOf(ctx.clock.now()),
+        language,
+        ctx.plugin.settings.nickname,
+        ctx.plugin.settings.motto,
+        heatmapWeeks,
+        pinnedHeatmapDate,
+        contentFingerprint(state.notes),
+        contentFingerprint(state.projects),
+      ],
+      taskVersion,
+    );
   }
 
   const renderDashboard = (): void => {
@@ -1157,6 +1081,20 @@ export const render: ViewRenderer = (container, ctx) => {
     renderHeatmap();
   };
 
+  function createLoadMoreButton(key: string, remaining: number): HTMLButtonElement {
+    const button = createElIn(doc, 'button');
+    button.type = 'button';
+    button.className = 'tend-dash-more-btn';
+    button.setAttribute('data-tend-dash-more', key);
+    button.textContent = t('home.dash.loadMore', { count: remaining });
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      expandListLimit(key);
+      renderDashboard();
+    });
+    return button;
+  }
+
   function paintFocus(items: FocusItem[]): void {
     focusList.textContent = '';
     for (const item of items) {
@@ -1184,7 +1122,9 @@ export const render: ViewRenderer = (container, ctx) => {
       if (!refs) continue;
       refs.count.textContent = String(bucket.openCount);
       refs.list.textContent = '';
-      for (const task of bucket.tasks) {
+      const key = `quadrant:${bucket.quadrant}`;
+      const visible = bucket.tasks.slice(0, listLimit(key));
+      for (const task of visible) {
         const li = createElIn(doc, 'li');
         li.setAttribute('data-tend-task', task.id);
         const title = createSpanIn(doc);
@@ -1198,6 +1138,14 @@ export const render: ViewRenderer = (container, ctx) => {
         });
         bindDblclick(li, () => openTaskIntent(task.id));
         refs.list.appendChild(li);
+      }
+      if (bucket.tasks.length > visible.length) {
+        const more = createElIn(doc, 'li');
+        more.className = 'tend-dash-more';
+        more.appendChild(
+          createLoadMoreButton(key, bucket.tasks.length - visible.length),
+        );
+        refs.list.appendChild(more);
       }
     }
   }
@@ -1215,7 +1163,9 @@ export const render: ViewRenderer = (container, ctx) => {
       todayListEl.appendChild(emptyRow);
       return;
     }
-    for (const item of items) {
+    const todayKey = 'today';
+    const visibleItems = items.slice(0, listLimit(todayKey));
+    for (const item of visibleItems) {
       const task = item.task;
       const row = createDivIn(doc);
       row.className = 'todo-row';
@@ -1280,6 +1230,14 @@ export const render: ViewRenderer = (container, ctx) => {
       void today;
       todayListEl.appendChild(row);
     }
+    if (items.length > visibleItems.length) {
+      const more = createDivIn(doc);
+      more.className = 'tend-dash-more todo-more';
+      more.appendChild(
+        createLoadMoreButton(todayKey, items.length - visibleItems.length),
+      );
+      todayListEl.appendChild(more);
+    }
   }
 
   function paintAttention(items: AttentionItem[]): void {
@@ -1295,7 +1253,9 @@ export const render: ViewRenderer = (container, ctx) => {
       attentionListEl.appendChild(emptyItem);
       return;
     }
-    for (const item of items) {
+    const attentionKey = 'attention';
+    const visibleItems = items.slice(0, listLimit(attentionKey));
+    for (const item of visibleItems) {
       const task = item.task;
       const li = createElIn(doc, 'li');
       li.setAttribute('data-tend-task', task.id);
@@ -1316,6 +1276,14 @@ export const render: ViewRenderer = (container, ctx) => {
       attachTip(li, () => taskTip(task, item.reason, item.overdueDays));
       bindDblclick(li, () => openTaskIntent(task.id));
       attentionListEl.appendChild(li);
+    }
+    if (items.length > visibleItems.length) {
+      const more = createElIn(doc, 'li');
+      more.className = 'tend-dash-more att-more';
+      more.appendChild(
+        createLoadMoreButton(attentionKey, items.length - visibleItems.length),
+      );
+      attentionListEl.appendChild(more);
     }
   }
 
@@ -1478,13 +1446,21 @@ export const render: ViewRenderer = (container, ctx) => {
     timeline.classList.toggle('tend-tl-has-notes', notes.length > 0);
   };
 
-  const paintAll = (): void => {
+  const paintAll = (taskVersion?: number): void => {
     if (state.disposed) return;
+    quickActions.reset();
     hideTip();
     updateHeader(ctx.clock.now());
     renderStats();
+    focusCard.update({
+      tasks: state.tasks,
+      projects: state.projects,
+      today: todayOf(ctx.clock.now()),
+    });
     renderNotes();
     renderDashboard();
+    // 记录本次绘制的签名，避免首次挂载 / 紧随 refresh 在数据未变时必双绘（B8）。
+    lastRenderSignature = renderSignature(taskVersion);
   };
 
   const refresh = async (): Promise<void> => {
@@ -1495,19 +1471,68 @@ export const render: ViewRenderer = (container, ctx) => {
       return;
     }
     const token = ++refreshToken;
+    // B7：在 await 之前捕获任务快照与它对应的版本号；await 期间后台全量扫描
+    // 可能推进 snapshotVersion，签名必须绑定「本次状态实际来自的版本」。
+    const captured = captureTaskSnapshot();
+    const taskVersion = captured.version;
+    const tasksPromise = captured.tasks
+      ? Promise.resolve([...captured.tasks])
+      : repository.listTasks();
     try {
-      const [notes, tasks, projects] = await Promise.all([
-        repository.listNotes(),
-        repository.listTasks(),
-        typeof repository.listProjects === 'function'
-          ? repository.listProjects()
-          : Promise.resolve([] as Project[]),
-      ]);
-      if (state.disposed || token !== refreshToken) return;
-      state.notes = notes;
+      const useSummaries =
+        typeof repository.listNoteSummaries === 'function' &&
+        typeof repository.hydrateNotes === 'function';
+      let tasks: Task[];
+      let projects: Project[];
+      if (useSummaries && repository.listNoteSummaries && repository.hydrateNotes) {
+        const [summaries, nextTasks, nextProjects] = await Promise.all([
+          repository.listNoteSummaries(),
+          tasksPromise,
+          typeof repository.listProjects === 'function'
+            ? repository.listProjects()
+            : Promise.resolve([] as Project[]),
+        ]);
+        if (state.disposed || token !== refreshToken) return;
+        tasks = nextTasks;
+        projects = nextProjects;
+        const alive = new Set(summaries.map((summary) => summary.id));
+        for (const id of [...noteCacheById.keys()]) {
+          if (!alive.has(id)) noteCacheById.delete(id);
+        }
+        // Dashboard 的便签卡片 / 今日时间线只需要当日便签正文；其余只读元数据。
+        const today = todayOf(ctx.clock.now());
+        const ids = summaries
+          .filter((summary) => summary.date === today)
+          .map((summary) => summary.id);
+        if (ids.length > 0) {
+          const hydrated = await repository.hydrateNotes(ids);
+          if (state.disposed || token !== refreshToken) return;
+          for (const note of hydrated) noteCacheById.set(note.id, note);
+        }
+        noteSummaries = summaries;
+        rebuildStateNotes();
+      } else {
+        const [notes, nextTasks, nextProjects] = await Promise.all([
+          repository.listNotes(),
+          tasksPromise,
+          typeof repository.listProjects === 'function'
+            ? repository.listProjects()
+            : Promise.resolve([] as Project[]),
+        ]);
+        if (state.disposed || token !== refreshToken) return;
+        tasks = nextTasks;
+        projects = nextProjects;
+        noteSummaries = notes.map(toNoteSummary);
+        noteCacheById.clear();
+        for (const note of notes) noteCacheById.set(note.id, note);
+        state.notes = notes;
+      }
       state.tasks = tasks;
       state.projects = projects;
-      paintAll();
+      const signature = renderSignature(taskVersion);
+      if (signature === null || signature !== lastRenderSignature) {
+        paintAll(taskVersion);
+      }
       if (!state.scrolled) {
         state.scrolled = true;
         // 打开首页时把视口挪到当前时间附近，省得每次手动滚
@@ -1527,7 +1552,6 @@ export const render: ViewRenderer = (container, ctx) => {
     try {
       await ctx.plugin.repository.updateTask(task.id, { status: next }, task.raw);
       ctx.toast.show(next === 'done' ? t('todo.toast.done') : t('todo.toast.restored'));
-      await refresh();
     } catch (error) {
       ctx.toast.show(
         t(next === 'done' ? 'todo.toast.completeFailed' : 'todo.toast.restoreFailed', {
@@ -1877,16 +1901,8 @@ export const render: ViewRenderer = (container, ctx) => {
     }
   };
 
-  const onViewportChange = (): void => {
-    if (!tooltip.hidden && activeTipAnchor && activeTipAnchor.isConnected) {
-      positionTip(activeTipAnchor);
-    }
-  };
-
   doc.addEventListener('click', onDocumentClick);
   doc.addEventListener('keydown', onDocumentKeydown);
-  doc.addEventListener('scroll', onViewportChange, true);
-  doc.defaultView?.addEventListener('resize', onViewportChange);
 
   // ---- 订阅 ----
 
@@ -1895,15 +1911,22 @@ export const render: ViewRenderer = (container, ctx) => {
   const unsubscribeRepository = subscribeRepositoryRefresh(
     ctx.plugin.repository,
     refresh,
+    undefined,
+    ctx.suspension,
   );
 
+  let lastClockMinute = '';
   const unsubscribeClock = ctx.clock.subscribe((now) => {
     if (state.disposed) return;
-    updateHeader(now);
-    nowline.style.top = `${nowLinePercent(now)}%`;
-    nowlineLabel.textContent = nowLabel(now);
-    // 跨天时重算「今日」列与完成数
+    const label = nowLabel(now);
     const today = todayOf(now);
+    if (label !== lastClockMinute) {
+      lastClockMinute = label;
+      updateHeader(now);
+      nowline.style.top = `${nowLinePercent(now)}%`;
+      nowlineLabel.textContent = label;
+    }
+    // 跨天时重算「今日」列与完成数
     if (today !== state.lastDate) {
       state.lastDate = today;
       renderStats();
@@ -1923,11 +1946,12 @@ export const render: ViewRenderer = (container, ctx) => {
     heatmapResizeObserver?.disconnect();
     doc.removeEventListener('click', onDocumentClick);
     doc.removeEventListener('keydown', onDocumentKeydown);
-    doc.removeEventListener('scroll', onViewportChange, true);
-    doc.defaultView?.removeEventListener('resize', onViewportChange);
+    tipCtrl.destroy();
     unsubscribeRepository();
     unsubscribeClock();
     unsubscribeSettings();
+    focusCard.destroy();
+    quickActions.destroy();
     ctx.root.removeEventListener('tend:home-new-note', onNewNoteIntent);
     root.remove();
   });
@@ -1936,9 +1960,16 @@ export const render: ViewRenderer = (container, ctx) => {
   const notesSnapshot = peekNotes(ctx.plugin.repository);
   const projectsSnapshot = peekProjects(ctx.plugin.repository);
   if (tasksSnapshot !== null) state.tasks = tasksSnapshot;
-  if (notesSnapshot !== null) state.notes = notesSnapshot;
+  if (notesSnapshot !== null) {
+    state.notes = notesSnapshot;
+    noteSummaries = notesSnapshot.map(toNoteSummary);
+    noteCacheById.clear();
+    for (const note of notesSnapshot) noteCacheById.set(note.id, note);
+  }
   if (projectsSnapshot !== null) state.projects = projectsSnapshot;
-  paintAll();
+  const initialCaptured = captureTaskSnapshot();
+  if (initialCaptured.tasks) state.tasks = [...initialCaptured.tasks];
+  paintAll(initialCaptured.version);
   if (tasksSnapshot === null && notesSnapshot === null && projectsSnapshot === null) {
     loadingState.show();
   }

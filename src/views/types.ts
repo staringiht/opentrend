@@ -11,6 +11,8 @@ import type { TendPluginHost } from '../host';
 import type { ViewId } from '../router';
 import type { TendClock } from '../ui/clock';
 import type { ConfirmOptions, ModalHandle, ModalOptions } from '../ui/modal';
+import type { Quadrant } from '../model/types';
+import type { FocusTimerController } from '../ui/focusTimer';
 import type { ToastController } from '../ui/toast';
 
 /** 壳层传给视图的上下文。 */
@@ -31,8 +33,17 @@ export interface ViewContext {
   readonly toast: ToastController;
   /** 壳级时钟；`onDispose` 里记得取消订阅。 */
   readonly clock: TendClock;
+  /** 壳级专注计时器（0.8，加法接口）。 */
+  readonly focusTimer?: FocusTimerController;
   /** 打开通用模态（挂在壳内，深浅皮肤自动适配）。 */
   openModal(options: Omit<ModalOptions, 'container'>): ModalHandle;
+  /** 打开全局居中「新建任务」弹框（加法接口）。 */
+  openNewTask?(options?: {
+    initialText?: string;
+    defaultDate?: string;
+    defaultQuadrant?: Quadrant | null;
+    defaultProjectId?: string;
+  }): void;
   /** 二次确认框；用于删除等不可逆操作。 */
   confirm(options: Omit<ConfirmOptions, 'container'>): Promise<boolean>;
   /**
@@ -40,6 +51,11 @@ export interface ViewContext {
    * 壳在切走视图时清理；命令据此按「正在显示的那一天 / 那一周」生成回顾。
    */
   setReviewAnchor?(kind: 'day' | 'week', value: string): void;
+  /** 壳层脱离容器时的挂起门控（加法接口），供仓库订阅暂停后台刷新。 */
+  readonly suspension?: {
+    isSuspended(): boolean;
+    onResume(listener: () => void): () => void;
+  };
 }
 
 /** 每个视图模块导出的渲染函数签名。 */

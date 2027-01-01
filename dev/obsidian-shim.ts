@@ -517,6 +517,43 @@ export abstract class ItemView {
   }
 }
 
+/** 模拟 Component：Bases 视图在真实 Obsidian 里继承它。 */
+export class Component {
+  private loaded = false;
+
+  load(): void {
+    if (this.loaded) return;
+    this.loaded = true;
+    this.onload();
+  }
+
+  onload(): void {
+    /* 子类覆写 */
+  }
+
+  unload(): void {
+    if (!this.loaded) return;
+    this.loaded = false;
+    this.onunload();
+  }
+
+  onunload(): void {
+    /* 子类覆写 */
+  }
+
+  register(cb: () => unknown): void {
+    void cb;
+  }
+
+  addChild<T>(component: T): T {
+    return component;
+  }
+
+  removeChild<T>(component: T): T {
+    return component;
+  }
+}
+
 /** 模拟 Plugin。 */
 export class Plugin extends Events {
   app = new App();
